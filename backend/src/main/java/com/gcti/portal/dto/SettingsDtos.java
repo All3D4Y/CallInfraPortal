@@ -1,0 +1,18 @@
+package com.gcti.portal.dto;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public class SettingsDtos {
+    public static class PortalSettingsResponse {
+        public Map<String, Object> genesys = new LinkedHashMap<>();
+        public Map<String, Object> oxe = new LinkedHashMap<>();
+        public Map<String, Object> ui = new LinkedHashMap<>();
+    }
+
+    public static class PortalSettingsUpdateRequest {
+        public Map<String, Object> genesys;
+        public Map<String, Object> oxe;
+        public Map<String, Object> ui;
+    }
+}

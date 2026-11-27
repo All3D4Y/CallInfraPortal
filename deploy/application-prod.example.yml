@@ -1,0 +1,34 @@
+server:
+  address: 127.0.0.1
+  port: 18090
+
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5435/call_infra_portal
+    username: portal
+    password: CHANGE_ME_DB_PASSWORD
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+
+portal:
+  jwt-secret: CHANGE_ME_AT_LEAST_48_CHARS_RANDOM_PRODUCTION_SECRET
+  jwt-expiration-hours: 24
+  seed-dir: /data/call-infra-portal/seed
+  max-backups: 20
+
+genesys:
+  primary-host: 10.62.130.67
+  primary-port: 2020
+  backup-host: 10.62.130.68
+  backup-port: 2020
+  user-name: default
+  password: password
+  client-name: default
+  strings-encoding: euc-kr
+  tenant-dbid: 1
+  switch-name: TServerAlcatel
+  switch-dbid: 101
+  auto-connect-on-startup: true
+  tcp-probe-timeout-ms: 1500

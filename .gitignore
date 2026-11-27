@@ -1,0 +1,22 @@
+# Build outputs & caches
+backend/out/
+backend/*.jar
+backend/sources.txt
+frontend/node_modules/
+frontend/dist/
+target/
+.idea/
+.vscode/
+*.iml
+
+# Runtime & secrets
+*.log
+*.tmp
+*.bak
+backups/
+pgdata/
+ssl/
+backend/config/application-prod.yml
+askpass*
+Thumbs.db
+.DS_Store

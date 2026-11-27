@@ -1,0 +1,50 @@
+package com.gcti.portal.controller;
+
+import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
+import com.gcti.portal.psdk.CustomerCatalogService;
+import com.gcti.portal.service.AuditService;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/customers")
+public class CustomerController {
+
+    private final CustomerCatalogService customerCatalog;
+    private final AuditService auditService;
+
+    public CustomerController(CustomerCatalogService customerCatalog, AuditService auditService) {
+        this.customerCatalog = customerCatalog;
+        this.auditService = auditService;
+    }
+
+    @GetMapping
+    public List<CustomerDto> list() {
+        return customerCatalog.loadAllDtos();
+    }
+
+    @PostMapping
+    public CustomerDto upsert(@RequestBody CustomerDto dto) {
+        CustomerDto saved = customerCatalog.upsertCustomer(dto);
+        auditService.recordSimple("UPDATE", "Catalog", "Customer", saved.name, saved.name, "",
+                "고객사 카탈로그 저장 (OXE 프리셋 " + (saved.oxePresets != null ? saved.oxePresets.size() : 0) + "건)");
+        return saved;
+    }
+
+    @DeleteMapping("/{name}")
+    public Map<String, Object> delete(@PathVariable String name) {
+        boolean deleted = customerCatalog.deleteByName(name);
+        if (deleted) {
+            auditService.recordSimple("DELETE", "Catalog", "Customer", name, name, "", "고객사 카탈로그 삭제");
+        }
+        return Collections.singletonMap("deleted", deleted);
+    }
+}

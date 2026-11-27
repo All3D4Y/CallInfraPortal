@@ -1,0 +1,690 @@
+export type NavTabId =
+  | 'provision'
+  | 'person'
+  | 'dialplan'
+  | 'lookup'
+  | 'snapshots'
+  | 'audit';
+
+export interface UserInfo {
+  id: number;
+  username: string;
+  displayName: string;
+  role: 'ADMIN' | 'OPERATOR' | 'VIEWER' | string;
+  isActive: boolean;
+  lastLoginAt?: string;
+  createdAt?: string;
+}
+
+export interface LoginResponse {
+  token: string;
+  user: UserInfo;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  connected: boolean;
+  channelState: string;
+  activeEndpoint: string;
+  warmStandbyState: string;
+  tenantDbid: number;
+  switchDbid: number;
+  switchName: string;
+  lastError: string;
+}
+
+export interface ConnectRequest {
+  primaryHost?: string;
+  primaryPort?: number;
+  backupHost?: string;
+  backupPort?: number;
+  userName?: string;
+  password?: string;
+  clientName?: string;
+}
+
+export interface ConnectResponse {
+  connected: boolean;
+  channelState: string;
+  activeEndpoint: string;
+  warmStandbyState: string;
+  tenantDbid: number;
+  switchDbid: number;
+  message: string;
+}
+
+export interface OxePresetDto {
+  label: string;
+  entityNo: string;
+  entityName: string;
+  agentPg: string;
+  sampleExt: string;
+  sampleLoginId: string;
+  source: string;
+  dnRange: string;
+  ctiRange: string;
+  note: string;
+}
+
+export interface CustomerDto {
+  name: string;
+  floor: string;
+  agentLogin: string[];
+  acdPosition: string[];
+  agentDn: string[];
+  place: string[];
+  rsi: string[];
+  useVQueue: boolean;
+  useIvr: boolean;
+  note: string;
+  oxePresets: OxePresetDto[];
+}
+
+export interface NumberErrorSpan {
+  start: number;
+  length: number;
+  token: string;
+  message: string;
+}
+
+export interface NumberParseResult {
+  items: string[];
+  errors: string[];
+  errorSpans: NumberErrorSpan[];
+}
+
+export interface OxeValidateResponse {
+  dn: NumberParseResult;
+  cti: NumberParseResult;
+}
+
+export interface OxeScriptRequest {
+  mode: 'create' | 'delete';
+  customerName?: string;
+  dnRaw: string;
+  ctiRaw: string;
+  entityNo?: string;
+  agentPg?: string;
+  profileExt?: string;
+  profileLogin?: string;
+  nodeNumber?: number;
+  deliveryMode?: 'COPY' | 'SAVE_SH';
+}
+
+export interface OxeScriptResponse {
+  ok: boolean;
+  errors: string[];
+  script: string;
+  dnList: string[];
+  ctiList: string[];
+  lineCount: number;
+  executionMode: string;
+  message: string;
+}
+
+export interface OxeCheckCmdResponse {
+  ok: boolean;
+  errors: string[];
+  command: string;
+  dnList: string[];
+  ctiList: string[];
+}
+
+export interface BatchRequest {
+  customerName: string;
+  dnSpec: string;
+  ctiSpec: string;
+  doAgentLogin: boolean;
+  doAcdPosition: boolean;
+  doAgentDn: boolean;
+  doPlace: boolean;
+  skipDuplicateCheck: boolean;
+}
+
+export interface CmFindResultItem {
+  category: string;
+  name: string;
+  count: number;
+  matches: string[];
+}
+
+export interface BatchCheckResponse {
+  customer: string;
+  foldersOk: boolean;
+  missingFolder: string[];
+  dnList: string[];
+  ctiList: string[];
+  doAgentDn: boolean;
+  doPlace: boolean;
+  doAgentLogin: boolean;
+  doAcdPos: boolean;
+  findResults: CmFindResultItem[];
+  logs: string[];
+}
+
+export interface BatchActionItemResult {
+  category: string;
+  name: string;
+  status: string;
+  path: string;
+  detail: string;
+  dbid?: number;
+}
+
+export interface BatchActionResponse {
+  ok: boolean;
+  action: string;
+  customer: string;
+  elapsedSeconds: number;
+  createdCount: number;
+  deletedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  results: BatchActionItemResult[];
+  logs: string[];
+}
+
+export interface CenterRequest {
+  centerName: string;
+  location?: string;
+  useVQueue?: boolean;
+  useIvr?: boolean;
+  applyVQueue?: boolean;
+  wantVQueue?: boolean;
+  applyIvr?: boolean;
+  wantIvr?: boolean;
+  deleteLocationIfSpecified?: boolean;
+}
+
+export interface CmCenterItemResult {
+  key: string;
+  label: string;
+  kind: string;
+  path: string;
+  status: string;
+  action: string;
+  existsNow: boolean;
+  detail: string;
+}
+
+export interface CmCenterCheckResponse {
+  centerName: string;
+  location: string;
+  useVQueue: boolean;
+  useIvr: boolean;
+  items: CmCenterItemResult[];
+  logs: string[];
+}
+
+export interface CmCenterCreateResponse extends CmCenterCheckResponse {
+  createdCount: number;
+  skippedCount: number;
+  failedCount: number;
+  elapsedSeconds: number;
+}
+
+export interface CmCenterStatusResponse {
+  centerName: string;
+  vqueueExists: boolean;
+  ivrExists: boolean;
+  vqueuePath: string;
+  ivrPath: string;
+  logs: string[];
+}
+
+export interface CmCenterApplyResponse {
+  centerName: string;
+  vqueueExists: boolean;
+  ivrExists: boolean;
+  failedCount: number;
+  items: CmCenterItemResult[];
+  logs: string[];
+}
+
+export interface PersonBatchPayloadItem {
+  userName: string;
+  firstName: string;
+  lastName: string;
+  employeeId: string;
+  isAgent: boolean;
+  agentLogin: string;
+}
+
+export interface PersonManagePayloadItem {
+  originalUserName: string;
+  originalEmployeeId: string;
+  userName: string;
+  firstName: string;
+  lastName: string;
+  employeeId: string;
+  isAgent: boolean;
+  agentLogin: string;
+  updateGeneral: boolean;
+  updateAgentLogin: boolean;
+}
+
+export interface PersonLoginPoolItem {
+  loginId: string;
+  switchName: string;
+  isAvailable: boolean;
+  usedBy: string;
+}
+
+export interface PersonLoginPoolResponse {
+  customer: string;
+  personFolderPath: string;
+  totalCount: number;
+  availableCount: number;
+  items: PersonLoginPoolItem[];
+  logs: string[];
+}
+
+export interface PersonCheckSummary {
+  totalChecked: number;
+  globalPersonCount: number;
+  dupEmpIds: string[];
+  dupUserNames: string[];
+  cleanEmpIds: string[];
+  empMatches: { inputId: string; userName: string; employeeId: string; folderPath: string }[];
+  userMatches: { inputId: string; userName: string; employeeId: string; folderPath: string }[];
+  logs: string[];
+}
+
+export interface PersonCreateSummary {
+  customer: string;
+  folderPath: string;
+  elapsedSeconds: number;
+  createdEmpIds: string[];
+  createdItems: { userName: string; employeeId: string; agentLogin: string }[];
+  skipped: { employeeId: string; userName: string; reason: string }[];
+  failed: { employeeId: string; userName: string; reason: string }[];
+  logs: string[];
+}
+
+export interface PersonManageItem {
+  userName: string;
+  firstName: string;
+  lastName: string;
+  employeeId: string;
+  isAgent: boolean;
+  agentLogin: string;
+  agentLogins: string[];
+}
+
+export interface PersonManageListResponse {
+  customer: string;
+  folderPath: string;
+  elapsedSeconds: number;
+  totalCount: number;
+  items: PersonManageItem[];
+  logs: string[];
+}
+
+export interface PersonUpdateSummary {
+  customer: string;
+  folderPath: string;
+  elapsedSeconds: number;
+  updatedItems: {
+    originalUserName: string;
+    userName: string;
+    firstName: string;
+    lastName: string;
+    employeeId: string;
+    isAgent: boolean;
+    agentLogin: string;
+  }[];
+  failed: { originalUserName: string; employeeId: string; userName: string; reason: string }[];
+  logs: string[];
+}
+
+export interface PersonDeleteSummary {
+  customer: string;
+  folderPath: string;
+  elapsedSeconds: number;
+  deletedItems: { originalUserName: string; userName: string; employeeId: string; unlinkedLogins: string[] }[];
+  skipped: { originalUserName: string; employeeId: string; userName: string; reason: string }[];
+  failed: { originalUserName: string; employeeId: string; userName: string; reason: string }[];
+  logs: string[];
+}
+
+export interface DialPlanLineDto {
+  subTask: string;
+  mainNumber: string;
+  carrier: string;
+  ownerName: string;
+  incomingNumber: string;
+  inboundRsi: string;
+  ivrPdsChannel: string;
+  ivrFwPilot: string;
+  agentTransferRsi: string;
+  agentPilot: string;
+  agentQueue: string;
+  agentPg: string;
+  phoneExt: string;
+  loginId: string;
+  callType: string;
+  entityNo: string;
+  trunkGroupNo: string;
+  testIvrDn: string;
+  note: string;
+  legacyIvrRsi: string;
+  legacyIvrPilot: string;
+  legacyIvrQueue: string;
+  legacyIvrPg: string;
+  legacyRsiNote: string;
+}
+
+export interface DialPlanCenterDto {
+  id: string;
+  status: 'active' | 'test' | 'closed' | string;
+  location: string;
+  project: string;
+  cmCustomerName: string;
+  sourceSheet: string;
+  useVQueue: boolean;
+  useIvr: boolean;
+  apUrl: string;
+  closedAt: string;
+  notes: string;
+  updatedBy: string;
+  updatedAt: string;
+  lines: DialPlanLineDto[];
+}
+
+export interface PriTrunkRowDto {
+  boardSlot: string;
+  logical: string;
+  tgNew: string;
+  status: string;
+  centerName: string;
+  trunkGroupName: string;
+  didRange: string;
+  carrier: string;
+  didDod: string;
+  subscriberNo: string;
+  relayNo: string;
+  openedDate: string;
+  note: string;
+}
+
+export interface EntityMasterRowDto {
+  entityNo: string;
+  entityName: string;
+  discNum: string;
+  note: string;
+}
+
+export interface IpIvrChannelRowDto {
+  deviceName: string;
+  ivrDn: string;
+  channelCount: string;
+  centerName: string;
+  note: string;
+}
+
+export interface GpaBoardRowDto {
+  boardLocation: string;
+  remainingTime: string;
+  note: string;
+}
+
+export interface DvgPromptRowDto {
+  band: string;
+  category: string;
+  subCategory: string;
+  content: string;
+  dvgNo: string;
+  durationSec: string;
+  board: string;
+  note: string;
+}
+
+export interface PbxHardwareRowDto {
+  pbxSet: string;
+  boardSlot: string;
+  boardName: string;
+  ipAddress: string;
+  macAddress: string;
+  note: string;
+}
+
+export interface MdfBlockRowDto {
+  section: string;
+  rowIndex: number;
+  cells: string[];
+}
+
+export interface DialPlanDatabaseDto {
+  version: string;
+  sourceFile: string;
+  updatedAt: string;
+  centers: DialPlanCenterDto[];
+  priTrunks: PriTrunkRowDto[];
+  entities: EntityMasterRowDto[];
+  ipIvrChannels: IpIvrChannelRowDto[];
+  gpaBoards: GpaBoardRowDto[];
+  dvgPrompts: DvgPromptRowDto[];
+  pbxHardware: PbxHardwareRowDto[];
+  mdfBlocks: MdfBlockRowDto[];
+}
+
+export interface EmptyNumberReportDto {
+  freeEntityNumbers: string[];
+  freeCenter6xxPrefixes: string[];
+  freeIvrDns: string[];
+  freeDvgByBand: Record<string, string[]>;
+}
+
+export interface DialPlanBackupMetaDto {
+  id: number;
+  backupName: string;
+  reason: string;
+  sizeBytes: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LookupRelationDto {
+  relType: string;
+  targetCategory: string;
+  targetKey: string;
+  targetName: string;
+  targetPath: string;
+}
+
+export interface LookupItemDto {
+  id: string;
+  source: string;
+  category: string;
+  subType: string;
+  dbid?: number;
+  key: string;
+  name: string;
+  switchName: string;
+  customerInferred: string;
+  folderPath: string;
+  relationSummary: string;
+  relations: LookupRelationDto[];
+  anomalies: string[];
+  state: string;
+  attributes: Record<string, string>;
+}
+
+export interface LookupSearchResponse {
+  query: string;
+  customerName: string;
+  totalLoaded: number;
+  totalMatched: number;
+  fromCache: boolean;
+  elapsedSeconds: number;
+  categoryCounts: Record<string, number>;
+  items: LookupItemDto[];
+  logs: string[];
+}
+
+export interface CenterAuditSummaryRow {
+  customer: string;
+  floor: string;
+  agentDnCount: number;
+  placeCount: number;
+  agentLoginCount: number;
+  acdPosCount: number;
+  personCount: number;
+  rsiCount: number;
+  issueCount: number;
+  foldersOk: boolean;
+  note: string;
+}
+
+export interface CenterPairRow {
+  kind: string;
+  customer: string;
+  number: string;
+  primaryExists: boolean;
+  primaryPath: string;
+  secondaryKey: string;
+  secondaryExists: boolean;
+  secondaryPath: string;
+  linkedInfo: string;
+  status: string;
+  note: string;
+}
+
+export interface CenterAuditIssue {
+  severity: string;
+  customer: string;
+  code: string;
+  target: string;
+  detail: string;
+  folderPath: string;
+}
+
+export interface CenterAuditResponse {
+  customerName: string;
+  totalCustomersAudited: number;
+  elapsedSeconds: number;
+  stats: Record<string, number>;
+  centerSummaries: CenterAuditSummaryRow[];
+  pairRows: CenterPairRow[];
+  issues: CenterAuditIssue[];
+  logs: string[];
+}
+
+export interface SnapshotMetaDto {
+  id: string;
+  fileName: string;
+  label: string;
+  createdAt: string;
+  endpoint: string;
+  customerScope: string;
+  includeGroupsAndScripts: boolean;
+  totalObjects: number;
+  countsByCategory: Record<string, number>;
+  sizeBytes: number;
+  createdBy: string;
+}
+
+export interface SnapshotCaptureResponse {
+  ok: boolean;
+  elapsedSeconds: number;
+  meta: SnapshotMetaDto;
+  logs: string[];
+}
+
+export interface DiffEntryDto {
+  diffType: 'ADDED' | 'REMOVED' | 'MODIFIED' | 'UNCHANGED';
+  category: string;
+  identityKey: string;
+  naturalKey: string;
+  name: string;
+  customerInferred: string;
+  beforeFolderPath: string;
+  afterFolderPath: string;
+  summary: string;
+  fieldDiffs: { field: string; beforeVal: string; afterVal: string }[];
+}
+
+export interface SnapshotDiffResponse {
+  leftMeta?: SnapshotMetaDto;
+  rightMeta?: SnapshotMetaDto;
+  addedCount: number;
+  removedCount: number;
+  modifiedCount: number;
+  unchangedCount: number;
+  totalLeft: number;
+  totalRight: number;
+  elapsedSeconds: number;
+  entries: DiffEntryDto[];
+  logs: string[];
+}
+
+export interface SnapshotRestoreResponse {
+  ok: boolean;
+  snapshotId: string;
+  dryRun: boolean;
+  recreatedCount: number;
+  updatedCount: number;
+  deletedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  elapsedSeconds: number;
+  results: {
+    identityKey: string;
+    category: string;
+    naturalKey: string;
+    operation: string;
+    status: string;
+    detail: string;
+    folderPath: string;
+  }[];
+  logs: string[];
+}
+
+export interface AuditLogRowDto {
+  id: number;
+  createdAt: string;
+  operatorUsername: string;
+  action: string;
+  target: string;
+  objectType: string;
+  objectName: string;
+  customer: string;
+  folderPath: string;
+  detail: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface AuditLogPageResponse {
+  totalCount: number;
+  page: number;
+  size: number;
+  items: AuditLogRowDto[];
+}
+
+export interface PortalSettingsResponse {
+  genesys: {
+    primaryHost: string;
+    primaryPort: number;
+    backupHost: string;
+    backupPort: number;
+    userName: string;
+    clientName: string;
+    switchName: string;
+    stringsEncoding: string;
+  };
+  oxe: {
+    defaultNode: number;
+    sshHostA: string;
+    sshHostB: string;
+    sshEnabled: boolean;
+    profExt?: string;
+    profLogin?: string;
+    warnThreshold?: number;
+  };
+  ui: {
+    defaultTheme: string;
+    bulkWarnThreshold: number;
+  };
+}

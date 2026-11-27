@@ -1,0 +1,365 @@
+import {
+  AuditLogPageResponse,
+  BatchActionResponse,
+  BatchCheckResponse,
+  BatchRequest,
+  CenterAuditResponse,
+  CenterRequest,
+  CmCenterApplyResponse,
+  CmCenterCheckResponse,
+  CmCenterCreateResponse,
+  CmCenterStatusResponse,
+  ConnectRequest,
+  ConnectResponse,
+  CustomerDto,
+  DialPlanBackupMetaDto,
+  DialPlanCenterDto,
+  DialPlanDatabaseDto,
+  EmptyNumberReportDto,
+  HealthResponse,
+  LoginResponse,
+  LookupSearchResponse,
+  OxeCheckCmdResponse,
+  OxeScriptRequest,
+  OxeScriptResponse,
+  OxeValidateResponse,
+  PersonCheckSummary,
+  PersonCreateSummary,
+  PersonDeleteSummary,
+  PersonLoginPoolResponse,
+  PersonManageListResponse,
+  PersonUpdateSummary,
+  PortalSettingsResponse,
+  SnapshotCaptureResponse,
+  SnapshotDiffResponse,
+  SnapshotMetaDto,
+  SnapshotRestoreResponse,
+  UserInfo,
+} from '../types/portal';
+
+const TOKEN_KEY = 'call_infra_jwt_token';
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token: string | null) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+let onUnauthorizedCallback: (() => void) | null = null;
+export function setUnauthorizedHandler(cb: (() => void) | null) {
+  onUnauthorizedCallback = cb;
+}
+
+async function requestJson<T>(
+  url: string,
+  options: RequestInit = {},
+  skipAuthRedirect = false
+): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  const token = getStoredToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  if (!(options.body instanceof FormData) && options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 401 && !skipAuthRedirect) {
+    setStoredToken(null);
+    if (onUnauthorizedCallback) onUnauthorizedCallback();
+  }
+
+  const text = await res.text();
+  let parsed: any = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { message: text };
+    }
+  }
+
+  if (!res.ok) {
+    const msg = parsed?.message || parsed?.detail || `요청 실패 (HTTP ${res.status})`;
+    throw new Error(msg);
+  }
+  return parsed as T;
+}
+
+async function downloadFile(url: string, fallbackName: string) {
+  const headers = new Headers();
+  const token = getStoredToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  const res = await fetch(url, { headers });
+  if (res.status === 401) {
+    setStoredToken(null);
+    if (onUnauthorizedCallback) onUnauthorizedCallback();
+    throw new Error('인증이 만료되었습니다. 다시 로그인해 주세요.');
+  }
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(txt || `다운로드 실패 (${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename="?([^"]+)"?/i);
+  const filename = match ? match[1] : fallbackName;
+
+  const link = document.createElement('a');
+  const objUrl = URL.createObjectURL(blob);
+  link.href = objUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(objUrl);
+}
+
+export const api = {
+  // Auth & Users
+  login: (username: string, password: string) =>
+    requestJson<LoginResponse>(
+      '/api/auth/login',
+      { method: 'POST', body: JSON.stringify({ username, password }) },
+      true
+    ),
+  me: () => requestJson<UserInfo>('/api/auth/me'),
+  logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }, true),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    requestJson<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  listUsers: () => requestJson<UserInfo[]>('/api/users'),
+  createUser: (payload: { username: string; password: string; displayName: string; role: string }) =>
+    requestJson<UserInfo>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
+  updateUser: (
+    id: number,
+    payload: { displayName?: string; role?: string; isActive?: boolean; resetPassword?: string }
+  ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  // Health & Connection
+  health: () => requestJson<HealthResponse>('/api/health', {}, true),
+  connect: (req?: ConnectRequest) =>
+    requestJson<ConnectResponse>('/api/connect', {
+      method: 'POST',
+      body: req ? JSON.stringify(req) : '{}',
+    }),
+  disconnect: () => requestJson<HealthResponse>('/api/disconnect', { method: 'POST' }),
+
+  // Customers Catalog
+  listCustomers: () => requestJson<CustomerDto[]>('/api/customers'),
+  upsertCustomer: (dto: CustomerDto) =>
+    requestJson<CustomerDto>('/api/customers', { method: 'POST', body: JSON.stringify(dto) }),
+  deleteCustomer: (name: string) =>
+    requestJson<{ deleted: boolean }>(`/api/customers/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+    }),
+
+  // OXE Script
+  validateOxe: (dnRaw: string, ctiRaw: string) =>
+    requestJson<OxeValidateResponse>('/api/oxe/validate', {
+      method: 'POST',
+      body: JSON.stringify({ dnRaw, ctiRaw }),
+    }),
+  generateOxe: (req: OxeScriptRequest, recordAudit = true) =>
+    requestJson<OxeScriptResponse>(`/api/oxe/generate?recordAudit=${recordAudit}`, {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  buildOxeCheckCmd: (dnRaw: string, ctiRaw: string, nodeNumber = 1) =>
+    requestJson<OxeCheckCmdResponse>('/api/oxe/check-cmd', {
+      method: 'POST',
+      body: JSON.stringify({ dnRaw, ctiRaw, nodeNumber }),
+    }),
+
+  // Config Extension Batch
+  checkBatch: (req: BatchRequest) =>
+    requestJson<BatchCheckResponse>('/api/check', { method: 'POST', body: JSON.stringify(req) }),
+  createBatch: (req: BatchRequest) =>
+    requestJson<BatchActionResponse>('/api/create', { method: 'POST', body: JSON.stringify(req) }),
+  deleteBatch: (req: BatchRequest) =>
+    requestJson<BatchActionResponse>('/api/delete', { method: 'POST', body: JSON.stringify(req) }),
+
+  // Center Config
+  checkCenter: (req: CenterRequest) =>
+    requestJson<CmCenterCheckResponse>('/api/center/check', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  createCenter: (req: CenterRequest) =>
+    requestJson<CmCenterCreateResponse>('/api/center/create', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  getCenterStatus: (centerName: string) =>
+    requestJson<CmCenterStatusResponse>('/api/center/status', {
+      method: 'POST',
+      body: JSON.stringify({ centerName }),
+    }),
+  applyCenterOptions: (req: CenterRequest) =>
+    requestJson<CmCenterApplyResponse>('/api/center/apply', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+
+  // Person Provisioning
+  fetchPersonLogins: (customerName: string) =>
+    requestJson<PersonLoginPoolResponse>('/api/person/logins', {
+      method: 'POST',
+      body: JSON.stringify({ customerName }),
+    }),
+  checkPersons: (customerName: string, items: any[]) =>
+    requestJson<PersonCheckSummary>('/api/person/check', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, items }),
+    }),
+  createPersons: (customerName: string, doGeneral: boolean, doAgentLogin: boolean, items: any[]) =>
+    requestJson<PersonCreateSummary>('/api/person/create', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, doGeneral, doAgentLogin, items }),
+    }),
+  listPersons: (customerName: string) =>
+    requestJson<PersonManageListResponse>('/api/person/list', {
+      method: 'POST',
+      body: JSON.stringify({ customerName }),
+    }),
+  updatePersons: (customerName: string, manageItems: any[]) =>
+    requestJson<PersonUpdateSummary>('/api/person/update', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, manageItems }),
+    }),
+  deletePersons: (customerName: string, manageItems: any[]) =>
+    requestJson<PersonDeleteSummary>('/api/person/delete', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, manageItems }),
+    }),
+
+  // Dial-Plan
+  loadDialPlan: () => requestJson<DialPlanDatabaseDto>('/api/dialplan'),
+  saveDialPlan: (db: DialPlanDatabaseDto, reason = 'WEB_SAVE') =>
+    requestJson<DialPlanDatabaseDto>(`/api/dialplan?reason=${encodeURIComponent(reason)}`, {
+      method: 'PUT',
+      body: JSON.stringify(db),
+    }),
+  saveCenter: (centerKey: string, payload: DialPlanCenterDto) =>
+    requestJson<DialPlanCenterDto>(`/api/dialplan/centers/${encodeURIComponent(centerKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  toggleCenterStatus: (centerKey: string) =>
+    requestJson<DialPlanCenterDto>(
+      `/api/dialplan/centers/${encodeURIComponent(centerKey)}/toggle-status`,
+      { method: 'POST' }
+    ),
+  popupCreateCenter: (customer: CustomerDto, createConfigFolders: boolean) =>
+    requestJson<{
+      ok: boolean;
+      center: DialPlanCenterDto;
+      customer: CustomerDto;
+      cmResult?: CmCenterCreateResponse;
+      message: string;
+    }>('/api/dialplan/centers/popup-create', {
+      method: 'POST',
+      body: JSON.stringify({ customer, createConfigFolders }),
+    }),
+  deleteDialPlanCenter: (centerKey: string, deleteConfig: boolean) =>
+    requestJson<{ ok: boolean; centerId: string; project: string; message: string }>(
+      `/api/dialplan/centers/${encodeURIComponent(centerKey)}?deleteConfig=${deleteConfig}`,
+      { method: 'DELETE' }
+    ),
+  emptyNumbers: () => requestJson<EmptyNumberReportDto>('/api/dialplan/empty-numbers'),
+  listBackups: () => requestJson<DialPlanBackupMetaDto[]>('/api/dialplan/backups'),
+  restoreBackup: (backupId: number) =>
+    requestJson<DialPlanDatabaseDto>(`/api/dialplan/backups/${backupId}/restore`, {
+      method: 'POST',
+    }),
+  exportDialPlanXlsx: () => downloadFile('/api/dialplan/export/xlsx', 'dialplan_export.xlsx'),
+  exportDialPlanCsv: () => downloadFile('/api/dialplan/export/csv', 'dialplan_export.csv'),
+  exportDialPlanJson: () => downloadFile('/api/dialplan/export/json', 'dialplan_db.json'),
+  importDialPlanFile: (kind: 'xlsx' | 'csv' | 'json', file: File, save = true) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson<{ ok: boolean; summary: string; database: DialPlanDatabaseDto }>(
+      `/api/dialplan/import/${kind}?save=${save}`,
+      { method: 'POST', body: fd }
+    );
+  },
+
+  // Unified Lookup & Audit
+  lookupSearch: (req: {
+    query: string;
+    customerName?: string;
+    sourceMode: 'ALL' | 'CONFIG' | 'DIALPLAN';
+    category: string;
+    exactMatch: boolean;
+    refresh: boolean;
+    limit?: number;
+  }) => requestJson<LookupSearchResponse>('/api/lookup/search', { method: 'POST', body: JSON.stringify(req) }),
+  auditCenter: (customerName: string, refresh = true) =>
+    requestJson<CenterAuditResponse>('/api/audit/center', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, refresh }),
+    }),
+
+  // Snapshots
+  listSnapshots: () =>
+    requestJson<{ snapshotsDir: string; totalCount: number; items: SnapshotMetaDto[] }>('/api/snapshots'),
+  captureSnapshot: (label: string, customerName: string, includeGroupsAndScripts: boolean) =>
+    requestJson<SnapshotCaptureResponse>('/api/snapshots/capture', {
+      method: 'POST',
+      body: JSON.stringify({ label, customerName, includeGroupsAndScripts }),
+    }),
+  deleteSnapshot: (snapshotId: string) =>
+    requestJson<{ ok: boolean; deletedId: string }>('/api/snapshots/delete', {
+      method: 'POST',
+      body: JSON.stringify({ snapshotId }),
+    }),
+  diffSnapshot: (req: {
+    leftId: string;
+    rightId: string;
+    customerFilter?: string;
+    categoryFilter?: string;
+    searchText?: string;
+    onlyChanged: boolean;
+  }) =>
+    requestJson<SnapshotDiffResponse>('/api/snapshots/diff', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  restoreSnapshot: (snapshotId: string, identityKeys: string[], deleteAddedObjects: boolean, dryRun: boolean) =>
+    requestJson<SnapshotRestoreResponse>('/api/snapshots/restore', {
+      method: 'POST',
+      body: JSON.stringify({ snapshotId, identityKeys, deleteAddedObjects, dryRun }),
+    }),
+
+  // Audit Logs
+  queryAuditLogs: (params: Record<string, string | number | undefined>) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && String(v) !== '') qs.set(k, String(v));
+    });
+    return requestJson<AuditLogPageResponse>(`/api/audit-logs?${qs.toString()}`);
+  },
+  exportAuditCsv: (params: Record<string, string | undefined>) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) qs.set(k, v);
+    });
+    return downloadFile(`/api/audit-logs/export?${qs.toString()}`, 'audit_logs.csv');
+  },
+
+  // Settings
+  getSettings: () => requestJson<PortalSettingsResponse>('/api/settings'),
+  updateSettings: (payload: Partial<PortalSettingsResponse> & { genesys?: any }) =>
+    requestJson<PortalSettingsResponse>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+};

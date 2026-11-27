@@ -1,0 +1,241 @@
+-- Call Infra Portal PostgreSQL 17 Schema (Idempotent)
+
+CREATE TABLE IF NOT EXISTS users (
+    id              BIGSERIAL PRIMARY KEY,
+    username        VARCHAR(64)  NOT NULL UNIQUE,
+    password_hash   VARCHAR(255) NOT NULL,
+    display_name    VARCHAR(100) NOT NULL,
+    role            VARCHAR(32)  NOT NULL DEFAULT 'ADMIN',
+    is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
+    last_login_at   TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS portal_settings (
+    setting_key     VARCHAR(100) PRIMARY KEY,
+    setting_value   JSONB        NOT NULL,
+    updated_by      VARCHAR(64),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS cm_customers (
+    id                      BIGSERIAL PRIMARY KEY,
+    name                    VARCHAR(160) NOT NULL UNIQUE,
+    floor                   VARCHAR(80)  NOT NULL DEFAULT '',
+    agent_login_folders     JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    acd_position_folders    JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    agent_dn_folders        JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    place_folders           JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    rsi_folders             JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    use_vqueue              BOOLEAN      NOT NULL DEFAULT FALSE,
+    use_ivr                 BOOLEAN      NOT NULL DEFAULT FALSE,
+    note                    TEXT         NOT NULL DEFAULT '',
+    created_at              TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS cm_oxe_presets (
+    id              BIGSERIAL PRIMARY KEY,
+    customer_id     BIGINT       NOT NULL REFERENCES cm_customers(id) ON DELETE CASCADE,
+    sort_order      INT          NOT NULL DEFAULT 0,
+    label           TEXT         NOT NULL DEFAULT '',
+    entity_no       VARCHAR(64)  NOT NULL DEFAULT '',
+    entity_name     VARCHAR(160) NOT NULL DEFAULT '',
+    agent_pg        VARCHAR(64)  NOT NULL DEFAULT '',
+    sample_ext      VARCHAR(64)  NOT NULL DEFAULT '',
+    sample_login_id VARCHAR(64)  NOT NULL DEFAULT '',
+    source          VARCHAR(80)  NOT NULL DEFAULT '',
+    dn_range        TEXT         NOT NULL DEFAULT '',
+    cti_range       TEXT         NOT NULL DEFAULT '',
+    note            TEXT         NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_cm_oxe_presets_customer ON cm_oxe_presets(customer_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS dialplan_centers (
+    id                  BIGSERIAL PRIMARY KEY,
+    center_key          VARCHAR(160) NOT NULL UNIQUE,
+    sort_order          INT          NOT NULL DEFAULT 0,
+    status              VARCHAR(16)  NOT NULL DEFAULT 'active',
+    location            VARCHAR(80)  NOT NULL DEFAULT '',
+    project             VARCHAR(200) NOT NULL,
+    cm_customer_name    VARCHAR(160) NOT NULL DEFAULT '',
+    source_sheet        VARCHAR(80)  NOT NULL DEFAULT 'Dial-Plan',
+    use_vqueue          BOOLEAN      NOT NULL DEFAULT FALSE,
+    use_ivr             BOOLEAN      NOT NULL DEFAULT FALSE,
+    ap_url              TEXT         NOT NULL DEFAULT '',
+    closed_at           VARCHAR(32)  NOT NULL DEFAULT '',
+    notes               TEXT         NOT NULL DEFAULT '',
+    updated_by          VARCHAR(64)  NOT NULL DEFAULT '',
+    created_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_dialplan_centers_status ON dialplan_centers(status, sort_order);
+CREATE INDEX IF NOT EXISTS idx_dialplan_centers_cm_name ON dialplan_centers(cm_customer_name);
+
+CREATE TABLE IF NOT EXISTS dialplan_lines (
+    id                  BIGSERIAL PRIMARY KEY,
+    center_id           BIGINT NOT NULL REFERENCES dialplan_centers(id) ON DELETE CASCADE,
+    line_order          INT    NOT NULL DEFAULT 0,
+    sub_task            TEXT   NOT NULL DEFAULT '',
+    main_number         TEXT   NOT NULL DEFAULT '',
+    carrier             TEXT   NOT NULL DEFAULT '',
+    owner_name          TEXT   NOT NULL DEFAULT '',
+    incoming_number     TEXT   NOT NULL DEFAULT '',
+    inbound_rsi         TEXT   NOT NULL DEFAULT '',
+    ivr_pds_channel     TEXT   NOT NULL DEFAULT '',
+    ivr_fw_pilot        TEXT   NOT NULL DEFAULT '',
+    agent_transfer_rsi  TEXT   NOT NULL DEFAULT '',
+    agent_pilot         TEXT   NOT NULL DEFAULT '',
+    agent_queue         TEXT   NOT NULL DEFAULT '',
+    agent_pg            TEXT   NOT NULL DEFAULT '',
+    phone_ext           TEXT   NOT NULL DEFAULT '',
+    login_id            TEXT   NOT NULL DEFAULT '',
+    call_type           TEXT   NOT NULL DEFAULT '',
+    entity_no           TEXT   NOT NULL DEFAULT '',
+    trunk_group_no      TEXT   NOT NULL DEFAULT '',
+    test_ivr_dn         TEXT   NOT NULL DEFAULT '',
+    note                TEXT   NOT NULL DEFAULT '',
+    legacy_ivr_rsi      TEXT   NOT NULL DEFAULT '',
+    legacy_ivr_pilot    TEXT   NOT NULL DEFAULT '',
+    legacy_ivr_queue    TEXT   NOT NULL DEFAULT '',
+    legacy_ivr_pg       TEXT   NOT NULL DEFAULT '',
+    legacy_rsi_note     TEXT   NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_dialplan_lines_center ON dialplan_lines(center_id, line_order);
+
+CREATE TABLE IF NOT EXISTS dialplan_pri_trunks (
+    id                  BIGSERIAL PRIMARY KEY,
+    sort_order          INT  NOT NULL DEFAULT 0,
+    board_slot          TEXT NOT NULL DEFAULT '',
+    logical             TEXT NOT NULL DEFAULT '',
+    tg_new              TEXT NOT NULL DEFAULT '',
+    status              TEXT NOT NULL DEFAULT '',
+    center_name         TEXT NOT NULL DEFAULT '',
+    trunk_group_name    TEXT NOT NULL DEFAULT '',
+    did_range           TEXT NOT NULL DEFAULT '',
+    carrier             TEXT NOT NULL DEFAULT '',
+    did_dod             TEXT NOT NULL DEFAULT '',
+    subscriber_no       TEXT NOT NULL DEFAULT '',
+    relay_no            TEXT NOT NULL DEFAULT '',
+    opened_date         TEXT NOT NULL DEFAULT '',
+    note                TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_entities (
+    id          BIGSERIAL PRIMARY KEY,
+    sort_order  INT  NOT NULL DEFAULT 0,
+    entity_no   TEXT NOT NULL DEFAULT '',
+    entity_name TEXT NOT NULL DEFAULT '',
+    disc_num    TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_ip_ivr_channels (
+    id            BIGSERIAL PRIMARY KEY,
+    sort_order    INT  NOT NULL DEFAULT 0,
+    device_name   TEXT NOT NULL DEFAULT '',
+    ivr_dn        TEXT NOT NULL DEFAULT '',
+    channel_count TEXT NOT NULL DEFAULT '',
+    center_name   TEXT NOT NULL DEFAULT '',
+    note          TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_gpa_boards (
+    id             BIGSERIAL PRIMARY KEY,
+    sort_order     INT  NOT NULL DEFAULT 0,
+    board_location TEXT NOT NULL DEFAULT '',
+    remaining_time TEXT NOT NULL DEFAULT '',
+    note           TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_dvg_prompts (
+    id           BIGSERIAL PRIMARY KEY,
+    sort_order   INT  NOT NULL DEFAULT 0,
+    band         TEXT NOT NULL DEFAULT '',
+    category     TEXT NOT NULL DEFAULT '',
+    sub_category TEXT NOT NULL DEFAULT '',
+    content      TEXT NOT NULL DEFAULT '',
+    dvg_no       TEXT NOT NULL DEFAULT '',
+    duration_sec TEXT NOT NULL DEFAULT '',
+    board        TEXT NOT NULL DEFAULT '',
+    note         TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_pbx_hardware (
+    id          BIGSERIAL PRIMARY KEY,
+    sort_order  INT  NOT NULL DEFAULT 0,
+    pbx_set     TEXT NOT NULL DEFAULT '',
+    board_slot  TEXT NOT NULL DEFAULT '',
+    board_name  TEXT NOT NULL DEFAULT '',
+    ip_address  TEXT NOT NULL DEFAULT '',
+    mac_address TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_mdf_blocks (
+    id         BIGSERIAL PRIMARY KEY,
+    sort_order INT   NOT NULL DEFAULT 0,
+    section    TEXT  NOT NULL DEFAULT '',
+    row_index  INT   NOT NULL DEFAULT 0,
+    cells      JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS dialplan_backups (
+    id          BIGSERIAL PRIMARY KEY,
+    backup_name VARCHAR(160) NOT NULL UNIQUE,
+    reason      VARCHAR(64)  NOT NULL DEFAULT 'SAVE',
+    payload     JSONB        NOT NULL,
+    size_bytes  BIGINT       NOT NULL DEFAULT 0,
+    created_by  VARCHAR(64)  NOT NULL DEFAULT 'system',
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_dialplan_backups_created ON dialplan_backups(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS config_snapshots (
+    id                      VARCHAR(80) PRIMARY KEY,
+    label                   TEXT        NOT NULL DEFAULT '',
+    endpoint                TEXT        NOT NULL DEFAULT '',
+    customer_scope          TEXT        NOT NULL DEFAULT '전체',
+    include_groups_scripts  BOOLEAN     NOT NULL DEFAULT TRUE,
+    total_objects           INT         NOT NULL DEFAULT 0,
+    counts_by_category      JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    size_bytes              BIGINT      NOT NULL DEFAULT 0,
+    created_by              VARCHAR(64) NOT NULL DEFAULT 'system',
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_config_snapshots_created ON config_snapshots(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS config_snapshot_records (
+    id                BIGSERIAL PRIMARY KEY,
+    snapshot_id       VARCHAR(80) NOT NULL REFERENCES config_snapshots(id) ON DELETE CASCADE,
+    identity_key      TEXT        NOT NULL,
+    category          VARCHAR(64) NOT NULL,
+    natural_key       TEXT        NOT NULL DEFAULT '',
+    dbid              INT,
+    switch_name       VARCHAR(80) NOT NULL DEFAULT '',
+    customer_inferred TEXT        NOT NULL DEFAULT '',
+    folder_path       TEXT        NOT NULL DEFAULT '',
+    name              TEXT        NOT NULL DEFAULT '',
+    state             VARCHAR(32) NOT NULL DEFAULT '',
+    fields            JSONB       NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_snap_rec_snap_cat ON config_snapshot_records(snapshot_id, category);
+CREATE INDEX IF NOT EXISTS idx_snap_rec_snap_key ON config_snapshot_records(snapshot_id, identity_key);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id                BIGSERIAL PRIMARY KEY,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    operator_username VARCHAR(64) NOT NULL,
+    action            VARCHAR(32) NOT NULL,
+    target            VARCHAR(32) NOT NULL,
+    object_type       VARCHAR(64) NOT NULL DEFAULT '',
+    object_name       TEXT        NOT NULL DEFAULT '',
+    customer          TEXT        NOT NULL DEFAULT '',
+    folder_path       TEXT        NOT NULL DEFAULT '',
+    detail            TEXT        NOT NULL DEFAULT '',
+    metadata          JSONB       NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_operator ON audit_logs(operator_username, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_target_action ON audit_logs(target, action, created_at DESC);

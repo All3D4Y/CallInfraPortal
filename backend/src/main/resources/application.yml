@@ -1,0 +1,58 @@
+server:
+  address: 127.0.0.1
+  port: 18090
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: call-infra-portal
+  jackson:
+    default-property-inclusion: always
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5435/call_infra_portal
+    username: portal
+    password: ${DB_PASSWORD:CallInfraPg2026!}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+
+logging:
+  level:
+    root: INFO
+    com.gcti.portal: INFO
+    com.genesyslab: WARN
+
+genesys:
+  primary-host: 10.62.130.67
+  primary-port: 2020
+  backup-host: 10.62.130.68
+  backup-port: 2020
+  user-name: default
+  password: password
+  client-name: default
+  strings-encoding: euc-kr
+  tenant-dbid: 1
+  switch-name: TServerAlcatel
+  switch-dbid: 101
+  auto-connect-on-startup: true
+  tcp-probe-timeout-ms: 1500
+
+portal:
+  jwt-secret: ${PORTAL_JWT_SECRET:CallInfraPortalJwtSecretKeyChangeMeInProd2026!}
+  jwt-expiration-hours: 24
+  seed-dir: ../seed
+  max-backups: 20

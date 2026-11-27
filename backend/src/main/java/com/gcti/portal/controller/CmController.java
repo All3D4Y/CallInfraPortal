@@ -1,0 +1,203 @@
+package com.gcti.portal.controller;
+
+import com.gcti.portal.dto.BatchDtos.BatchActionResponse;
+import com.gcti.portal.dto.BatchDtos.BatchCheckResponse;
+import com.gcti.portal.dto.BatchDtos.BatchRequest;
+import com.gcti.portal.dto.CenterDtos.CenterRequest;
+import com.gcti.portal.dto.CenterDtos.CmCenterApplyResponse;
+import com.gcti.portal.dto.CenterDtos.CmCenterCheckResponse;
+import com.gcti.portal.dto.CenterDtos.CmCenterCreateResponse;
+import com.gcti.portal.dto.CenterDtos.CmCenterDeleteResponse;
+import com.gcti.portal.dto.CenterDtos.CmCenterStatusResponse;
+import com.gcti.portal.dto.CommonDtos.ConnectRequest;
+import com.gcti.portal.dto.CommonDtos.ConnectResponse;
+import com.gcti.portal.dto.CommonDtos.HealthResponse;
+import com.gcti.portal.dto.PersonDtos.PersonCheckRequest;
+import com.gcti.portal.dto.PersonDtos.PersonCheckSummary;
+import com.gcti.portal.dto.PersonDtos.PersonCreateRequest;
+import com.gcti.portal.dto.PersonDtos.PersonCreateSummary;
+import com.gcti.portal.dto.PersonDtos.PersonCustomerRequest;
+import com.gcti.portal.dto.PersonDtos.PersonDeleteSummary;
+import com.gcti.portal.dto.PersonDtos.PersonLoginPoolResponse;
+import com.gcti.portal.dto.PersonDtos.PersonManageActionRequest;
+import com.gcti.portal.dto.PersonDtos.PersonManageListResponse;
+import com.gcti.portal.dto.PersonDtos.PersonUpdateSummary;
+import com.gcti.portal.dto.Phase3Dtos.CenterAuditRequest;
+import com.gcti.portal.dto.Phase3Dtos.CenterAuditResponse;
+import com.gcti.portal.dto.Phase3Dtos.LookupSearchRequest;
+import com.gcti.portal.dto.Phase3Dtos.LookupSearchResponse;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotCaptureRequest;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotCaptureResponse;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotDeleteRequest;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotDeleteResponse;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotDiffRequest;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotDiffResponse;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotListResponse;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreRequest;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreResponse;
+import com.gcti.portal.psdk.GenesysSessionManager;
+import com.gcti.portal.service.AuditService;
+import com.gcti.portal.service.BatchProvisionService;
+import com.gcti.portal.service.CenterProvisionService;
+import com.gcti.portal.service.LookupService;
+import com.gcti.portal.service.PersonProvisionService;
+import com.gcti.portal.service.SnapshotService;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api")
+public class CmController {
+
+    private final GenesysSessionManager sessionManager;
+    private final BatchProvisionService batchService;
+    private final CenterProvisionService centerService;
+    private final PersonProvisionService personService;
+    private final LookupService lookupService;
+    private final SnapshotService snapshotService;
+    private final AuditService auditService;
+
+    public CmController(
+            GenesysSessionManager sessionManager,
+            BatchProvisionService batchService,
+            CenterProvisionService centerService,
+            PersonProvisionService personService,
+            LookupService lookupService,
+            SnapshotService snapshotService,
+            AuditService auditService) {
+        this.sessionManager = sessionManager;
+        this.batchService = batchService;
+        this.centerService = centerService;
+        this.personService = personService;
+        this.lookupService = lookupService;
+        this.snapshotService = snapshotService;
+        this.auditService = auditService;
+    }
+
+    @GetMapping("/health")
+    public HealthResponse health() {
+        return sessionManager.getHealth();
+    }
+
+    @PostMapping("/connect")
+    public ConnectResponse connect(@RequestBody(required = false) ConnectRequest req) throws Exception {
+        ConnectResponse resp = sessionManager.connect(req);
+        auditService.recordSimple("CONNECT", "Config", "ConfServer", resp.activeEndpoint, "", "", resp.message);
+        return resp;
+    }
+
+    @PostMapping("/disconnect")
+    public HealthResponse disconnect() {
+        sessionManager.disconnect();
+        auditService.recordSimple("DISCONNECT", "Config", "ConfServer", "", "", "", "Config Server 연결 해제");
+        return sessionManager.getHealth();
+    }
+
+    @PostMapping("/check")
+    public BatchCheckResponse check(@RequestBody BatchRequest req) throws Exception {
+        return batchService.check(req);
+    }
+
+    @PostMapping("/create")
+    public BatchActionResponse create(@RequestBody BatchRequest req) throws Exception {
+        return batchService.create(req);
+    }
+
+    @PostMapping("/delete")
+    public BatchActionResponse delete(@RequestBody BatchRequest req) throws Exception {
+        return batchService.delete(req);
+    }
+
+    @PostMapping("/center/check")
+    public CmCenterCheckResponse checkCenter(@RequestBody CenterRequest req) throws Exception {
+        return centerService.checkCenter(req);
+    }
+
+    @PostMapping("/center/create")
+    public CmCenterCreateResponse createCenter(@RequestBody CenterRequest req) throws Exception {
+        return centerService.createCenter(req);
+    }
+
+    @PostMapping("/center/status")
+    public CmCenterStatusResponse centerStatus(@RequestBody CenterRequest req) throws Exception {
+        return centerService.checkCenterOptions(req != null ? req.centerName : "");
+    }
+
+    @PostMapping("/center/apply")
+    public CmCenterApplyResponse applyCenterOptions(@RequestBody CenterRequest req) throws Exception {
+        return centerService.applyCenterOptions(req);
+    }
+
+    @PostMapping("/center/delete")
+    public CmCenterDeleteResponse deleteCenter(@RequestBody CenterRequest req) throws Exception {
+        return centerService.deleteCenterArtifacts(req);
+    }
+
+    @PostMapping("/person/logins")
+    public PersonLoginPoolResponse fetchLogins(@RequestBody PersonCustomerRequest req) throws Exception {
+        return personService.fetchAvailableLogins(req != null ? req.customerName : "");
+    }
+
+    @PostMapping("/person/check")
+    public PersonCheckSummary checkPersons(@RequestBody PersonCheckRequest req) throws Exception {
+        return personService.checkPersons(req);
+    }
+
+    @PostMapping("/person/create")
+    public PersonCreateSummary createPersons(@RequestBody PersonCreateRequest req) throws Exception {
+        return personService.createPersons(req);
+    }
+
+    @PostMapping("/person/list")
+    public PersonManageListResponse listPersons(@RequestBody PersonCustomerRequest req) throws Exception {
+        return personService.listPersonsInFolder(req != null ? req.customerName : "");
+    }
+
+    @PostMapping("/person/update")
+    public PersonUpdateSummary updatePersons(@RequestBody PersonManageActionRequest req) throws Exception {
+        return personService.updatePersons(req);
+    }
+
+    @PostMapping("/person/delete")
+    public PersonDeleteSummary deletePersons(@RequestBody PersonManageActionRequest req) throws Exception {
+        return personService.deletePersons(req);
+    }
+
+    @PostMapping("/lookup/search")
+    public LookupSearchResponse lookupSearch(@RequestBody(required = false) LookupSearchRequest req) throws Exception {
+        return lookupService.search(req != null ? req : new LookupSearchRequest());
+    }
+
+    @PostMapping("/audit/center")
+    public CenterAuditResponse auditCenter(@RequestBody(required = false) CenterAuditRequest req) throws Exception {
+        return lookupService.auditCenter(req != null ? req : new CenterAuditRequest());
+    }
+
+    @GetMapping("/snapshots")
+    public SnapshotListResponse listSnapshots() {
+        return snapshotService.listSnapshots();
+    }
+
+    @PostMapping("/snapshots/capture")
+    public SnapshotCaptureResponse captureSnapshot(@RequestBody(required = false) SnapshotCaptureRequest req) throws Exception {
+        return snapshotService.capture(req != null ? req : new SnapshotCaptureRequest());
+    }
+
+    @PostMapping("/snapshots/delete")
+    public SnapshotDeleteResponse deleteSnapshot(@RequestBody SnapshotDeleteRequest req) {
+        return snapshotService.delete(req);
+    }
+
+    @PostMapping("/snapshots/diff")
+    public SnapshotDiffResponse diffSnapshot(@RequestBody SnapshotDiffRequest req) throws Exception {
+        return snapshotService.diff(req);
+    }
+
+    @PostMapping("/snapshots/restore")
+    public SnapshotRestoreResponse restoreSnapshot(@RequestBody SnapshotRestoreRequest req) throws Exception {
+        return snapshotService.restore(req);
+    }
+}

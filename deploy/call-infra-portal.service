@@ -1,0 +1,18 @@
+[Unit]
+Description=Call Infra Portal Backend (Spring Boot + Genesys PSDK + PostgreSQL)
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/data/call-infra-portal/backend
+Environment=JAVA_HOME=/data/call-infra-portal/backend/runtime-jdk8
+ExecStart=/data/call-infra-portal/backend/runtime-jdk8/bin/java -Xmx512m -Xms128m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp "/data/call-infra-portal/backend/call-infra-portal.jar:/data/call-infra-portal/backend/lib/*" com.gcti.portal.CallInfraPortalApplication --spring.config.additional-location=file:/data/call-infra-portal/backend/config/application-prod.yml
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

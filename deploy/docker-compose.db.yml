@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: call-infra-pg
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - /data/call-infra-portal/pgdata:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: call_infra_portal
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CallInfraPg2026!}
+      TZ: Asia/Seoul
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
