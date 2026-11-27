@@ -1,10 +1,14 @@
 export type NavTabId =
+  | 'dashboard'
+  | 'ccp'
   | 'provision'
   | 'person'
   | 'dialplan'
   | 'lookup'
   | 'snapshots'
-  | 'audit';
+  | 'audit'
+  | 'admin-users'
+  | 'admin-infra';
 
 export interface UserInfo {
   id: number;

@@ -1,126 +1,68 @@
-import React, { useEffect, useState } from 'react';
-import { Check, KeyRound, Palette, RefreshCw, Server, Shield, UserPlus, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, KeyRound, Layout, Palette, Sliders, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { PORTAL_THEMES, useTheme } from '../../context/ThemeContext';
 import { useToast } from '../Toast';
-import { PortalSettingsResponse, UserInfo } from '../../types/portal';
+import { CustomerDto, NavTabId } from '../../types/portal';
+import { UserPreferences } from '../../utils/userPrefs';
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  onHealthChanged: () => void;
+  customers: CustomerDto[];
+  prefs: UserPreferences;
+  availableStartPages: { id: NavTabId; label: string }[];
+  onSavePrefs: (next: UserPreferences) => void;
 }
 
-export const SettingsModal: React.FC<Props> = ({ open, onClose, onHealthChanged }) => {
+export const SettingsModal: React.FC<Props> = ({
+  open,
+  onClose,
+  customers,
+  prefs,
+  availableStartPages,
+  onSavePrefs,
+}) => {
   const { user } = useAuth();
   const { themeId, setThemeId } = useTheme();
   const { notify } = useToast();
 
-  const [tab, setTab] = useState<'infra' | 'theme' | 'account'>('infra');
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  // Infra settings state
-  const [primaryHost, setPrimaryHost] = useState('10.62.130.67');
-  const [primaryPort, setPrimaryPort] = useState('2020');
-  const [backupHost, setBackupHost] = useState('10.62.130.68');
-  const [backupPort, setBackupPort] = useState('2020');
-  const [clientName, setClientName] = useState('default');
-  const [cmUserName, setCmUserName] = useState('default');
-  const [cmPassword, setCmPassword] = useState('');
-  const [nodeNumber, setNodeNumber] = useState('1');
-  const [profExt, setProfExt] = useState('31001');
-  const [profLogin, setProfLogin] = useState('71001');
-  const [warnThreshold, setWarnThreshold] = useState('50');
+  const [tab, setTab] = useState<'general' | 'personal-rules' | 'password'>('general');
+  const [draft, setDraft] = useState<UserPreferences>(prefs);
+  const [favFilter, setFavFilter] = useState('');
 
   // Password change
   const [curPw, setCurPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
 
-  // Admin user mgmt
-  const [users, setUsers] = useState<UserInfo[]>([]);
-  const [newUsername, setNewUsername] = useState('');
-  const [newDisplayName, setNewDisplayName] = useState('');
-  const [newUserPw, setNewUserPw] = useState('');
-  const [newUserRole, setNewUserRole] = useState('OPERATOR');
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    api
-      .getSettings()
-      .then((s: PortalSettingsResponse) => {
-        if (s.genesys) {
-          setPrimaryHost(s.genesys.primaryHost || '10.62.130.67');
-          setPrimaryPort(String(s.genesys.primaryPort || 2020));
-          setBackupHost(s.genesys.backupHost || '10.62.130.68');
-          setBackupPort(String(s.genesys.backupPort || 2020));
-          setClientName(s.genesys.clientName || 'default');
-          setCmUserName(s.genesys.userName || 'default');
-        }
-        if (s.oxe) {
-          setNodeNumber(String(s.oxe.defaultNode || 1));
-          if (s.oxe.profExt) setProfExt(String(s.oxe.profExt));
-          if (s.oxe.profLogin) setProfLogin(String(s.oxe.profLogin));
-        }
-        if (s.ui?.bulkWarnThreshold) {
-          setWarnThreshold(String(s.ui.bulkWarnThreshold));
-        }
-      })
-      .catch((e: any) => notify(e.message, 'err'))
-      .finally(() => setLoading(false));
-
-    if (user?.role === 'ADMIN') {
-      api.listUsers().then(setUsers).catch(() => {});
-    }
-  }, [open, user, notify]);
+  React.useEffect(() => {
+    if (open) setDraft(prefs);
+  }, [open, prefs]);
 
   if (!open) return null;
 
-  const handleSaveInfra = async (reconnectAfter: boolean) => {
-    setSaving(true);
-    try {
-      const genesysPayload: Record<string, unknown> = {
-        primaryHost: primaryHost.trim(),
-        primaryPort: parseInt(primaryPort, 10) || 2020,
-        backupHost: backupHost.trim(),
-        backupPort: parseInt(backupPort, 10) || 2020,
-        clientName: clientName.trim() || 'default',
-        userName: cmUserName.trim() || 'default',
+  const filteredCusts = customers.filter(
+    (c) => !favFilter.trim() || c.name.toLowerCase().includes(favFilter.trim().toLowerCase())
+  );
+
+  const toggleFav = (name: string) => {
+    setDraft((p) => {
+      const has = p.favoriteCustomers.includes(name);
+      return {
+        ...p,
+        favoriteCustomers: has
+          ? p.favoriteCustomers.filter((x) => x !== name)
+          : [...p.favoriteCustomers, name],
       };
-      if (cmPassword) genesysPayload.password = cmPassword;
+    });
+  };
 
-      await api.updateSettings({
-        genesys: genesysPayload as any,
-        oxe: {
-          defaultNode: parseInt(nodeNumber, 10) || 1,
-          profExt: profExt.trim(),
-          profLogin: profLogin.trim(),
-          sshHostA: '10.62.130.34',
-          sshHostB: '10.62.130.36',
-          sshEnabled: false,
-        },
-        ui: {
-          defaultTheme: themeId,
-          bulkWarnThreshold: parseInt(warnThreshold, 10) || 50,
-        },
-      });
-      setCmPassword('');
-
-      if (reconnectAfter) {
-        const res = await api.connect(genesysPayload as any);
-        notify(res.message || 'Config Server 재연결 완료', res.connected ? 'ok' : 'warn');
-        onHealthChanged();
-      } else {
-        notify('시스템 설정이 저장되었습니다.', 'ok');
-      }
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setSaving(false);
-    }
+  const handleSavePrefs = () => {
+    onSavePrefs(draft);
+    notify('개인 설정이 저장되었습니다.', 'ok');
+    onClose();
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -139,56 +81,15 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose, onHealthChanged 
     }
   };
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newUsername.trim() || !newUserPw) {
-      return notify('새 계정 아이디와 초기 비밀번호를 입력하세요.', 'warn');
-    }
-    try {
-      const created = await api.createUser({
-        username: newUsername.trim(),
-        password: newUserPw,
-        displayName: newDisplayName.trim() || newUsername.trim(),
-        role: newUserRole,
-      });
-      setUsers((prev) => [...prev, created]);
-      setNewUsername('');
-      setNewDisplayName('');
-      setNewUserPw('');
-      notify(`계정 '${created.username}' 생성 완료`, 'ok');
-    } catch (e: any) {
-      notify(e.message, 'err');
-    }
-  };
-
-  const handleToggleUserActive = async (u: UserInfo) => {
-    try {
-      const updated = await api.updateUser(u.id, { isActive: !u.isActive });
-      setUsers((prev) => prev.map((x) => (x.id === u.id ? updated : x)));
-      notify(`'${u.username}' 상태 변경: ${updated.isActive ? '활성' : '비활성'}`, 'ok');
-    } catch (e: any) {
-      notify(e.message, 'err');
-    }
-  };
-
-  const handleResetUserPw = async (u: UserInfo) => {
-    const pw = window.prompt(`'${u.username}' 계정의 새 비밀번호를 입력하세요 (4자 이상):`);
-    if (!pw) return;
-    try {
-      await api.updateUser(u.id, { resetPassword: pw });
-      notify(`'${u.username}' 비밀번호 초기화 완료`, 'ok');
-    } catch (e: any) {
-      notify(e.message, 'err');
-    }
-  };
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ width: 760 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ width: 720, maxHeight: '88vh' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="chip">SYSTEM</span>
-            <span style={{ fontWeight: 700, fontSize: 13.5 }}>환경 설정 · 테마 · 계정 관리</span>
+            <span className="chip">PERSONAL</span>
+            <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+              개인 설정 ({user?.displayName || user?.username})
+            </span>
           </div>
           <button className="btn xs" onClick={onClose}>
             <X size={14} />
@@ -204,292 +105,243 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose, onHealthChanged 
         >
           <div className="segmented">
             <button
-              className={`segmented-btn ${tab === 'infra' ? 'active' : ''}`}
-              onClick={() => setTab('infra')}
+              className={`segmented-btn ${tab === 'general' ? 'active' : ''}`}
+              onClick={() => setTab('general')}
             >
-              <Server size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              Config / OXE 기본값
+              <Layout size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              시작화면 · 테마
             </button>
             <button
-              className={`segmented-btn ${tab === 'theme' ? 'active' : ''}`}
-              onClick={() => setTab('theme')}
+              className={`segmented-btn ${tab === 'personal-rules' ? 'active' : ''}`}
+              onClick={() => setTab('personal-rules')}
             >
-              <Palette size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              UI 테마 ({PORTAL_THEMES.length}종)
+              <Sliders size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              정합성 · 미사용 자원 기준
             </button>
             <button
-              className={`segmented-btn ${tab === 'account' ? 'active' : ''}`}
-              onClick={() => setTab('account')}
+              className={`segmented-btn ${tab === 'password' ? 'active' : ''}`}
+              onClick={() => setTab('password')}
             >
-              <Shield size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              보안 · 계정 관리
+              <KeyRound size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              비밀번호 변경
             </button>
           </div>
         </div>
 
-        <div className="modal-body">
-          {loading ? (
-            <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}>
-              설정을 불러오는 중...
-            </div>
-          ) : tab === 'infra' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {tab === 'general' ? (
+            <>
               <div className="card">
                 <div className="block-header">
                   <div className="block-title-group">
                     <span className="block-accent" />
-                    <span className="block-title">Genesys Config Server (Platform SDK Direct)</span>
+                    <span className="block-title">시작 화면 및 레이아웃 기본값</span>
                   </div>
                 </div>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '2fr 84px 2fr 84px',
-                    gap: 8,
-                    marginBottom: 10,
-                  }}
-                >
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'center' }}>
                   <div>
-                    <label className="field-label">Primary Host</label>
-                    <input className="input mono" value={primaryHost} onChange={(e) => setPrimaryHost(e.target.value)} />
+                    <label className="field-label">로그인 후 첫 화면</label>
+                    <select
+                      className="select"
+                      value={draft.startPage}
+                      onChange={(e) => setDraft((p) => ({ ...p, startPage: e.target.value as NavTabId }))}
+                    >
+                      {availableStartPages.map((p) => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
                   </div>
-                  <div>
-                    <label className="field-label">Port</label>
-                    <input className="input mono" value={primaryPort} onChange={(e) => setPrimaryPort(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">Backup Host</label>
-                    <input className="input mono" value={backupHost} onChange={(e) => setBackupHost(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">Port</label>
-                    <input className="input mono" value={backupPort} onChange={(e) => setBackupPort(e.target.value)} />
+                  <div style={{ paddingTop: 18 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12.5 }}>
+                      <input
+                        type="checkbox"
+                        checked={draft.sidebarCollapsed}
+                        onChange={(e) => setDraft((p) => ({ ...p, sidebarCollapsed: e.target.checked }))}
+                      />
+                      기본 사이드바 접힌 상태로 시작
+                    </label>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                  <div>
-                    <label className="field-label">Client Name</label>
-                    <input className="input mono" value={clientName} onChange={(e) => setClientName(e.target.value)} />
+              </div>
+
+              <div className="card">
+                <div className="block-header">
+                  <div className="block-title-group">
+                    <Palette size={14} />
+                    <span className="block-title">UI 테마 ({PORTAL_THEMES.length}종 · 클릭 즉시 미리보기)</span>
                   </div>
-                  <div>
-                    <label className="field-label">Config 아이디</label>
-                    <input className="input" value={cmUserName} onChange={(e) => setCmUserName(e.target.value)} />
+                  <span className="chip">{themeId}</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                  {PORTAL_THEMES.map((t) => {
+                    const active = t.id === themeId;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setThemeId(t.id)}
+                        className="btn"
+                        style={{
+                          height: 38,
+                          justifyContent: 'space-between',
+                          padding: '0 12px',
+                          borderColor: active ? 'var(--primary)' : 'var(--border)',
+                          background: active ? 'var(--chip-bg)' : 'var(--surface-alt)',
+                          color: active ? 'var(--chip-fg)' : 'var(--text)',
+                        }}
+                      >
+                        <span>{t.label}</span>
+                        <span className={`pill ${t.isDark ? '' : 'ok'}`}>
+                          {active && <Check size={12} />}
+                          {t.isDark ? 'Dark' : 'Light'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          ) : tab === 'personal-rules' ? (
+            <>
+              <div className="card">
+                <div className="block-header">
+                  <div className="block-title-group">
+                    <span className="block-accent" />
+                    <span className="block-title">내 관심 고객사 · 센터 필터</span>
+                    <span className="pill warn">3단계 DB 계정별 동기화 예정</span>
                   </div>
-                  <div>
-                    <label className="field-label">Config 비밀번호 (변경 시만 입력)</label>
+                  <span className="chip">{draft.favoriteCustomers.length}개 선택</span>
+                </div>
+                <input
+                  className="input sm"
+                  style={{ marginBottom: 8 }}
+                  value={favFilter}
+                  onChange={(e) => setFavFilter(e.target.value)}
+                  placeholder="고객사 필터 검색..."
+                />
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, maxHeight: 150, overflow: 'auto' }}>
+                  {filteredCusts.map((c) => {
+                    const active = draft.favoriteCustomers.includes(c.name);
+                    return (
+                      <button
+                        key={c.name}
+                        type="button"
+                        className={`btn xs ${active ? 'primary' : ''}`}
+                        onClick={() => toggleFav(c.name)}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="block-header">
+                  <span className="block-title">정합성 감사 · 미사용 자원 스캔 개인 기준</span>
+                </div>
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
                     <input
-                      type="password"
-                      className="input"
-                      value={cmPassword}
-                      onChange={(e) => setCmPassword(e.target.value)}
-                      placeholder="기존값 유지"
+                      type="checkbox"
+                      checked={draft.auditSkipTestFolders}
+                      onChange={(e) => setDraft((p) => ({ ...p, auditSkipTestFolders: e.target.checked }))}
+                    />
+                    테스트 폴더(__TEST__/FTEST) 정합성 제외
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.auditCheckDnPlace}
+                      onChange={(e) => setDraft((p) => ({ ...p, auditCheckDnPlace: e.target.checked }))}
+                    />
+                    DN ↔ Place 페어 검사
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.auditCheckLoginAcd}
+                      onChange={(e) => setDraft((p) => ({ ...p, auditCheckLoginAcd: e.target.checked }))}
+                    />
+                    Login ↔ ACD 검사
+                  </label>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                  <div>
+                    <label className="field-label">Entity 시작</label>
+                    <input
+                      className="input sm mono"
+                      value={draft.emptyEntityMin}
+                      onChange={(e) => setDraft((p) => ({ ...p, emptyEntityMin: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">Entity 종료</label>
+                    <input
+                      className="input sm mono"
+                      value={draft.emptyEntityMax}
+                      onChange={(e) => setDraft((p) => ({ ...p, emptyEntityMax: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">6XX 시작</label>
+                    <input
+                      className="input sm mono"
+                      value={draft.empty6xxMin}
+                      onChange={(e) => setDraft((p) => ({ ...p, empty6xxMin: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">6XX 종료</label>
+                    <input
+                      className="input sm mono"
+                      value={draft.empty6xxMax}
+                      onChange={(e) => setDraft((p) => ({ ...p, empty6xxMax: e.target.value }))}
                     />
                   </div>
                 </div>
               </div>
-
-              <div className="card">
-                <div className="block-header">
-                  <div className="block-title-group">
-                    <span className="block-accent oxe" />
-                    <span className="block-title">Alcatel OXE · 기본값 및 경고 임계치</span>
-                  </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 8, marginBottom: 10 }}>
-                  <div>
-                    <label className="field-label">OXE Node 번호</label>
-                    <input className="input mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">기본 내선 Profile</label>
-                    <input className="input mono" value={profExt} onChange={(e) => setProfExt(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">기본 Login Profile</label>
-                    <input className="input mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">대량 경고 기준(개)</label>
-                    <input className="input mono" value={warnThreshold} onChange={(e) => setWarnThreshold(e.target.value)} />
-                  </div>
-                </div>
-                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  • 1차 OXE 연동: <span className="mono">mgr -nodico -X/-x</span> 스크립트 검증 · 원클릭 복사 · .sh 다운로드 (향후 <span className="mono">10.62.130.34/.36:22</span> SSH 직접 실행 확장 준비됨)
-                </div>
-              </div>
-            </div>
-          ) : tab === 'theme' ? (
-            <div className="card">
+            </>
+          ) : (
+            <form className="card" onSubmit={handleChangePassword}>
               <div className="block-header">
                 <div className="block-title-group">
                   <span className="block-accent" />
-                  <span className="block-title">UI 컬러 테마 선택 (선택 즉시 실시간 반영)</span>
+                  <span className="block-title">내 비밀번호 변경 ({user?.username})</span>
                 </div>
-                <span className="chip">{themeId}</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {PORTAL_THEMES.map((t) => {
-                  const active = t.id === themeId;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => setThemeId(t.id)}
-                      className="btn"
-                      style={{
-                        height: 42,
-                        justifyContent: 'space-between',
-                        padding: '0 12px',
-                        borderColor: active ? 'var(--primary)' : 'var(--border)',
-                        background: active ? 'var(--chip-bg)' : 'var(--surface-alt)',
-                        color: active ? 'var(--chip-fg)' : 'var(--text)',
-                      }}
-                    >
-                      <span>{t.label}</span>
-                      <span className={`pill ${t.isDark ? '' : 'ok'}`}>
-                        {active && <Check size={12} />}
-                        {t.isDark ? 'Dark' : 'Light'}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
+                <div>
+                  <label className="field-label">현재 비밀번호</label>
+                  <input type="password" className="input" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
+                </div>
+                <div>
+                  <label className="field-label">새 비밀번호</label>
+                  <input type="password" className="input" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+                </div>
+                <div>
+                  <label className="field-label">비밀번호 확인</label>
+                  <input type="password" className="input" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+                </div>
+                <button type="submit" className="btn primary">
+                  <KeyRound size={13} />
+                  변경
+                </button>
               </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <form className="card" onSubmit={handleChangePassword}>
-                <div className="block-header">
-                  <div className="block-title-group">
-                    <span className="block-accent" />
-                    <span className="block-title">내 비밀번호 변경 ({user?.username})</span>
-                  </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
-                  <div>
-                    <label className="field-label">현재 비밀번호</label>
-                    <input type="password" className="input" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">새 비밀번호</label>
-                    <input type="password" className="input" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="field-label">비밀번호 확인</label>
-                    <input type="password" className="input" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
-                  </div>
-                  <button type="submit" className="btn primary">
-                    <KeyRound size={13} />
-                    변경
-                  </button>
-                </div>
-              </form>
-
-              {user?.role === 'ADMIN' && (
-                <div className="card">
-                  <div className="block-header">
-                    <div className="block-title-group">
-                      <span className="block-accent oxe" />
-                      <span className="block-title">운영자 계정 관리 (ADMIN 전용)</span>
-                    </div>
-                    <span className="chip">{users.length}명</span>
-                  </div>
-
-                  <form
-                    onSubmit={handleCreateUser}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr 1fr 110px auto',
-                      gap: 8,
-                      alignItems: 'end',
-                      marginBottom: 12,
-                    }}
-                  >
-                    <div>
-                      <label className="field-label">새 아이디</label>
-                      <input className="input sm" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="operator1" />
-                    </div>
-                    <div>
-                      <label className="field-label">표시 이름</label>
-                      <input className="input sm" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} placeholder="홍길동" />
-                    </div>
-                    <div>
-                      <label className="field-label">초기 비밀번호</label>
-                      <input type="password" className="input sm" value={newUserPw} onChange={(e) => setNewUserPw(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="field-label">권한</label>
-                      <select className="select sm" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)}>
-                        <option value="ADMIN">ADMIN</option>
-                        <option value="OPERATOR">OPERATOR</option>
-                        <option value="VIEWER">VIEWER</option>
-                      </select>
-                    </div>
-                    <button type="submit" className="btn sm primary">
-                      <UserPlus size={13} />
-                      추가
-                    </button>
-                  </form>
-
-                  <div className="table-wrap" style={{ maxHeight: 210 }}>
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>아이디</th>
-                          <th>표시 이름</th>
-                          <th>권한</th>
-                          <th>상태</th>
-                          <th>최근 로그인</th>
-                          <th>관리</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {users.map((u) => (
-                          <tr key={u.id}>
-                            <td className="mono" style={{ fontWeight: 700 }}>{u.username}</td>
-                            <td>{u.displayName}</td>
-                            <td><span className="chip">{u.role}</span></td>
-                            <td>
-                              <span className={`pill ${u.isActive ? 'ok' : 'err'}`}>
-                                {u.isActive ? '활성' : '중지'}
-                              </span>
-                            </td>
-                            <td className="mono" style={{ fontSize: 11 }}>{u.lastLoginAt || '-'}</td>
-                            <td style={{ display: 'flex', gap: 5 }}>
-                              <button className="btn xs" onClick={() => handleResetUserPw(u)}>PW초기화</button>
-                              {u.username !== 'admin' && (
-                                <button
-                                  className={`btn xs ${u.isActive ? 'warn' : 'primary'}`}
-                                  onClick={() => handleToggleUserActive(u)}
-                                >
-                                  {u.isActive ? '중지' : '활성'}
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
+            </form>
           )}
         </div>
 
         <div className="modal-footer">
           <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-            설정은 PostgreSQL <span className="mono">portal_settings</span> 에 저장되어 서버 재시작 후에도 유지됩니다.
+            개인 설정은 현재 계정에 바인딩됩니다. (서버 시스템 설정은 관리자 전용 메뉴로 분리됨)
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
-            {tab === 'infra' && (
-              <>
-                <button className="btn" disabled={saving} onClick={() => handleSaveInfra(false)}>
-                  저장
-                </button>
-                <button className="btn primary" disabled={saving} onClick={() => handleSaveInfra(true)}>
-                  <RefreshCw size={13} />
-                  저장 후 Config 재연결
-                </button>
-              </>
+            {tab !== 'password' && (
+              <button className="btn primary" onClick={handleSavePrefs}>
+                개인 설정 저장
+              </button>
             )}
             <button className="btn" onClick={onClose}>
               닫기

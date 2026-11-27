@@ -1,9 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Lock, Moon, Server, Sun, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { Lock, Moon, Sun, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { api } from '../api/client';
-import { HealthResponse } from '../types/portal';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
@@ -12,11 +10,6 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-
-  useEffect(() => {
-    api.health().then(setHealth).catch(() => {});
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,35 +86,7 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        <div
-          style={{
-            marginTop: 14,
-            marginBottom: 18,
-            padding: '8px 10px',
-            borderRadius: 7,
-            background: 'var(--surface-alt)',
-            border: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 11.5,
-          }}
-        >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--muted)' }}>
-            <Server size={13} />
-            Config Server
-          </span>
-          {health ? (
-            <span className={`pill ${health.connected ? 'ok' : 'warn'}`}>
-              <span className="dot" />
-              {health.connected ? `연결됨 (${health.activeEndpoint || 'Primary'})` : '대기/오프라인'}
-            </span>
-          ) : (
-            <span className="pill">상태 확인 중...</span>
-          )}
-        </div>
-
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} style={{ marginTop: 18 }}>
           <div style={{ marginBottom: 12 }}>
             <label className="field-label">운영자 아이디</label>
             <div style={{ position: 'relative' }}>

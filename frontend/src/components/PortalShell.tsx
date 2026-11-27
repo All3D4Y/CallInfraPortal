@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   Cpu,
   History,
+  LayoutDashboard,
   LogOut,
   LucideIcon,
   Menu,
@@ -9,10 +11,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  RefreshCw,
   ScrollText,
   SearchCheck,
+  ServerCog,
   Settings,
+  ShieldCheck,
   Sun,
   Table2,
   Users,
@@ -21,51 +24,115 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from './Toast';
-import {
-  CustomerDto,
-  DialPlanDatabaseDto,
-  HealthResponse,
-  NavTabId,
-} from '../types/portal';
+import { CustomerDto, DialPlanDatabaseDto, NavTabId } from '../types/portal';
+import { loadUserPrefs, saveUserPrefs, UserPreferences } from '../utils/userPrefs';
+import { DashboardPage, LookupSearchBridge } from '../pages/DashboardPage';
+import { CcpPage } from '../pages/CcpPage';
 import { ProvisionPage, ProvisionPrefill } from '../pages/ProvisionPage';
 import { PersonPage } from '../pages/PersonPage';
 import { DialPlanPage } from '../pages/DialPlanPage';
 import { LookupPage } from '../pages/LookupPage';
 import { SnapshotsPage } from '../pages/SnapshotsPage';
 import { AuditLogPage } from '../pages/AuditLogPage';
+import { AdminUsersPage } from '../pages/AdminUsersPage';
+import { AdminInfraPage } from '../pages/AdminInfraPage';
 import { SettingsModal } from './modals/SettingsModal';
 import { CenterAddModal } from './modals/CenterAddModal';
 import { EmptyNumberModal } from './modals/EmptyNumberModal';
 import { BackupRestoreModal } from './modals/BackupRestoreModal';
 
-const NAV_ITEMS: { id: NavTabId; label: string; icon: LucideIcon }[] = [
-  { id: 'provision', label: '내선 · CTI', icon: Cpu },
-  { id: 'person', label: 'Person 관리', icon: Users },
-  { id: 'dialplan', label: '선번장 · 센터', icon: Table2 },
-  { id: 'lookup', label: '통합 조회 · 감사', icon: SearchCheck },
-  { id: 'snapshots', label: '스냅샷 · 복구', icon: History },
-  { id: 'audit', label: '감사 로그', icon: ScrollText },
+interface NavItemDef {
+  id: NavTabId;
+  label: string;
+  icon: LucideIcon;
+  adminOnly?: boolean;
+}
+
+interface NavGroupDef {
+  title: string;
+  adminOnly?: boolean;
+  items: NavItemDef[];
+}
+
+const NAV_GROUPS: NavGroupDef[] = [
+  {
+    title: '홈 · 모니터링',
+    items: [
+      { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
+      { id: 'ccp', label: '실시간 CCP', icon: Activity },
+    ],
+  },
+  {
+    title: '인프라 프로비저닝',
+    items: [
+      { id: 'provision', label: '내선 · CTI', icon: Cpu },
+      { id: 'person', label: 'Person 관리', icon: Users },
+    ],
+  },
+  {
+    title: '선번장 · 자원',
+    items: [{ id: 'dialplan', label: '선번장 · 센터', icon: Table2 }],
+  },
+  {
+    title: '점검 · 백업',
+    items: [
+      { id: 'lookup', label: '통합 조회 · 감사', icon: SearchCheck },
+      { id: 'snapshots', label: '스냅샷 · 복구', icon: History },
+    ],
+  },
+  {
+    title: '시스템 · 관리자',
+    items: [
+      { id: 'audit', label: '감사 로그', icon: ScrollText },
+      { id: 'admin-users', label: '계정 · 권한 관리', icon: ShieldCheck, adminOnly: true },
+      { id: 'admin-infra', label: '인프라 · Config 설정', icon: ServerCog, adminOnly: true },
+    ],
+  },
 ];
 
 export const PortalShell: React.FC = () => {
   const { user, logout } = useAuth();
   const { isDark, toggleLightDark } = useTheme();
   const { notify } = useToast();
+  const isAdmin = user?.role === 'ADMIN';
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeTab, setActiveTab] = useState<NavTabId>('dialplan');
-  const [visitedTabs, setVisitedTabs] = useState<Record<NavTabId, boolean>>({
-    dialplan: true,
-    provision: true,
-    person: false,
-    lookup: false,
-    snapshots: false,
-    audit: false,
-  });
+  const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPrefs(user?.username));
 
-  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const visibleGroups = useMemo(() => {
+    return NAV_GROUPS.filter((g) => !g.adminOnly || isAdmin)
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((it) => !it.adminOnly || isAdmin),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [isAdmin]);
+
+  const availableTabs = useMemo(
+    () => visibleGroups.flatMap((g) => g.items),
+    [visibleGroups]
+  );
+
+  const initialTab: NavTabId = useMemo(() => {
+    const candidate = prefs.startPage || 'dashboard';
+    return availableTabs.some((t) => t.id === candidate) ? candidate : 'dashboard';
+  }, [prefs.startPage, availableTabs]);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => prefs.sidebarCollapsed);
+  const [activeTab, setActiveTab] = useState<NavTabId>(initialTab);
+  const [visitedTabs, setVisitedTabs] = useState<Record<NavTabId, boolean>>(() => ({
+    dashboard: initialTab === 'dashboard',
+    ccp: initialTab === 'ccp',
+    provision: initialTab === 'provision',
+    person: initialTab === 'person',
+    dialplan: initialTab === 'dialplan',
+    lookup: initialTab === 'lookup',
+    snapshots: initialTab === 'snapshots',
+    audit: initialTab === 'audit',
+    'admin-users': initialTab === 'admin-users',
+    'admin-infra': initialTab === 'admin-infra',
+  }));
+
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
-  const [reconnecting, setReconnecting] = useState(false);
 
   // Modals
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -75,12 +142,9 @@ export const PortalShell: React.FC = () => {
 
   // Cross-tab bridges
   const [provisionPrefill, setProvisionPrefill] = useState<ProvisionPrefill | null>(null);
+  const [lookupBridge, setLookupBridge] = useState<LookupSearchBridge | null>(null);
   const [dialPlanReloadNonce, setDialPlanReloadNonce] = useState(0);
   const [restoredDb, setRestoredDb] = useState<DialPlanDatabaseDto | null>(null);
-
-  const loadHealth = useCallback(() => {
-    api.health().then(setHealth).catch(() => {});
-  }, []);
 
   const loadCustomers = useCallback(() => {
     api
@@ -90,34 +154,24 @@ export const PortalShell: React.FC = () => {
   }, [notify]);
 
   useEffect(() => {
-    loadHealth();
     loadCustomers();
-    const timer = setInterval(loadHealth, 25000);
-    return () => clearInterval(timer);
-  }, [loadHealth, loadCustomers]);
+  }, [loadCustomers]);
+
+  const handleSavePrefs = (next: UserPreferences) => {
+    setPrefs(next);
+    saveUserPrefs(user?.username, next);
+  };
 
   const switchTab = (tab: NavTabId) => {
     setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
     setActiveTab(tab);
   };
 
-  const handleReconnect = async () => {
-    setReconnecting(true);
-    try {
-      const res = await api.connect();
-      loadHealth();
-      notify(res.message || 'Config Server 연결 갱신됨', res.connected ? 'ok' : 'warn');
-    } catch (e: any) {
-      notify(e.message, 'err');
-      loadHealth();
-    } finally {
-      setReconnecting(false);
-    }
-  };
+  const activeNavMeta = availableTabs.find((t) => t.id === activeTab);
 
   return (
     <div className="portal-shell">
-      {/* TOP BAR */}
+      {/* CLEAN TOP BAR */}
       <header className="portal-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
@@ -129,7 +183,10 @@ export const PortalShell: React.FC = () => {
             <Menu size={15} />
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div
+            style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+            onClick={() => switchTab('dashboard')}
+          >
             <div
               style={{
                 width: 28,
@@ -148,41 +205,24 @@ export const PortalShell: React.FC = () => {
             </div>
             <span style={{ fontWeight: 800, fontSize: 14.5 }}>Call Infra Portal</span>
             <span className="chip">v1.0.0</span>
-            <span className="pill">고객사 {customers.length}</span>
           </div>
+
+          {activeNavMeta && (
+            <span className="pill" style={{ marginLeft: 4 }}>
+              {activeNavMeta.label}
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            className={`pill ${health?.connected ? 'ok' : 'err'}`}
-            style={{ cursor: 'pointer', height: 28 }}
-            onClick={handleReconnect}
-            disabled={reconnecting}
-            title={
-              health?.connected
-                ? `클릭 시 재연결 (${health.activeEndpoint} / ${health.switchName})`
-                : `연결 끊김 (${health?.lastError || '클릭하여 연결'})`
-            }
-          >
-            <span className="dot" />
-            <span>
-              {reconnecting
-                ? '연결 중...'
-                : health?.connected
-                ? `Config 연결됨 · ${health.activeEndpoint || 'Primary'}`
-                : 'Config 연결 끊김'}
-            </span>
-            <RefreshCw size={11} />
-          </button>
-
           <button className="btn sm" onClick={toggleLightDark} title="Light / Dark 테마 전환">
             {isDark ? <Sun size={13} /> : <Moon size={13} />}
             <span>{isDark ? 'Dark' : 'Light'}</span>
           </button>
 
-          <button className="btn sm" onClick={() => setSettingsOpen(true)}>
+          <button className="btn sm" onClick={() => setSettingsOpen(true)} title="개인 설정 (시작화면 · 테마 · 내 기준)">
             <Settings size={13} />
-            <span>설정</span>
+            <span>개인 설정</span>
           </button>
 
           <div
@@ -211,26 +251,35 @@ export const PortalShell: React.FC = () => {
 
       {/* BODY */}
       <div className="portal-main-row">
-        <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
+        <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} style={{ overflowY: 'auto' }}>
           <div>
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  className={`nav-item ${active ? 'active' : ''}`}
-                  onClick={() => switchTab(item.id)}
-                  title={item.label}
-                >
-                  <Icon size={16} />
-                  {!sidebarCollapsed && <span>{item.label}</span>}
-                </button>
-              );
-            })}
+            {visibleGroups.map((grp, gIdx) => (
+              <div key={grp.title}>
+                {!sidebarCollapsed ? (
+                  <div className="sidebar-group-label">{grp.title}</div>
+                ) : (
+                  gIdx > 0 && <div className="sidebar-divider" />
+                )}
+                {grp.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      className={`nav-item ${active ? 'active' : ''}`}
+                      onClick={() => switchTab(item.id)}
+                      title={item.label}
+                    >
+                      <Icon size={16} />
+                      {!sidebarCollapsed && <span>{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8 }}>
             <button
               className="btn sm primary"
               style={{ width: '100%' }}
@@ -253,6 +302,26 @@ export const PortalShell: React.FC = () => {
 
         {/* Keep-alive Workspace Panels */}
         <main className="portal-workspace">
+          {visitedTabs.dashboard && (
+            <div style={{ display: activeTab === 'dashboard' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <DashboardPage
+                customers={customers}
+                prefs={prefs}
+                onNavigate={switchTab}
+                onGlobalSearch={(req) => {
+                  setLookupBridge(req);
+                  switchTab('lookup');
+                }}
+              />
+            </div>
+          )}
+
+          {visitedTabs.ccp && (
+            <div style={{ display: activeTab === 'ccp' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <CcpPage prefs={prefs} onSavePrefs={handleSavePrefs} />
+            </div>
+          )}
+
           {visitedTabs.provision && (
             <div style={{ display: activeTab === 'provision' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <ProvisionPage
@@ -289,7 +358,7 @@ export const PortalShell: React.FC = () => {
 
           {visitedTabs.lookup && (
             <div style={{ display: activeTab === 'lookup' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <LookupPage customers={customers} />
+              <LookupPage customers={customers} externalSearch={lookupBridge} />
             </div>
           )}
 
@@ -304,6 +373,18 @@ export const PortalShell: React.FC = () => {
               <AuditLogPage />
             </div>
           )}
+
+          {isAdmin && visitedTabs['admin-users'] && (
+            <div style={{ display: activeTab === 'admin-users' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <AdminUsersPage />
+            </div>
+          )}
+
+          {isAdmin && visitedTabs['admin-infra'] && (
+            <div style={{ display: activeTab === 'admin-infra' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <AdminInfraPage />
+            </div>
+          )}
         </main>
       </div>
 
@@ -311,14 +392,17 @@ export const PortalShell: React.FC = () => {
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        onHealthChanged={loadHealth}
+        customers={customers}
+        prefs={prefs}
+        availableStartPages={availableTabs.map((t) => ({ id: t.id, label: t.label }))}
+        onSavePrefs={handleSavePrefs}
       />
 
       <CenterAddModal
         open={centerAddOpen}
         onClose={() => setCenterAddOpen(false)}
         existingCustomers={customers}
-        switchName={health?.switchName || 'TServerAlcatel'}
+        switchName="TServerAlcatel"
         onCreated={() => {
           loadCustomers();
           setDialPlanReloadNonce((n) => n + 1);

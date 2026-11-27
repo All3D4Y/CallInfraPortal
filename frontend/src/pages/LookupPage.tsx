@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
@@ -8,12 +8,14 @@ import {
   LookupItemDto,
   LookupSearchResponse,
 } from '../types/portal';
+import { LookupSearchBridge } from './DashboardPage';
 
 interface Props {
   customers: CustomerDto[];
+  externalSearch?: LookupSearchBridge | null;
 }
 
-export const LookupPage: React.FC<Props> = ({ customers }) => {
+export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
   const { notify } = useToast();
   const [mode, setMode] = useState<'search' | 'audit'>('search');
 
@@ -36,15 +38,23 @@ export const LookupPage: React.FC<Props> = ({ customers }) => {
 
   const [busy, setBusy] = useState(false);
 
-  const runSearch = async (overrideQuery?: string) => {
+  const runSearch = async (
+    overrideQuery?: string,
+    overrideCust?: string,
+    overrideSrc?: 'ALL' | 'CONFIG' | 'DIALPLAN'
+  ) => {
     const q = overrideQuery !== undefined ? overrideQuery : query;
+    const cust = overrideCust !== undefined ? overrideCust : customerName;
+    const src = overrideSrc !== undefined ? overrideSrc : sourceMode;
     if (overrideQuery !== undefined) setQuery(overrideQuery);
+    if (overrideCust !== undefined) setCustomerName(overrideCust);
+    if (overrideSrc !== undefined) setSourceMode(overrideSrc);
     setBusy(true);
     try {
       const resp = await api.lookupSearch({
         query: q,
-        customerName: customerName === '전체' ? '' : customerName,
-        sourceMode,
+        customerName: cust === '전체' ? '' : cust,
+        sourceMode: src,
         category,
         exactMatch,
         refresh,
@@ -60,6 +70,12 @@ export const LookupPage: React.FC<Props> = ({ customers }) => {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!externalSearch) return;
+    setMode('search');
+    runSearch(externalSearch.query, externalSearch.customerName, externalSearch.sourceMode);
+  }, [externalSearch]);
 
   const runAudit = async () => {
     setBusy(true);
