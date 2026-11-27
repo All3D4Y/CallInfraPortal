@@ -208,7 +208,7 @@ export const SettingsModal: React.FC<Props> = ({
                   <div className="block-title-group">
                     <span className="block-accent" />
                     <span className="block-title">내 관심 고객사 · 센터 필터</span>
-                    <span className="pill warn">3단계 DB 계정별 동기화 예정</span>
+                    <span className="pill ok">계정별 PostgreSQL DB 동기화</span>
                   </div>
                   <span className="chip">{draft.favoriteCustomers.length}개 선택</span>
                 </div>
@@ -241,6 +241,14 @@ export const SettingsModal: React.FC<Props> = ({
                   <span className="block-title">정합성 감사 · 미사용 자원 스캔 개인 기준</span>
                 </div>
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.auditOnlyFavorites}
+                      onChange={(e) => setDraft((p) => ({ ...p, auditOnlyFavorites: e.target.checked }))}
+                    />
+                    정합성 감사 시 관심 고객사만 우선 표시
+                  </label>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -298,6 +306,50 @@ export const SettingsModal: React.FC<Props> = ({
                       className="input sm mono"
                       value={draft.empty6xxMax}
                       onChange={(e) => setDraft((p) => ({ ...p, empty6xxMax: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="block-header">
+                  <div className="block-title-group">
+                    <span className="block-accent" />
+                    <span className="block-title">미사용 자원 외부 DB 연동 기준 (연동 틀)</span>
+                    <span className="pill warn">녹취 DB · AP DB 추후 연결</span>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
+                  <div style={{ padding: 10, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-alt)' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: 'pointer', marginBottom: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={draft.emptyRecDbEnabled}
+                        onChange={(e) => setDraft((p) => ({ ...p, emptyRecDbEnabled: e.target.checked }))}
+                      />
+                      녹취 DB 교차 검증 대상 포함
+                    </label>
+                    <input
+                      className="input sm mono"
+                      value={draft.recDbProfile}
+                      onChange={(e) => setDraft((p) => ({ ...p, recDbProfile: e.target.value }))}
+                      placeholder="연동 프로파일 예: REC-DB-MAIN (연결 후 활성)"
+                    />
+                  </div>
+                  <div style={{ padding: 10, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-alt)' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: 'pointer', marginBottom: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={draft.emptyApDbEnabled}
+                        onChange={(e) => setDraft((p) => ({ ...p, emptyApDbEnabled: e.target.checked }))}
+                      />
+                      AP DB 교차 검증 대상 포함
+                    </label>
+                    <input
+                      className="input sm mono"
+                      value={draft.apDbProfile}
+                      onChange={(e) => setDraft((p) => ({ ...p, apDbProfile: e.target.value }))}
+                      placeholder="연동 프로파일 예: AP-DB-MAIN (연결 후 활성)"
                     />
                   </div>
                 </div>

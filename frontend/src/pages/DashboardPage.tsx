@@ -28,6 +28,7 @@ export interface LookupSearchBridge {
 interface Props {
   customers: CustomerDto[];
   prefs: UserPreferences;
+  permissions: Record<string, boolean>;
   onNavigate: (tab: NavTabId) => void;
   onGlobalSearch: (req: LookupSearchBridge) => void;
 }
@@ -35,12 +36,14 @@ interface Props {
 export const DashboardPage: React.FC<Props> = ({
   customers,
   prefs,
+  permissions,
   onNavigate,
   onGlobalSearch,
 }) => {
   const { user } = useAuth();
   const realRole = (user?.role || 'VIEWER').toUpperCase();
   const isAdmin = realRole === 'ADMIN';
+  const can = (perm: string) => isAdmin || Boolean(permissions[perm]);
 
   // Admin can preview what OPERATOR / VIEWER dashboards look like
   const [previewRole, setPreviewRole] = useState<'ADMIN' | 'OPERATOR' | 'VIEWER'>(
@@ -59,36 +62,40 @@ export const DashboardPage: React.FC<Props> = ({
   const [recentAudits, setRecentAudits] = useState<AuditLogRowDto[]>([]);
 
   useEffect(() => {
-    api
-      .loadDialPlan()
-      .then((d) => {
-        const cs = d.centers || [];
-        setCenterStats({
-          active: cs.filter((c) => c.status === 'active').length,
-          test: cs.filter((c) => c.status === 'test').length,
-          closed: cs.filter((c) => c.status === 'closed').length,
-          lines: cs.reduce((acc, c) => acc + (c.lines?.length || 0), 0),
-        });
-      })
-      .catch(() => {});
+    if (isAdmin || permissions['dialplan.read']) {
+      api
+        .loadDialPlan()
+        .then((d) => {
+          const cs = d.centers || [];
+          setCenterStats({
+            active: cs.filter((c) => c.status === 'active').length,
+            test: cs.filter((c) => c.status === 'test').length,
+            closed: cs.filter((c) => c.status === 'closed').length,
+            lines: cs.reduce((acc, c) => acc + (c.lines?.length || 0), 0),
+          });
+        })
+        .catch(() => {});
 
-    api
-      .listSnapshots()
-      .then((s) => setSnapCount(s.totalCount || 0))
-      .catch(() => {});
+      api
+        .emptyNumbers()
+        .then((e) => setFreeEntitiesCount((e.freeEntityNumbers || []).length))
+        .catch(() => {});
+    }
 
-    api
-      .emptyNumbers()
-      .then((e) => setFreeEntitiesCount((e.freeEntityNumbers || []).length))
-      .catch(() => {});
+    if (isAdmin || permissions['snapshots.read']) {
+      api
+        .listSnapshots()
+        .then((s) => setSnapCount(s.totalCount || 0))
+        .catch(() => {});
+    }
 
-    if (isAdmin) {
+    if (isAdmin || permissions['audit']) {
       api
         .queryAuditLogs({ page: 0, size: 6 })
         .then((a) => setRecentAudits(a.items || []))
         .catch(() => {});
     }
-  }, [isAdmin]);
+  }, [isAdmin, permissions]);
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,10 +302,18 @@ export const DashboardPage: React.FC<Props> = ({
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button className="btn primary" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
-              <button className="btn" onClick={() => onNavigate('person')}><Users size={14} /> Person 일괄 관리</button>
-              <button className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 열기</button>
-              <button className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회 · 감사</button>
+              {can('provision.read') && (
+                <button className="btn primary" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
+              )}
+              {can('person.manage') && (
+                <button className="btn" onClick={() => onNavigate('person')}><Users size={14} /> Person 일괄 관리</button>
+              )}
+              {can('dialplan.read') && (
+                <button className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 열기</button>
+              )}
+              {can('lookup') && (
+                <button className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회 · 감사</button>
+              )}
             </div>
           </div>
 
@@ -306,8 +321,8 @@ export const DashboardPage: React.FC<Props> = ({
             <div className="block-header">
               <div className="block-title-group">
                 <span className="block-accent" />
-                <span className="block-title">내 관심 고객사 & 개인 정합성 위젯</span>
-                <span className="pill warn">계정별 설정 연동 예정</span>
+                <span className="block-title">내 관심 고객사 &amp; 개인 정합성 위젯</span>
+                <span className="pill ok">DB 계정 동기화됨</span>
               </div>
             </div>
             {prefs.favoriteCustomers.length === 0 ? (

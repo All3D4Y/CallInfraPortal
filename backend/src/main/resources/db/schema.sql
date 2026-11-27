@@ -239,3 +239,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_operator ON audit_logs(operator_username, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_target_action ON audit_logs(target, action, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+    username        VARCHAR(64) PRIMARY KEY,
+    prefs_json      JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+

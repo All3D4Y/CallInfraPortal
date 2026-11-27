@@ -39,7 +39,7 @@ public class SecurityConfig {
             .and()
             .authorizeRequests()
                 .antMatchers("/api/auth/login", "/api/health").permitAll()
-                .antMatchers("/api/users/**").hasRole("ADMIN")
+                .antMatchers("/api/users/**", "/api/admin/**").hasRole("ADMIN")
                 .antMatchers("/api/**").authenticated()
                 .anyRequest().permitAll()
             .and()

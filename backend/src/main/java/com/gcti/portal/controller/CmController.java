@@ -41,6 +41,7 @@ import com.gcti.portal.service.BatchProvisionService;
 import com.gcti.portal.service.CenterProvisionService;
 import com.gcti.portal.service.LookupService;
 import com.gcti.portal.service.PersonProvisionService;
+import com.gcti.portal.service.RbacAndPrefsService;
 import com.gcti.portal.service.SnapshotService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -59,6 +60,7 @@ public class CmController {
     private final LookupService lookupService;
     private final SnapshotService snapshotService;
     private final AuditService auditService;
+    private final RbacAndPrefsService rbac;
 
     public CmController(
             GenesysSessionManager sessionManager,
@@ -67,7 +69,8 @@ public class CmController {
             PersonProvisionService personService,
             LookupService lookupService,
             SnapshotService snapshotService,
-            AuditService auditService) {
+            AuditService auditService,
+            RbacAndPrefsService rbac) {
         this.sessionManager = sessionManager;
         this.batchService = batchService;
         this.centerService = centerService;
@@ -75,6 +78,7 @@ public class CmController {
         this.lookupService = lookupService;
         this.snapshotService = snapshotService;
         this.auditService = auditService;
+        this.rbac = rbac;
     }
 
     @GetMapping("/health")
@@ -84,6 +88,7 @@ public class CmController {
 
     @PostMapping("/connect")
     public ConnectResponse connect(@RequestBody(required = false) ConnectRequest req) throws Exception {
+        rbac.requirePermission("admin.infra");
         ConnectResponse resp = sessionManager.connect(req);
         auditService.recordSimple("CONNECT", "Config", "ConfServer", resp.activeEndpoint, "", "", resp.message);
         return resp;
@@ -91,6 +96,7 @@ public class CmController {
 
     @PostMapping("/disconnect")
     public HealthResponse disconnect() {
+        rbac.requirePermission("admin.infra");
         sessionManager.disconnect();
         auditService.recordSimple("DISCONNECT", "Config", "ConfServer", "", "", "", "Config Server 연결 해제");
         return sessionManager.getHealth();
@@ -98,106 +104,127 @@ public class CmController {
 
     @PostMapping("/check")
     public BatchCheckResponse check(@RequestBody BatchRequest req) throws Exception {
+        rbac.requirePermission("provision.read");
         return batchService.check(req);
     }
 
     @PostMapping("/create")
     public BatchActionResponse create(@RequestBody BatchRequest req) throws Exception {
+        rbac.requirePermission("provision.write");
         return batchService.create(req);
     }
 
     @PostMapping("/delete")
     public BatchActionResponse delete(@RequestBody BatchRequest req) throws Exception {
+        rbac.requirePermission("provision.write");
         return batchService.delete(req);
     }
 
     @PostMapping("/center/check")
     public CmCenterCheckResponse checkCenter(@RequestBody CenterRequest req) throws Exception {
+        rbac.requirePermission("provision.read");
         return centerService.checkCenter(req);
     }
 
     @PostMapping("/center/create")
     public CmCenterCreateResponse createCenter(@RequestBody CenterRequest req) throws Exception {
+        rbac.requirePermission("provision.write");
         return centerService.createCenter(req);
     }
 
     @PostMapping("/center/status")
     public CmCenterStatusResponse centerStatus(@RequestBody CenterRequest req) throws Exception {
+        rbac.requirePermission("provision.read");
         return centerService.checkCenterOptions(req != null ? req.centerName : "");
     }
 
     @PostMapping("/center/apply")
     public CmCenterApplyResponse applyCenterOptions(@RequestBody CenterRequest req) throws Exception {
+        rbac.requirePermission("provision.write");
         return centerService.applyCenterOptions(req);
     }
 
     @PostMapping("/center/delete")
     public CmCenterDeleteResponse deleteCenter(@RequestBody CenterRequest req) throws Exception {
+        rbac.requirePermission("provision.write");
         return centerService.deleteCenterArtifacts(req);
     }
 
     @PostMapping("/person/logins")
     public PersonLoginPoolResponse fetchLogins(@RequestBody PersonCustomerRequest req) throws Exception {
+        rbac.requirePermission("person.manage");
         return personService.fetchAvailableLogins(req != null ? req.customerName : "");
     }
 
     @PostMapping("/person/check")
     public PersonCheckSummary checkPersons(@RequestBody PersonCheckRequest req) throws Exception {
+        rbac.requirePermission("person.manage");
         return personService.checkPersons(req);
     }
 
     @PostMapping("/person/create")
     public PersonCreateSummary createPersons(@RequestBody PersonCreateRequest req) throws Exception {
+        rbac.requirePermission("person.manage");
         return personService.createPersons(req);
     }
 
     @PostMapping("/person/list")
     public PersonManageListResponse listPersons(@RequestBody PersonCustomerRequest req) throws Exception {
+        rbac.requirePermission("person.manage");
         return personService.listPersonsInFolder(req != null ? req.customerName : "");
     }
 
     @PostMapping("/person/update")
     public PersonUpdateSummary updatePersons(@RequestBody PersonManageActionRequest req) throws Exception {
+        rbac.requirePermission("person.manage");
         return personService.updatePersons(req);
     }
 
     @PostMapping("/person/delete")
     public PersonDeleteSummary deletePersons(@RequestBody PersonManageActionRequest req) throws Exception {
+        rbac.requirePermission("person.manage");
         return personService.deletePersons(req);
     }
 
     @PostMapping("/lookup/search")
     public LookupSearchResponse lookupSearch(@RequestBody(required = false) LookupSearchRequest req) throws Exception {
+        rbac.requirePermission("lookup");
         return lookupService.search(req != null ? req : new LookupSearchRequest());
     }
 
     @PostMapping("/audit/center")
     public CenterAuditResponse auditCenter(@RequestBody(required = false) CenterAuditRequest req) throws Exception {
+        rbac.requirePermission("lookup");
         return lookupService.auditCenter(req != null ? req : new CenterAuditRequest());
     }
 
     @GetMapping("/snapshots")
     public SnapshotListResponse listSnapshots() {
+        rbac.requirePermission("snapshots.read");
         return snapshotService.listSnapshots();
     }
 
     @PostMapping("/snapshots/capture")
     public SnapshotCaptureResponse captureSnapshot(@RequestBody(required = false) SnapshotCaptureRequest req) throws Exception {
+        rbac.requirePermission("snapshots.restore");
         return snapshotService.capture(req != null ? req : new SnapshotCaptureRequest());
     }
 
     @PostMapping("/snapshots/delete")
     public SnapshotDeleteResponse deleteSnapshot(@RequestBody SnapshotDeleteRequest req) {
+        rbac.requirePermission("snapshots.restore");
         return snapshotService.delete(req);
     }
 
     @PostMapping("/snapshots/diff")
     public SnapshotDiffResponse diffSnapshot(@RequestBody SnapshotDiffRequest req) throws Exception {
+        rbac.requirePermission("snapshots.read");
         return snapshotService.diff(req);
     }
 
     @PostMapping("/snapshots/restore")
     public SnapshotRestoreResponse restoreSnapshot(@RequestBody SnapshotRestoreRequest req) throws Exception {
+        rbac.requirePermission("snapshots.restore");
         return snapshotService.restore(req);
     }
 }

@@ -9,13 +9,20 @@ import {
   LookupSearchResponse,
 } from '../types/portal';
 import { LookupSearchBridge } from './DashboardPage';
+import { UserPreferences } from '../utils/userPrefs';
 
 interface Props {
   customers: CustomerDto[];
   externalSearch?: LookupSearchBridge | null;
+  prefs?: UserPreferences;
 }
 
-export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
+const isTestCustomerOrPath = (customer?: string, path?: string) => {
+  const s = `${customer || ''} ${path || ''}`.toUpperCase();
+  return s.includes('__TEST__') || s.includes('FTEST');
+};
+
+export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }) => {
   const { notify } = useToast();
   const [mode, setMode] = useState<'search' | 'audit'>('search');
 
@@ -35,6 +42,14 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
   const [auditResp, setAuditResp] = useState<CenterAuditResponse | null>(null);
   const [auditTab, setAuditTab] = useState<'summary' | 'pairs' | 'issues'>('issues');
   const [auditFilter, setAuditFilter] = useState('');
+  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(() => Boolean(prefs?.auditOnlyFavorites));
+  const [skipTestFolders, setSkipTestFolders] = useState<boolean>(() => prefs?.auditSkipTestFolders ?? true);
+
+  useEffect(() => {
+    if (!prefs) return;
+    setOnlyFavorites(Boolean(prefs.auditOnlyFavorites));
+    setSkipTestFolders(prefs.auditSkipTestFolders);
+  }, [prefs?.auditOnlyFavorites, prefs?.auditSkipTestFolders]);
 
   const [busy, setBusy] = useState(false);
 
@@ -108,31 +123,53 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
     a.click();
   };
 
+  const favSet = useMemo(() => new Set(prefs?.favoriteCustomers || []), [prefs?.favoriteCustomers]);
+  const checkDnPlace = prefs?.auditCheckDnPlace ?? true;
+  const checkLoginAcd = prefs?.auditCheckLoginAcd ?? true;
+
   const filteredIssues = useMemo(() => {
     const q = auditFilter.trim().toLowerCase();
-    const list = auditResp?.issues || [];
-    if (!q) return list;
-    return list.filter(
-      (i) =>
+    return (auditResp?.issues || []).filter((i) => {
+      if (skipTestFolders && isTestCustomerOrPath(i.customer, i.folderPath)) return false;
+      if (onlyFavorites && favSet.size > 0 && !favSet.has(i.customer)) return false;
+      if (!checkDnPlace && ['UNLINKED_DN_PLACE', 'MISSING_AGENT_DN', 'MISSING_PLACE'].includes(i.code)) return false;
+      if (!checkLoginAcd && ['MISSING_AGENT_LOGIN', 'MISSING_ACD_POS'].includes(i.code)) return false;
+      if (!q) return true;
+      return (
         i.customer.toLowerCase().includes(q) ||
         i.target.toLowerCase().includes(q) ||
         i.detail.toLowerCase().includes(q) ||
         i.code.toLowerCase().includes(q)
-    );
-  }, [auditResp, auditFilter]);
+      );
+    });
+  }, [auditResp, auditFilter, skipTestFolders, onlyFavorites, favSet, checkDnPlace, checkLoginAcd]);
 
   const filteredPairs = useMemo(() => {
     const q = auditFilter.trim().toLowerCase();
-    const list = auditResp?.pairRows || [];
-    if (!q) return list;
-    return list.filter(
-      (p) =>
+    return (auditResp?.pairRows || []).filter((p) => {
+      if (skipTestFolders && isTestCustomerOrPath(p.customer, `${p.primaryPath} ${p.secondaryPath}`)) return false;
+      if (onlyFavorites && favSet.size > 0 && !favSet.has(p.customer)) return false;
+      if (!checkDnPlace && p.kind === 'DN↔Place') return false;
+      if (!checkLoginAcd && p.kind === 'Login↔ACD') return false;
+      if (!q) return true;
+      return (
         p.customer.toLowerCase().includes(q) ||
         p.number.toLowerCase().includes(q) ||
         p.status.toLowerCase().includes(q) ||
         p.linkedInfo.toLowerCase().includes(q)
-    );
-  }, [auditResp, auditFilter]);
+      );
+    });
+  }, [auditResp, auditFilter, skipTestFolders, onlyFavorites, favSet, checkDnPlace, checkLoginAcd]);
+
+  const filteredSummaries = useMemo(() => {
+    const q = auditFilter.trim().toLowerCase();
+    return (auditResp?.centerSummaries || []).filter((s) => {
+      if (skipTestFolders && isTestCustomerOrPath(s.customer)) return false;
+      if (onlyFavorites && favSet.size > 0 && !favSet.has(s.customer)) return false;
+      if (!q) return true;
+      return s.customer.toLowerCase().includes(q) || (s.floor || '').toLowerCase().includes(q);
+    });
+  }, [auditResp, auditFilter, skipTestFolders, onlyFavorites, favSet]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -361,14 +398,34 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
                 onChange={(e) => setAuditFilter(e.target.value)}
                 placeholder="고객사/번호/오류 필터..."
               />
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={skipTestFolders}
+                  onChange={(e) => setSkipTestFolders(e.target.checked)}
+                />
+                테스트폴더 제외
+              </label>
+              <label
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, cursor: 'pointer' }}
+                title={favSet.size === 0 ? '개인 설정에서 관심 고객사를 선택하면 필터가 적용됩니다' : ''}
+              >
+                <input
+                  type="checkbox"
+                  checked={onlyFavorites}
+                  disabled={favSet.size === 0}
+                  onChange={(e) => setOnlyFavorites(e.target.checked)}
+                />
+                관심 고객사만 ({favSet.size})
+              </label>
             </div>
 
             {auditResp && (
-              <div style={{ display: 'flex', gap: 6 }}>
-                <span className="chip">고객사 {auditResp.totalCustomersAudited}</span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="chip">고객사 {filteredSummaries.length}/{auditResp.totalCustomersAudited}</span>
                 <span className="pill ok">정상페어 {auditResp.stats.okPairs || 0}</span>
                 <span className="pill warn">경고 {auditResp.stats.warnPairs || 0}</span>
-                <span className="pill err">오류/누락 {auditResp.issues.length}</span>
+                <span className="pill err">표시 이슈 {filteredIssues.length}</span>
               </div>
             )}
           </div>
@@ -381,7 +438,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
               DN↔Place · Login↔ACD 페어 ({filteredPairs.length})
             </button>
             <button className={`segmented-btn ${auditTab === 'summary' ? 'active' : ''}`} onClick={() => setAuditTab('summary')}>
-              고객사별 현황 ({auditResp?.centerSummaries.length || 0})
+              고객사별 현황 ({filteredSummaries.length})
             </button>
           </div>
 
@@ -433,7 +490,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {(auditResp?.centerSummaries || []).map((s, idx) => (
+                  {filteredSummaries.map((s, idx) => (
                     <tr key={idx}>
                       <td style={{ fontWeight: 700 }}>{s.customer}</td>
                       <td>{s.floor || '-'}</td>

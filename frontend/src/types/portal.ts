@@ -692,3 +692,30 @@ export interface PortalSettingsResponse {
     bulkWarnThreshold: number;
   };
 }
+
+export interface RbacPermissionRowDto {
+  key: string;
+  label: string;
+  group: string;
+  admin: boolean;
+  operator: boolean;
+  viewer: boolean;
+}
+
+export interface MyPermissionsResponse {
+  username: string;
+  role: string;
+  permissions: Record<string, boolean>;
+}
+
+export interface ExternalResourceConnectorDto {
+  id: string;
+  label: string;
+  status: string;
+  detail: string;
+  configurable: boolean;
+}
+
+export interface UnusedResourceConnectorsResponse {
+  connectors: ExternalResourceConnectorDto[];
+}

@@ -3,6 +3,7 @@ package com.gcti.portal.controller;
 import com.gcti.portal.dto.AuditDtos.AuditLogPageResponse;
 import com.gcti.portal.dto.CommonDtos.AuditEventDto;
 import com.gcti.portal.service.AuditService;
+import com.gcti.portal.service.RbacAndPrefsService;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
@@ -22,9 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuditController {
 
     private final AuditService auditService;
+    private final RbacAndPrefsService rbac;
 
-    public AuditController(AuditService auditService) {
+    public AuditController(AuditService auditService, RbacAndPrefsService rbac) {
         this.auditService = auditService;
+        this.rbac = rbac;
     }
 
     @GetMapping
@@ -38,6 +41,7 @@ public class AuditController {
             @RequestParam(required = false) String toDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
+        rbac.requirePermission("audit");
         return auditService.queryLogs(operator, action, target, customer, search, fromDate, toDate, page, size);
     }
 
@@ -50,6 +54,7 @@ public class AuditController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String fromDate,
             @RequestParam(required = false) String toDate) {
+        rbac.requirePermission("audit");
         String csv = auditService.exportCsv(operator, action, target, customer, search, fromDate, toDate);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"audit_logs.csv\"")

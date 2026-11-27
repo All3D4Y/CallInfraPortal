@@ -31,6 +31,7 @@ import { ProvisionPrefill } from './ProvisionPage';
 interface Props {
   customers: CustomerDto[];
   isVisible: boolean;
+  canWrite?: boolean;
   onOpenCenterAdd: () => void;
   onOpenEmptyNumbers: () => void;
   onOpenBackups: () => void;
@@ -107,6 +108,7 @@ function summarizeField(lines: DialPlanLineDto[], key: keyof DialPlanLineDto): s
 export const DialPlanPage: React.FC<Props> = ({
   customers,
   isVisible,
+  canWrite = true,
   onOpenCenterAdd,
   onOpenEmptyNumbers,
   onOpenBackups,
@@ -325,7 +327,15 @@ export const DialPlanPage: React.FC<Props> = ({
     });
   }, [db, dvgBand, search]);
 
+  useEffect(() => {
+    if (!canWrite && editMode) setEditMode(false);
+  }, [canWrite, editMode]);
+
   const handleToggleMode = (wantEdit: boolean) => {
+    if (wantEdit && !canWrite) {
+      notify('선번장 편집 권한(dialplan.write)이 없습니다.', 'warn');
+      return;
+    }
     if (wantEdit === editMode) return;
     if (!wantEdit && dirty) {
       if (!window.confirm('저장하지 않은 편집 내용이 있습니다. 저장하지 않고 조회 모드로 전환하면 변경사항이 유지되지 않거나 되돌려집니다. 계속하시겠습니까?')) {
@@ -451,17 +461,19 @@ export const DialPlanPage: React.FC<Props> = ({
             <Lock size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
             조회 모드 (잠금)
           </button>
-          <button
-            className={`segmented-btn ${editMode ? 'active' : ''}`}
-            onClick={() => handleToggleMode(true)}
-          >
-            <Pencil size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-            편집 모드
-          </button>
+          {canWrite && (
+            <button
+              className={`segmented-btn ${editMode ? 'active' : ''}`}
+              onClick={() => handleToggleMode(true)}
+            >
+              <Pencil size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              편집 모드
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 5, flexWrap: 'wrap' }}>
-          {editMode && (
+          {canWrite && editMode && (
             <>
               <button className="btn sm" disabled={undoStack.length === 0} onClick={handleUndo} title="실행 취소 (Ctrl+Z)">
                 <Undo2 size={12} /> 취소
@@ -478,7 +490,7 @@ export const DialPlanPage: React.FC<Props> = ({
             </>
           )}
           <button className="btn sm" onClick={onOpenBackups}>
-            <History size={12} /> 백업 복원
+            <History size={12} /> {canWrite ? '백업 복원' : '백업 이력'}
           </button>
         </div>
       </div>
@@ -537,34 +549,38 @@ export const DialPlanPage: React.FC<Props> = ({
 
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', position: 'relative' }}>
           <button className="btn sm" onClick={onOpenEmptyNumbers}>빈 번호 찾기</button>
-          <button className="btn sm primary" onClick={onOpenCenterAdd}>+ 센터 추가</button>
+          {canWrite && (
+            <>
+              <button className="btn sm primary" onClick={onOpenCenterAdd}>+ 센터 추가</button>
 
-          <div style={{ position: 'relative' }}>
-            <button className="btn sm" onClick={() => { setImportMenuOpen((v) => !v); setExportMenuOpen(false); }}>
-              <Upload size={12} /> 가져오기 ▾
-            </button>
-            {importMenuOpen && (
-              <div
-                className="card"
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  top: 32,
-                  zIndex: 30,
-                  width: 190,
-                  padding: 6,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                  boxShadow: '0 10px 24px rgba(0,0,0,0.2)',
-                }}
-              >
-                <button className="btn sm" onClick={() => triggerImport('xlsx')}>Excel 통합본 (.xlsx)</button>
-                <button className="btn sm" onClick={() => triggerImport('csv')}>CSV 가져오기 (.csv)</button>
-                <button className="btn sm" onClick={() => triggerImport('json')}>JSON 백업 가져오기 (.json)</button>
+              <div style={{ position: 'relative' }}>
+                <button className="btn sm" onClick={() => { setImportMenuOpen((v) => !v); setExportMenuOpen(false); }}>
+                  <Upload size={12} /> 가져오기 ▾
+                </button>
+                {importMenuOpen && (
+                  <div
+                    className="card"
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      top: 32,
+                      zIndex: 30,
+                      width: 190,
+                      padding: 6,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      boxShadow: '0 10px 24px rgba(0,0,0,0.2)',
+                    }}
+                  >
+                    <button className="btn sm" onClick={() => triggerImport('xlsx')}>Excel 통합본 (.xlsx)</button>
+                    <button className="btn sm" onClick={() => triggerImport('csv')}>CSV 가져오기 (.csv)</button>
+                    <button className="btn sm" onClick={() => triggerImport('json')}>JSON 백업 가져오기 (.json)</button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
 
           <div style={{ position: 'relative' }}>
             <button className="btn sm oxe" onClick={() => { setExportMenuOpen((v) => !v); setImportMenuOpen(false); }}>

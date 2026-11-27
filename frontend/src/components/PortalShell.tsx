@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Cpu,
@@ -23,7 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from './Toast';
 import { CustomerDto, DialPlanDatabaseDto, NavTabId } from '../types/portal';
-import { loadUserPrefs, saveUserPrefs, UserPreferences } from '../utils/userPrefs';
+import { loadUserPrefs, mergeUserPrefs, saveUserPrefs, UserPreferences } from '../utils/userPrefs';
 import { DashboardPage, LookupSearchBridge } from '../pages/DashboardPage';
 import { CcpPage } from '../pages/CcpPage';
 import { ProvisionPage, ProvisionPrefill } from '../pages/ProvisionPage';
@@ -43,6 +43,7 @@ interface NavItemDef {
   id: NavTabId;
   label: string;
   icon: LucideIcon;
+  permKey: string;
   adminOnly?: boolean;
 }
 
@@ -56,37 +57,58 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     title: '홈 · 모니터링',
     items: [
-      { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
-      { id: 'ccp', label: '실시간 CCP', icon: Activity },
+      { id: 'dashboard', label: '대시보드', icon: LayoutDashboard, permKey: 'dashboard' },
+      { id: 'ccp', label: '실시간 CCP', icon: Activity, permKey: 'ccp' },
     ],
   },
   {
     title: '인프라 프로비저닝',
     items: [
-      { id: 'provision', label: '내선 · CTI', icon: Cpu },
-      { id: 'person', label: 'Person 관리', icon: Users },
+      { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
+      { id: 'person', label: 'Person 관리', icon: Users, permKey: 'person.manage' },
     ],
   },
   {
     title: '센터 관리',
-    items: [{ id: 'dialplan', label: '선번장', icon: Table2 }],
+    items: [{ id: 'dialplan', label: '선번장', icon: Table2, permKey: 'dialplan.read' }],
   },
   {
     title: '점검 · 백업',
     items: [
-      { id: 'lookup', label: '통합 조회 · 감사', icon: SearchCheck },
-      { id: 'snapshots', label: '스냅샷 · 복구', icon: History },
+      { id: 'lookup', label: '통합 조회 · 감사', icon: SearchCheck, permKey: 'lookup' },
+      { id: 'snapshots', label: '스냅샷 · 복구', icon: History, permKey: 'snapshots.read' },
     ],
   },
   {
     title: '시스템 · 관리자',
     items: [
-      { id: 'audit', label: '감사 로그', icon: ScrollText },
-      { id: 'admin-users', label: '계정 · 권한 관리', icon: ShieldCheck, adminOnly: true },
-      { id: 'admin-infra', label: '인프라 · Config 설정', icon: ServerCog, adminOnly: true },
+      { id: 'audit', label: '감사 로그', icon: ScrollText, permKey: 'audit' },
+      { id: 'admin-users', label: '계정 · 권한 관리', icon: ShieldCheck, permKey: 'admin.users', adminOnly: true },
+      { id: 'admin-infra', label: '인프라 · Config 설정', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
     ],
   },
 ];
+
+function fallbackPermsForRole(role?: string): Record<string, boolean> {
+  const r = (role || 'VIEWER').toUpperCase();
+  const isAdmin = r === 'ADMIN';
+  const isOp = r === 'OPERATOR' || isAdmin;
+  return {
+    dashboard: true,
+    ccp: true,
+    'provision.read': isOp,
+    'provision.write': isOp,
+    'person.manage': isOp,
+    'dialplan.read': true,
+    'dialplan.write': isOp,
+    lookup: true,
+    'snapshots.read': isOp,
+    'snapshots.restore': isAdmin,
+    audit: isAdmin,
+    'admin.users': isAdmin,
+    'admin.infra': isAdmin,
+  };
+}
 
 export const PortalShell: React.FC = () => {
   const { user, logout } = useAuth();
@@ -95,15 +117,24 @@ export const PortalShell: React.FC = () => {
   const isAdmin = user?.role === 'ADMIN';
 
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPrefs(user?.username));
+  const [permissions, setPermissions] = useState<Record<string, boolean>>(() =>
+    fallbackPermsForRole(user?.role)
+  );
+  const userNavigatedRef = useRef(false);
+
+  const hasPerm = useCallback(
+    (key: string) => isAdmin || Boolean(permissions[key]),
+    [isAdmin, permissions]
+  );
 
   const visibleGroups = useMemo(() => {
     return NAV_GROUPS.filter((g) => !g.adminOnly || isAdmin)
       .map((g) => ({
         ...g,
-        items: g.items.filter((it) => !it.adminOnly || isAdmin),
+        items: g.items.filter((it) => (!it.adminOnly || isAdmin) && hasPerm(it.permKey)),
       }))
       .filter((g) => g.items.length > 0);
-  }, [isAdmin]);
+  }, [isAdmin, hasPerm]);
 
   const availableTabs = useMemo(
     () => visibleGroups.flatMap((g) => g.items),
@@ -112,7 +143,9 @@ export const PortalShell: React.FC = () => {
 
   const initialTab: NavTabId = useMemo(() => {
     const candidate = prefs.startPage || 'dashboard';
-    return availableTabs.some((t) => t.id === candidate) ? candidate : 'dashboard';
+    return availableTabs.some((t) => t.id === candidate)
+      ? candidate
+      : availableTabs[0]?.id || 'dashboard';
   }, [prefs.startPage, availableTabs]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => prefs.sidebarCollapsed);
@@ -144,6 +177,15 @@ export const PortalShell: React.FC = () => {
   const [dialPlanReloadNonce, setDialPlanReloadNonce] = useState(0);
   const [restoredDb, setRestoredDb] = useState<DialPlanDatabaseDto | null>(null);
 
+  const refreshMyPermissions = useCallback(() => {
+    api
+      .getMyPermissions()
+      .then((res) => {
+        if (res && res.permissions) setPermissions(res.permissions);
+      })
+      .catch(() => {});
+  }, []);
+
   const loadCustomers = useCallback(() => {
     api
       .listCustomers()
@@ -152,15 +194,49 @@ export const PortalShell: React.FC = () => {
   }, [notify]);
 
   useEffect(() => {
+    refreshMyPermissions();
     loadCustomers();
-  }, [loadCustomers]);
+    api
+      .getMyPreferences()
+      .then((remote) => {
+        if (remote && Object.keys(remote).length > 0) {
+          const merged = mergeUserPrefs(remote);
+          setPrefs(merged);
+          saveUserPrefs(user?.username, merged);
+          setSidebarCollapsed(merged.sidebarCollapsed);
+          if (!userNavigatedRef.current && merged.startPage) {
+            setActiveTab(merged.startPage);
+            setVisitedTabs((prev) => ({ ...prev, [merged.startPage]: true }));
+          }
+        }
+      })
+      .catch(() => {});
+  }, [refreshMyPermissions, loadCustomers, user?.username]);
+
+  useEffect(() => {
+    if (availableTabs.length > 0 && !availableTabs.some((t) => t.id === activeTab)) {
+      const next = availableTabs[0].id;
+      setActiveTab(next);
+      setVisitedTabs((prev) => ({ ...prev, [next]: true }));
+    }
+  }, [availableTabs, activeTab]);
 
   const handleSavePrefs = (next: UserPreferences) => {
     setPrefs(next);
     saveUserPrefs(user?.username, next);
+    api
+      .saveMyPreferences(next as unknown as Record<string, unknown>)
+      .catch((e) => notify(`DB 설정 동기화 실패: ${e.message}`, 'warn'));
+  };
+
+  const handleToggleSidebar = () => {
+    const nextVal = !sidebarCollapsed;
+    setSidebarCollapsed(nextVal);
+    handleSavePrefs({ ...prefs, sidebarCollapsed: nextVal });
   };
 
   const switchTab = (tab: NavTabId) => {
+    userNavigatedRef.current = true;
     setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
     setActiveTab(tab);
   };
@@ -242,28 +318,28 @@ export const PortalShell: React.FC = () => {
       <div className="portal-main-row">
         <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} style={{ overflowY: 'auto' }}>
           <div>
-            {visibleGroups.map((grp, gIdx) => (
-              <div key={grp.title}>
-                {!sidebarCollapsed ? (
+            {visibleGroups.map((grp) => (
+              <div className="sidebar-group" key={grp.title}>
+                {!sidebarCollapsed && (
                   <div className="sidebar-group-label">{grp.title}</div>
-                ) : (
-                  gIdx > 0 && <div className="sidebar-divider" />
                 )}
-                {grp.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      className={`nav-item ${active ? 'active' : ''}`}
-                      onClick={() => switchTab(item.id)}
-                      title={item.label}
-                    >
-                      <Icon size={16} />
-                      {!sidebarCollapsed && <span>{item.label}</span>}
-                    </button>
-                  );
-                })}
+                <div className="sidebar-group-items">
+                  {grp.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        className={`nav-item ${active ? 'active' : ''}`}
+                        onClick={() => switchTab(item.id)}
+                        title={item.label}
+                      >
+                        <Icon size={16} />
+                        {!sidebarCollapsed && <span>{item.label}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ))}
           </div>
@@ -272,7 +348,7 @@ export const PortalShell: React.FC = () => {
             <button
               className="btn sm"
               style={{ width: '100%' }}
-              onClick={() => setSidebarCollapsed((v) => !v)}
+              onClick={handleToggleSidebar}
               title={sidebarCollapsed ? '메뉴 펼치기' : '메뉴 접기'}
             >
               {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
@@ -283,11 +359,12 @@ export const PortalShell: React.FC = () => {
 
         {/* Keep-alive Workspace Panels */}
         <main className="portal-workspace">
-          {visitedTabs.dashboard && (
+          {visitedTabs.dashboard && hasPerm('dashboard') && (
             <div style={{ display: activeTab === 'dashboard' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <DashboardPage
                 customers={customers}
                 prefs={prefs}
+                permissions={permissions}
                 onNavigate={switchTab}
                 onGlobalSearch={(req) => {
                   setLookupBridge(req);
@@ -297,32 +374,34 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
 
-          {visitedTabs.ccp && (
+          {visitedTabs.ccp && hasPerm('ccp') && (
             <div style={{ display: activeTab === 'ccp' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <CcpPage prefs={prefs} onSavePrefs={handleSavePrefs} />
             </div>
           )}
 
-          {visitedTabs.provision && (
+          {visitedTabs.provision && hasPerm('provision.read') && (
             <div style={{ display: activeTab === 'provision' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <ProvisionPage
                 customers={customers}
                 prefill={provisionPrefill}
+                canWrite={hasPerm('provision.write')}
               />
             </div>
           )}
 
-          {visitedTabs.person && (
+          {visitedTabs.person && hasPerm('person.manage') && (
             <div style={{ display: activeTab === 'person' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <PersonPage customers={customers} />
             </div>
           )}
 
-          {visitedTabs.dialplan && (
+          {visitedTabs.dialplan && hasPerm('dialplan.read') && (
             <div style={{ display: activeTab === 'dialplan' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <DialPlanPage
                 customers={customers}
                 isVisible={activeTab === 'dialplan'}
+                canWrite={hasPerm('dialplan.write')}
                 onOpenCenterAdd={() => setCenterAddOpen(true)}
                 onOpenEmptyNumbers={() => setEmptyNumOpen(true)}
                 onOpenBackups={() => setBackupsOpen(true)}
@@ -336,19 +415,19 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
 
-          {visitedTabs.lookup && (
+          {visitedTabs.lookup && hasPerm('lookup') && (
             <div style={{ display: activeTab === 'lookup' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <LookupPage customers={customers} externalSearch={lookupBridge} />
+              <LookupPage customers={customers} externalSearch={lookupBridge} prefs={prefs} />
             </div>
           )}
 
-          {visitedTabs.snapshots && (
+          {visitedTabs.snapshots && hasPerm('snapshots.read') && (
             <div style={{ display: activeTab === 'snapshots' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <SnapshotsPage customers={customers} />
+              <SnapshotsPage customers={customers} canRestore={hasPerm('snapshots.restore')} />
             </div>
           )}
 
-          {visitedTabs.audit && (
+          {visitedTabs.audit && hasPerm('audit') && (
             <div style={{ display: activeTab === 'audit' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <AuditLogPage />
             </div>
@@ -356,7 +435,7 @@ export const PortalShell: React.FC = () => {
 
           {isAdmin && visitedTabs['admin-users'] && (
             <div style={{ display: activeTab === 'admin-users' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AdminUsersPage />
+              <AdminUsersPage onRbacChanged={refreshMyPermissions} />
             </div>
           )}
 
@@ -389,7 +468,7 @@ export const PortalShell: React.FC = () => {
         }}
       />
 
-      <EmptyNumberModal open={emptyNumOpen} onClose={() => setEmptyNumOpen(false)} />
+      <EmptyNumberModal open={emptyNumOpen} onClose={() => setEmptyNumOpen(false)} prefs={prefs} />
 
       <BackupRestoreModal
         open={backupsOpen}

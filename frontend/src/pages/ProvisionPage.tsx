@@ -31,9 +31,10 @@ export interface ProvisionPrefill {
 interface Props {
   customers: CustomerDto[];
   prefill?: ProvisionPrefill | null;
+  canWrite?: boolean;
 }
 
-export const ProvisionPage: React.FC<Props> = ({ customers, prefill }) => {
+export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = true }) => {
   const { notify } = useToast();
 
   // Customer selection
@@ -474,9 +475,11 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill }) => {
                     <button className="btn xs" disabled={busy} onClick={handleCheckCenterOpts}>
                       상태 조회
                     </button>
-                    <button className="btn xs primary" disabled={busy} onClick={handleApplyCenterOpts}>
-                      적용하기
-                    </button>
+                    {canWrite && (
+                      <button className="btn xs primary" disabled={busy} onClick={handleApplyCenterOpts}>
+                        적용하기
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -654,12 +657,18 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill }) => {
               <button className="btn" disabled={busy} onClick={() => runBatchAction('check')}>
                 <CheckSquare size={13} /> Config 사전 검색
               </button>
-              <button className="btn primary" disabled={busy} onClick={() => runBatchAction('create')}>
-                <Play size={13} /> Config 생성
-              </button>
-              <button className="btn danger" disabled={busy} onClick={() => runBatchAction('delete')}>
-                <Trash2 size={13} /> Config 삭제
-              </button>
+              {canWrite ? (
+                <>
+                  <button className="btn primary" disabled={busy} onClick={() => runBatchAction('create')}>
+                    <Play size={13} /> Config 생성
+                  </button>
+                  <button className="btn danger" disabled={busy} onClick={() => runBatchAction('delete')}>
+                    <Trash2 size={13} /> Config 삭제
+                  </button>
+                </>
+              ) : (
+                <span className="pill warn">조회/OXE 전용 권한 (Config 쓰기 잠금)</span>
+              )}
             </div>
           </div>
         </div>

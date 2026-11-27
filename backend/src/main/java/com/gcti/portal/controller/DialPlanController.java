@@ -13,6 +13,7 @@ import com.gcti.portal.dto.DialPlanDtos.ImportDialPlanResponse;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.DialPlanService;
 import com.gcti.portal.service.DialPlanWorkbookService;
+import com.gcti.portal.service.RbacAndPrefsService;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -37,20 +38,24 @@ public class DialPlanController {
     private final DialPlanService dialPlanService;
     private final DialPlanWorkbookService workbookService;
     private final AuditService auditService;
+    private final RbacAndPrefsService rbac;
     private final ObjectMapper prettyMapper;
 
     public DialPlanController(
             DialPlanService dialPlanService,
             DialPlanWorkbookService workbookService,
-            AuditService auditService) {
+            AuditService auditService,
+            RbacAndPrefsService rbac) {
         this.dialPlanService = dialPlanService;
         this.workbookService = workbookService;
         this.auditService = auditService;
+        this.rbac = rbac;
         this.prettyMapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     }
 
     @GetMapping
     public DialPlanDatabaseDto load() {
+        rbac.requirePermission("dialplan.read");
         return dialPlanService.loadDatabase();
     }
 
@@ -58,6 +63,7 @@ public class DialPlanController {
     public DialPlanDatabaseDto saveAll(
             @RequestBody DialPlanDatabaseDto db,
             @RequestParam(defaultValue = "WEB_SAVE") String reason) {
+        rbac.requirePermission("dialplan.write");
         return dialPlanService.saveDatabase(db, reason, true);
     }
 
@@ -65,16 +71,19 @@ public class DialPlanController {
     public DialPlanCenterDto saveCenter(
             @PathVariable String centerKey,
             @RequestBody DialPlanCenterDto payload) {
+        rbac.requirePermission("dialplan.write");
         return dialPlanService.saveCenter(centerKey, payload);
     }
 
     @PostMapping("/centers/{centerKey}/toggle-status")
     public DialPlanCenterDto toggleStatus(@PathVariable String centerKey) {
+        rbac.requirePermission("dialplan.write");
         return dialPlanService.toggleCenterStatus(centerKey);
     }
 
     @PostMapping("/centers/popup-create")
     public CreateCenterPopupResponse popupCreate(@RequestBody CreateCenterPopupRequest req) throws Exception {
+        rbac.requirePermission("dialplan.write");
         return dialPlanService.createCenterFromPopup(req);
     }
 
@@ -82,26 +91,31 @@ public class DialPlanController {
     public DeleteCenterResponse deleteCenter(
             @PathVariable String centerKey,
             @RequestParam(defaultValue = "false") boolean deleteConfig) throws Exception {
+        rbac.requirePermission("dialplan.write");
         return dialPlanService.deleteCenterFull(centerKey, deleteConfig);
     }
 
     @GetMapping("/empty-numbers")
     public EmptyNumberReportDto emptyNumbers() {
+        rbac.requirePermission("dialplan.read");
         return dialPlanService.findEmptyNumbers();
     }
 
     @GetMapping("/backups")
     public List<DialPlanBackupMetaDto> backups() {
+        rbac.requirePermission("dialplan.read");
         return dialPlanService.listBackups();
     }
 
     @PostMapping("/backups/{backupId}/restore")
     public DialPlanDatabaseDto restoreBackup(@PathVariable long backupId) {
+        rbac.requirePermission("dialplan.write");
         return dialPlanService.restoreBackup(backupId);
     }
 
     @GetMapping("/export/xlsx")
     public ResponseEntity<byte[]> exportXlsx() throws Exception {
+        rbac.requirePermission("dialplan.read");
         DialPlanDatabaseDto db = dialPlanService.loadDatabase();
         byte[] bytes = workbookService.exportXlsx(db);
         auditService.recordSimple("EXPORT", "DialPlan", "XLSX", "dialplan_export.xlsx", "", "",
@@ -114,6 +128,7 @@ public class DialPlanController {
 
     @GetMapping("/export/csv")
     public ResponseEntity<byte[]> exportCsv() {
+        rbac.requirePermission("dialplan.read");
         DialPlanDatabaseDto db = dialPlanService.loadDatabase();
         byte[] bytes = workbookService.exportCsv(db);
         auditService.recordSimple("EXPORT", "DialPlan", "CSV", "dialplan_export.csv", "", "",
@@ -126,6 +141,7 @@ public class DialPlanController {
 
     @GetMapping("/export/json")
     public ResponseEntity<byte[]> exportJson() throws Exception {
+        rbac.requirePermission("dialplan.read");
         DialPlanDatabaseDto db = dialPlanService.loadDatabase();
         byte[] bytes = prettyMapper.writeValueAsString(db).getBytes(StandardCharsets.UTF_8);
         auditService.recordSimple("EXPORT", "DialPlan", "JSON", "dialplan_db.json", "", "",
@@ -141,6 +157,7 @@ public class DialPlanController {
             @RequestParam("file") MultipartFile file,
             @RequestParam(defaultValue = "true") boolean reconcileWithCm,
             @RequestParam(defaultValue = "true") boolean save) throws Exception {
+        rbac.requirePermission("dialplan.write");
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("업로드할 Excel 파일이 비어 있습니다.");
         ImportDialPlanResponse resp;
         try (InputStream in = file.getInputStream()) {
@@ -157,6 +174,7 @@ public class DialPlanController {
     public ImportDialPlanResponse importCsv(
             @RequestParam("file") MultipartFile file,
             @RequestParam(defaultValue = "true") boolean save) throws Exception {
+        rbac.requirePermission("dialplan.write");
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("업로드할 CSV 파일이 비어 있습니다.");
         ImportDialPlanResponse resp;
         try (InputStream in = file.getInputStream()) {
@@ -183,6 +201,7 @@ public class DialPlanController {
     public ImportDialPlanResponse importJson(
             @RequestParam("file") MultipartFile file,
             @RequestParam(defaultValue = "true") boolean save) throws Exception {
+        rbac.requirePermission("dialplan.write");
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("업로드할 JSON 파일이 비어 있습니다.");
         ImportDialPlanResponse resp;
         try (InputStream in = file.getInputStream()) {

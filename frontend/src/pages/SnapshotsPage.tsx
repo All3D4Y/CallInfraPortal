@@ -19,6 +19,7 @@ import {
 
 interface Props {
   customers: CustomerDto[];
+  canRestore?: boolean;
 }
 
 const LIST_LIKE_FIELDS = new Set(['dns', 'places', 'agents', 'agentLogins', 'agentGroups', 'dnGroups', 'placeGroups', 'dnNumbers', 'assignedPersons', 'skills']);
@@ -42,7 +43,7 @@ const DIFF_TYPE_LABEL: Record<DiffEntryDto['diffType'], string> = {
   UNCHANGED: '= 동일',
 };
 
-export const SnapshotsPage: React.FC<Props> = ({ customers }) => {
+export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true }) => {
   const { notify } = useToast();
 
   const [snapshots, setSnapshots] = useState<SnapshotMetaDto[]>([]);
@@ -230,13 +231,19 @@ export const SnapshotsPage: React.FC<Props> = ({ customers }) => {
               <option key={c.name} value={c.name}>{c.name}</option>
             ))}
           </select>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-            <input type="checkbox" checked={includeGs} onChange={(e) => setIncludeGs(e.target.checked)} />
-            Group/Script
-          </label>
-          <button className="btn sm primary" disabled={busy} onClick={handleCapture}>
-            <Camera size={12} /> 현재 Config 스냅샷 저장
-          </button>
+          {canRestore ? (
+            <>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                <input type="checkbox" checked={includeGs} onChange={(e) => setIncludeGs(e.target.checked)} />
+                Group/Script
+              </label>
+              <button className="btn sm primary" disabled={busy} onClick={handleCapture}>
+                <Camera size={12} /> 현재 Config 스냅샷 저장
+              </button>
+            </>
+          ) : (
+            <span className="pill warn">조회 · Diff 전용 권한 (캡처/삭제/복원 잠금)</span>
+          )}
         </div>
       </div>
 
@@ -272,9 +279,11 @@ export const SnapshotsPage: React.FC<Props> = ({ customers }) => {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
                   <span style={{ fontWeight: 700, fontSize: 12 }}>{s.label || s.id}</span>
-                  <button className="btn xs danger" onClick={() => handleDeleteSnap(s.id)} title="삭제">
-                    <Trash2 size={10} />
-                  </button>
+                  {canRestore && (
+                    <button className="btn xs danger" onClick={() => handleDeleteSnap(s.id)} title="삭제">
+                      <Trash2 size={10} />
+                    </button>
+                  )}
                 </div>
                 <div className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
                   {s.createdAt} · {s.totalObjects}건 · {(s.sizeBytes / 1024).toFixed(0)}KB
@@ -387,18 +396,22 @@ export const SnapshotsPage: React.FC<Props> = ({ customers }) => {
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="chip">선택 {checkedCount}건</span>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-                  <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
-                  Dry-Run (모의 복구)
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-                  <input type="checkbox" checked={deleteAdded} onChange={(e) => setDeleteAdded(e.target.checked)} />
-                  추가 객체 삭제 포함
-                </label>
-                <button className={`btn sm ${dryRun ? '' : 'danger'}`} disabled={busy} onClick={handleRestore}>
-                  <RotateCcw size={12} />
-                  {dryRun ? '선택 Dry-Run' : '기준 스냅샷으로 복원'}
-                </button>
+                {canRestore && (
+                  <>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                      <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
+                      Dry-Run (모의 복구)
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                      <input type="checkbox" checked={deleteAdded} onChange={(e) => setDeleteAdded(e.target.checked)} />
+                      추가 객체 삭제 포함
+                    </label>
+                    <button className={`btn sm ${dryRun ? '' : 'danger'}`} disabled={busy} onClick={handleRestore}>
+                      <RotateCcw size={12} />
+                      {dryRun ? '선택 Dry-Run' : '기준 스냅샷으로 복원'}
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}

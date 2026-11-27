@@ -19,6 +19,7 @@ import {
   HealthResponse,
   LoginResponse,
   LookupSearchResponse,
+  MyPermissionsResponse,
   OxeCheckCmdResponse,
   OxeScriptRequest,
   OxeScriptResponse,
@@ -30,10 +31,12 @@ import {
   PersonManageListResponse,
   PersonUpdateSummary,
   PortalSettingsResponse,
+  RbacPermissionRowDto,
   SnapshotCaptureResponse,
   SnapshotDiffResponse,
   SnapshotMetaDto,
   SnapshotRestoreResponse,
+  UnusedResourceConnectorsResponse,
   UserInfo,
 } from '../types/portal';
 
@@ -362,4 +365,21 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  // RBAC, Preferences & External Resource Connectors
+  getMyPermissions: () => requestJson<MyPermissionsResponse>('/api/rbac/my-permissions'),
+  getRbacMatrix: () => requestJson<RbacPermissionRowDto[]>('/api/admin/rbac'),
+  saveRbacMatrix: (rows: RbacPermissionRowDto[]) =>
+    requestJson<RbacPermissionRowDto[]>('/api/admin/rbac', {
+      method: 'PUT',
+      body: JSON.stringify(rows),
+    }),
+  getMyPreferences: () => requestJson<Record<string, unknown>>('/api/preferences/me'),
+  saveMyPreferences: (prefs: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>('/api/preferences/me', {
+      method: 'PUT',
+      body: JSON.stringify(prefs),
+    }),
+  getResourceConnectors: () =>
+    requestJson<UnusedResourceConnectorsResponse>('/api/resources/connectors'),
 };

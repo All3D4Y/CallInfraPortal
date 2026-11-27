@@ -3,6 +3,7 @@ package com.gcti.portal.controller;
 import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
 import com.gcti.portal.psdk.CustomerCatalogService;
 import com.gcti.portal.service.AuditService;
+import com.gcti.portal.service.RbacAndPrefsService;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -20,10 +21,15 @@ public class CustomerController {
 
     private final CustomerCatalogService customerCatalog;
     private final AuditService auditService;
+    private final RbacAndPrefsService rbac;
 
-    public CustomerController(CustomerCatalogService customerCatalog, AuditService auditService) {
+    public CustomerController(
+            CustomerCatalogService customerCatalog,
+            AuditService auditService,
+            RbacAndPrefsService rbac) {
         this.customerCatalog = customerCatalog;
         this.auditService = auditService;
+        this.rbac = rbac;
     }
 
     @GetMapping
@@ -33,6 +39,7 @@ public class CustomerController {
 
     @PostMapping
     public CustomerDto upsert(@RequestBody CustomerDto dto) {
+        rbac.requirePermission("dialplan.write");
         CustomerDto saved = customerCatalog.upsertCustomer(dto);
         auditService.recordSimple("UPDATE", "Catalog", "Customer", saved.name, saved.name, "",
                 "고객사 카탈로그 저장 (OXE 프리셋 " + (saved.oxePresets != null ? saved.oxePresets.size() : 0) + "건)");
@@ -41,6 +48,7 @@ public class CustomerController {
 
     @DeleteMapping("/{name}")
     public Map<String, Object> delete(@PathVariable String name) {
+        rbac.requirePermission("dialplan.write");
         boolean deleted = customerCatalog.deleteByName(name);
         if (deleted) {
             auditService.recordSimple("DELETE", "Catalog", "Customer", name, name, "", "고객사 카탈로그 삭제");

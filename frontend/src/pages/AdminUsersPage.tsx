@@ -3,36 +3,29 @@ import { Lock, RefreshCw, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { UserInfo } from '../types/portal';
+import { RbacPermissionRowDto, UserInfo } from '../types/portal';
 
-interface PermissionRow {
-  key: string;
-  label: string;
-  group: string;
-  admin: boolean;
-  operator: boolean;
-  viewer: boolean;
-}
-
-const DEFAULT_MATRIX: PermissionRow[] = [
+const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
   { key: 'dashboard', label: '대시보드 (역할별 위젯)', group: '홈', admin: true, operator: true, viewer: true },
   { key: 'ccp', label: '실시간 CCP · 미니 위젯', group: '홈', admin: true, operator: true, viewer: true },
   { key: 'provision.read', label: '내선 · CTI 조회 / OXE 스크립트 생성', group: '프로비저닝', admin: true, operator: true, viewer: false },
   { key: 'provision.write', label: '내선 · CTI Config 생성 / 삭제 실행', group: '프로비저닝', admin: true, operator: true, viewer: false },
   { key: 'person.manage', label: 'Person 등록 / 수정 / 삭제', group: '프로비저닝', admin: true, operator: true, viewer: false },
-  { key: 'dialplan.read', label: '선번장 · 센터 조회 / Excel 내보내기', group: '선번장', admin: true, operator: true, viewer: true },
-  { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 백업 복원', group: '선번장', admin: true, operator: true, viewer: false },
+  { key: 'dialplan.read', label: '선번장 조회 / Excel 내보내기', group: '센터 관리', admin: true, operator: true, viewer: true },
+  { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 백업 복원', group: '센터 관리', admin: true, operator: true, viewer: false },
   { key: 'lookup', label: '통합 조회 · 센터 정합성 감사', group: '점검', admin: true, operator: true, viewer: true },
   { key: 'snapshots.read', label: '스냅샷 조회 · Diff 비교', group: '점검', admin: true, operator: true, viewer: false },
-  { key: 'snapshots.restore', label: '스냅샷 캡처 · Config 실복원', group: '점검', admin: true, operator: false, viewer: false },
+  { key: 'snapshots.restore', label: '스냅샷 캡처 · 삭제 · Config 실복원', group: '점검', admin: true, operator: false, viewer: false },
   { key: 'audit', label: '운영 감사 로그 열람', group: '관리', admin: true, operator: false, viewer: false },
   { key: 'admin.users', label: '계정 · 권한 관리 (관리자 전용)', group: '관리', admin: true, operator: false, viewer: false },
   { key: 'admin.infra', label: '인프라 · Config 연결 설정 (관리자 전용)', group: '관리', admin: true, operator: false, viewer: false },
 ];
 
-const MATRIX_STORAGE_KEY = 'call_infra_rbac_matrix_draft';
+interface AdminUsersProps {
+  onRbacChanged?: () => void;
+}
 
-export const AdminUsersPage: React.FC = () => {
+export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -46,21 +39,19 @@ export const AdminUsersPage: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState('OPERATOR');
 
-  // Role matrix draft
-  const [matrix, setMatrix] = useState<PermissionRow[]>(() => {
-    try {
-      const saved = localStorage.getItem(MATRIX_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_MATRIX;
-    } catch {
-      return DEFAULT_MATRIX;
-    }
-  });
+  // Role matrix (PostgreSQL persisted)
+  const [matrix, setMatrix] = useState<RbacPermissionRowDto[]>(DEFAULT_MATRIX);
+  const [savingMatrix, setSavingMatrix] = useState(false);
 
   const loadUsers = async () => {
     setLoading(true);
     try {
-      const list = await api.listUsers();
+      const [list, mat] = await Promise.all([
+        api.listUsers(),
+        api.getRbacMatrix().catch(() => DEFAULT_MATRIX),
+      ]);
       setUsers(list);
+      if (Array.isArray(mat) && mat.length > 0) setMatrix(mat);
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -135,14 +126,24 @@ export const AdminUsersPage: React.FC = () => {
   };
 
   const toggleMatrixCell = (key: string, roleCol: 'operator' | 'viewer') => {
+    if (key.startsWith('admin.')) return;
     setMatrix((prev) =>
       prev.map((r) => (r.key === key ? { ...r, [roleCol]: !r[roleCol] } : r))
     );
   };
 
-  const saveMatrixDraft = () => {
-    localStorage.setItem(MATRIX_STORAGE_KEY, JSON.stringify(matrix));
-    notify('권한 범위 매트릭스 초안이 저장되었습니다. (3단계에서 백엔드 실정책과 연동됩니다.)', 'ok');
+  const saveMatrixToDb = async () => {
+    setSavingMatrix(true);
+    try {
+      const saved = await api.saveRbacMatrix(matrix);
+      setMatrix(saved);
+      onRbacChanged?.();
+      notify('역할별 기능 공개 범위 정책이 DB에 저장되고 즉시 적용되었습니다.', 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setSavingMatrix(false);
+    }
   };
 
   return (
@@ -293,11 +294,15 @@ export const AdminUsersPage: React.FC = () => {
               <div className="block-title-group">
                 <span className="block-accent" />
                 <span className="block-title">역할(Role)별 메뉴 · 기능 공개 범위 매트릭스</span>
-                <span className="pill warn">UI 정책 틀 · 3단계 DB 실인가 연동 예정</span>
+                <span className="pill ok">PostgreSQL 실시간 인가 연동됨</span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn sm" onClick={() => setMatrix(DEFAULT_MATRIX)}>기본값 복원</button>
-                <button className="btn sm primary" onClick={saveMatrixDraft}>권한 매트릭스 저장</button>
+                <button className="btn sm" onClick={() => setMatrix(DEFAULT_MATRIX)} disabled={savingMatrix}>
+                  기본값 복원
+                </button>
+                <button className="btn sm primary" onClick={saveMatrixToDb} disabled={savingMatrix}>
+                  {savingMatrix ? '저장 중...' : '권한 매트릭스 저장'}
+                </button>
               </div>
             </div>
 
@@ -313,29 +318,34 @@ export const AdminUsersPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {matrix.map((row) => (
-                    <tr key={row.key}>
-                      <td><span className="chip">{row.group}</span></td>
-                      <td style={{ fontWeight: 600 }}>{row.label}</td>
-                      <td style={{ textAlign: 'center' }}>
-                        <input type="checkbox" checked={row.admin} disabled />
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <input
-                          type="checkbox"
-                          checked={row.operator}
-                          onChange={() => toggleMatrixCell(row.key, 'operator')}
-                        />
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <input
-                          type="checkbox"
-                          checked={row.viewer}
-                          onChange={() => toggleMatrixCell(row.key, 'viewer')}
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {matrix.map((row) => {
+                    const isAdminOnlyKey = row.key.startsWith('admin.');
+                    return (
+                      <tr key={row.key}>
+                        <td><span className="chip">{row.group}</span></td>
+                        <td style={{ fontWeight: 600 }}>{row.label}</td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input type="checkbox" checked={row.admin} disabled />
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={isAdminOnlyKey ? false : row.operator}
+                            disabled={isAdminOnlyKey}
+                            onChange={() => toggleMatrixCell(row.key, 'operator')}
+                          />
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={isAdminOnlyKey ? false : row.viewer}
+                            disabled={isAdminOnlyKey}
+                            onChange={() => toggleMatrixCell(row.key, 'viewer')}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
