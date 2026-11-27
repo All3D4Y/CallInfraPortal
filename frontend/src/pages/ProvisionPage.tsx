@@ -7,7 +7,6 @@ import {
   Download,
   FileCode2,
   Play,
-  Plus,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -32,10 +31,9 @@ export interface ProvisionPrefill {
 interface Props {
   customers: CustomerDto[];
   prefill?: ProvisionPrefill | null;
-  onOpenCenterAdd: () => void;
 }
 
-export const ProvisionPage: React.FC<Props> = ({ customers, prefill, onOpenCenterAdd }) => {
+export const ProvisionPage: React.FC<Props> = ({ customers, prefill }) => {
   const { notify } = useToast();
 
   // Customer selection
@@ -363,9 +361,6 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill, onOpenCente
             Alcatel OXE 스크립트 생성/검증 및 Genesys Config (DN · Place · AgentLogin · ACDPosition) 일괄 처리
           </span>
         </div>
-        <button className="btn sm primary" onClick={onOpenCenterAdd}>
-          <Plus size={13} /> 신규 센터 추가
-        </button>
       </div>
 
       <div

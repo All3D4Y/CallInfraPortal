@@ -6,11 +6,9 @@ import {
   LayoutDashboard,
   LogOut,
   LucideIcon,
-  Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   ScrollText,
   SearchCheck,
   ServerCog,
@@ -70,8 +68,8 @@ const NAV_GROUPS: NavGroupDef[] = [
     ],
   },
   {
-    title: '선번장 · 자원',
-    items: [{ id: 'dialplan', label: '선번장 · 센터', icon: Table2 }],
+    title: '센터 관리',
+    items: [{ id: 'dialplan', label: '선번장', icon: Table2 }],
   },
   {
     title: '점검 · 백업',
@@ -174,15 +172,6 @@ export const PortalShell: React.FC = () => {
       {/* CLEAN TOP BAR */}
       <header className="portal-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            className="btn sm"
-            style={{ width: 32, padding: 0 }}
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            title="사이드바 접기/펼치기"
-          >
-            <Menu size={15} />
-          </button>
-
           <div
             style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
             onClick={() => switchTab('dashboard')}
@@ -281,18 +270,10 @@ export const PortalShell: React.FC = () => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8 }}>
             <button
-              className="btn sm primary"
-              style={{ width: '100%' }}
-              onClick={() => setCenterAddOpen(true)}
-              title="신규 센터 추가"
-            >
-              <Plus size={14} />
-              {!sidebarCollapsed && <span>신규 센터 추가</span>}
-            </button>
-            <button
               className="btn sm"
               style={{ width: '100%' }}
               onClick={() => setSidebarCollapsed((v) => !v)}
+              title={sidebarCollapsed ? '메뉴 펼치기' : '메뉴 접기'}
             >
               {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
               {!sidebarCollapsed && <span>메뉴 접기</span>}
@@ -327,7 +308,6 @@ export const PortalShell: React.FC = () => {
               <ProvisionPage
                 customers={customers}
                 prefill={provisionPrefill}
-                onOpenCenterAdd={() => setCenterAddOpen(true)}
               />
             </div>
           )}

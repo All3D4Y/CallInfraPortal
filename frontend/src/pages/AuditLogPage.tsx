@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileText, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Download,
+  FileText,
+  Search,
+} from 'lucide-react';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
 import { AuditLogRowDto } from '../types/portal';
@@ -15,15 +23,14 @@ export const AuditLogPage: React.FC = () => {
   const [toDate, setToDate] = useState('');
 
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [totalCount, setTotalCount] = useState(0);
   const [items, setItems] = useState<AuditLogRowDto[]>([]);
   const [selected, setSelected] = useState<AuditLogRowDto | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const pageSize = 50;
-
   const fetchLogs = useCallback(
-    async (targetPage = page) => {
+    async (targetPage = page, targetSize = pageSize) => {
       setLoading(true);
       try {
         const res = await api.queryAuditLogs({
@@ -34,23 +41,24 @@ export const AuditLogPage: React.FC = () => {
           fromDate,
           toDate,
           page: targetPage,
-          size: pageSize,
+          size: targetSize,
         });
         setItems(res.items);
         setTotalCount(res.totalCount);
         setPage(res.page);
+        setPageSize(res.size);
       } catch (e: any) {
         notify(e.message, 'err');
       } finally {
         setLoading(false);
       }
     },
-    [operator, action, target, search, fromDate, toDate, page, notify]
+    [operator, action, target, search, fromDate, toDate, page, pageSize, notify]
   );
 
   useEffect(() => {
-    fetchLogs(0);
-  }, []); // initial load
+    fetchLogs(0, pageSize);
+  }, []);
 
   const actionTone = (act: string) => {
     if (act === 'CREATE' || act === 'LOGIN' || act === 'CAPTURE') return 'ok';
@@ -60,6 +68,20 @@ export const AuditLogPage: React.FC = () => {
   };
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+
+  const visiblePageNumbers = useMemo(() => {
+    const start = Math.max(0, page - 2);
+    const end = Math.min(totalPages - 1, start + 4);
+    const adjStart = Math.max(0, end - 4);
+    const nums: number[] = [];
+    for (let i = adjStart; i <= end; i++) nums.push(i);
+    return nums;
+  }, [page, totalPages]);
+
+  const handleChangePageSize = (newSize: number) => {
+    setPageSize(newSize);
+    fetchLogs(0, newSize);
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -130,10 +152,10 @@ export const AuditLogPage: React.FC = () => {
             style={{ flex: 1, minWidth: 180 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') fetchLogs(0); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') fetchLogs(0, pageSize); }}
             placeholder="고객사, 객체명, 상세 내역 검색..."
           />
-          <button className="btn sm primary" disabled={loading} onClick={() => fetchLogs(0)}>
+          <button className="btn sm primary" disabled={loading} onClick={() => fetchLogs(0, pageSize)}>
             <Search size={12} /> 조회
           </button>
         </div>
@@ -206,14 +228,50 @@ export const AuditLogPage: React.FC = () => {
           )}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span className="chip">총 {totalCount}건 · 페이지 {page + 1} / {totalPages}</span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn sm" disabled={page <= 0 || loading} onClick={() => fetchLogs(page - 1)}>
+        {/* Rich Pagination Footer */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="chip">
+              총 {totalCount}건 · 페이지 {page + 1} / {totalPages}
+            </span>
+            <select
+              className="select sm"
+              style={{ width: 96 }}
+              value={pageSize}
+              onChange={(e) => handleChangePageSize(Number(e.target.value))}
+            >
+              <option value={20}>20건씩</option>
+              <option value={50}>50건씩</option>
+              <option value={100}>100건씩</option>
+              <option value={200}>200건씩</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            <button className="btn sm" disabled={page <= 0 || loading} onClick={() => fetchLogs(0, pageSize)} title="첫 페이지">
+              <ChevronsLeft size={13} />
+            </button>
+            <button className="btn sm" disabled={page <= 0 || loading} onClick={() => fetchLogs(page - 1, pageSize)}>
               <ChevronLeft size={13} /> 이전
             </button>
-            <button className="btn sm" disabled={page + 1 >= totalPages || loading} onClick={() => fetchLogs(page + 1)}>
+
+            {visiblePageNumbers.map((pNum) => (
+              <button
+                key={pNum}
+                className={`btn sm ${pNum === page ? 'primary' : ''}`}
+                disabled={loading}
+                onClick={() => fetchLogs(pNum, pageSize)}
+                style={{ minWidth: 32 }}
+              >
+                {pNum + 1}
+              </button>
+            ))}
+
+            <button className="btn sm" disabled={page + 1 >= totalPages || loading} onClick={() => fetchLogs(page + 1, pageSize)}>
               다음 <ChevronRight size={13} />
+            </button>
+            <button className="btn sm" disabled={page + 1 >= totalPages || loading} onClick={() => fetchLogs(totalPages - 1, pageSize)} title="마지막 페이지">
+              <ChevronsRight size={13} />
             </button>
           </div>
         </div>

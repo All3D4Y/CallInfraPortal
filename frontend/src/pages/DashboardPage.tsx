@@ -297,7 +297,7 @@ export const DashboardPage: React.FC<Props> = ({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button className="btn primary" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
               <button className="btn" onClick={() => onNavigate('person')}><Users size={14} /> Person 일괄 관리</button>
-              <button className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 · 센터 열기</button>
+              <button className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 열기</button>
               <button className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회 · 감사</button>
             </div>
           </div>

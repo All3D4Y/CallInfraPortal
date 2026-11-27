@@ -434,7 +434,7 @@ export const DialPlanPage: React.FC<Props> = ({
       <div className="sub-header" style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center' }}>
         <div className="block-title-group">
           <span className="block-accent" />
-          <span className="block-title">선번장 · 센터 관리</span>
+          <span className="block-title">선번장 관리</span>
           <span className={`pill ${dirty ? 'warn' : editMode ? 'ok' : ''}`}>
             {editMode ? (dirty ? '편집 중 (미저장)' : '편집 모드') : '조회 모드 (잠금)'}
           </span>
