@@ -1,15 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, PlugZap, PowerOff, RefreshCw, Save, Server, Terminal } from 'lucide-react';
+import { Activity, Edit3, Lock, PlugZap, PowerOff, RefreshCw, Save, Server, Terminal } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { HealthResponse, PortalSettingsResponse } from '../types/portal';
+import { CenterMappingDto, HealthResponse, PortalSettingsResponse } from '../types/portal';
 
 export const AdminInfraPage: React.FC = () => {
   const { user } = useAuth();
   const { notify } = useToast();
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [mappings, setMappings] = useState<CenterMappingDto[]>([]);
+  const [mapFilter, setMapFilter] = useState('');
+  const [showMappings, setShowMappings] = useState(false);
+  const [editMap, setEditMap] = useState<CenterMappingDto | null>(null);
+  const [ovPrimaryAg, setOvPrimaryAg] = useState('');
+  const [ovAgs, setOvAgs] = useState('');
+  const [ovRps, setOvRps] = useState('');
+  const [ovVqs, setOvVqs] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -24,6 +33,19 @@ export const AdminInfraPage: React.FC = () => {
   const [switchName, setSwitchName] = useState('TServerAlcatel');
   const [encoding, setEncoding] = useState('euc-kr');
 
+  // Stat Server fields
+  const [ssPrimaryHost, setSsPrimaryHost] = useState('10.62.130.67');
+  const [ssPrimaryPort, setSsPrimaryPort] = useState('3390');
+  const [ssBackupHost, setSsBackupHost] = useState('10.62.130.68');
+  const [ssBackupPort, setSsBackupPort] = useState('3390');
+  const [ssClientName, setSsClientName] = useState('CallInfraPortal');
+  const [ssTenantName, setSsTenantName] = useState('Environment');
+  const [ssTimeProfile, setSsTimeProfile] = useState('Default');
+  const [ssSlaTimeRange, setSsSlaTimeRange] = useState('Range0-20');
+  const [warnWaitingCalls, setWarnWaitingCalls] = useState('3');
+  const [warnMaxWaitSeconds, setWarnMaxWaitSeconds] = useState('30');
+  const [warnSlaPercent, setWarnSlaPercent] = useState('85');
+
   // OXE defaults
   const [nodeNumber, setNodeNumber] = useState('1');
   const [profExt, setProfExt] = useState('31001');
@@ -35,11 +57,13 @@ export const AdminInfraPage: React.FC = () => {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [h, s]: [HealthResponse, PortalSettingsResponse] = await Promise.all([
+      const [h, s, topo]: [HealthResponse, PortalSettingsResponse, CenterMappingDto[]] = await Promise.all([
         api.health(),
         api.getSettings(),
+        api.getCcpTopology().catch(() => []),
       ]);
       setHealth(h);
+      setMappings(topo);
       if (s.genesys) {
         setPrimaryHost(s.genesys.primaryHost || '10.62.130.67');
         setPrimaryPort(String(s.genesys.primaryPort || 2020));
@@ -49,6 +73,19 @@ export const AdminInfraPage: React.FC = () => {
         setCmUserName(s.genesys.userName || 'default');
         setSwitchName(s.genesys.switchName || 'TServerAlcatel');
         setEncoding(s.genesys.stringsEncoding || 'euc-kr');
+      }
+      if (s.statServer) {
+        setSsPrimaryHost(s.statServer.primaryHost || '10.62.130.67');
+        setSsPrimaryPort(String(s.statServer.primaryPort || 3390));
+        setSsBackupHost(s.statServer.backupHost || '10.62.130.68');
+        setSsBackupPort(String(s.statServer.backupPort || 3390));
+        setSsClientName(s.statServer.clientName || 'CallInfraPortal');
+        setSsTenantName(s.statServer.tenantName || 'Environment');
+        setSsTimeProfile(s.statServer.timeProfile || 'Default');
+        setSsSlaTimeRange(s.statServer.slaTimeRange || 'Range0-20');
+        setWarnWaitingCalls(String(s.statServer.warnWaitingCalls ?? 3));
+        setWarnMaxWaitSeconds(String(s.statServer.warnMaxWaitSeconds ?? 30));
+        setWarnSlaPercent(String(s.statServer.warnSlaPercent ?? 85));
       }
       if (s.oxe) {
         setNodeNumber(String(s.oxe.defaultNode || 1));
@@ -80,6 +117,21 @@ export const AdminInfraPage: React.FC = () => {
     );
   }
 
+  const statServerPayload = () => ({
+    primaryHost: ssPrimaryHost.trim(),
+    primaryPort: parseInt(ssPrimaryPort, 10) || 3390,
+    backupHost: ssBackupHost.trim(),
+    backupPort: parseInt(ssBackupPort, 10) || 3390,
+    clientName: ssClientName.trim() || 'CallInfraPortal',
+    tenantName: ssTenantName.trim() || 'Environment',
+    stringsEncoding: encoding.trim() || 'euc-kr',
+    timeProfile: ssTimeProfile.trim() || 'Default',
+    slaTimeRange: ssSlaTimeRange.trim() || 'Range0-20',
+    warnWaitingCalls: parseInt(warnWaitingCalls, 10) || 3,
+    warnMaxWaitSeconds: parseInt(warnMaxWaitSeconds, 10) || 30,
+    warnSlaPercent: parseFloat(warnSlaPercent) || 85,
+  });
+
   const handleSave = async (reconnectAfter: boolean) => {
     setBusy(true);
     try {
@@ -93,8 +145,11 @@ export const AdminInfraPage: React.FC = () => {
       };
       if (cmPassword) genesysPayload.password = cmPassword;
 
+      const ssPayload = statServerPayload();
+
       await api.updateSettings({
         genesys: genesysPayload as any,
+        statServer: ssPayload as any,
         oxe: {
           defaultNode: parseInt(nodeNumber, 10) || 1,
           profExt: profExt.trim(),
@@ -114,7 +169,7 @@ export const AdminInfraPage: React.FC = () => {
         const res = await api.connect(genesysPayload as any);
         notify(res.message || 'Config Server 재연결 완료', res.connected ? 'ok' : 'warn');
       } else {
-        notify('인프라 설정이 PostgreSQL에 저장되었습니다.', 'ok');
+        notify('인프라 설정(Config · Stat Server · OXE)이 DB에 저장되었습니다.', 'ok');
       }
       const h = await api.health();
       setHealth(h);
@@ -138,15 +193,101 @@ export const AdminInfraPage: React.FC = () => {
     }
   };
 
+  const handleStatReconnect = async () => {
+    setBusy(true);
+    try {
+      const ss = statServerPayload();
+      await api.updateSettings({ statServer: ss });
+      await api.connectStatServer(ss);
+      const [h, topo] = await Promise.all([api.health(), api.getCcpTopology()]);
+      setHealth(h);
+      setMappings(topo);
+      notify('Stat Server 연결 및 Tier 1 구독이 재동기화되었습니다.', 'ok');
+    } catch (e: any) {
+      notify(`Stat Server 연결 실패: ${e.message}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStatDisconnect = async () => {
+    setBusy(true);
+    try {
+      await api.disconnectStatServer();
+      setHealth(await api.health());
+      notify('Stat Server 연결을 해제했습니다.', 'info');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRefreshTopology = async () => {
+    setBusy(true);
+    try {
+      const topo = await api.refreshCcpTopology();
+      setMappings(topo);
+      setHealth(await api.health());
+      notify(`CCP 센터 매핑 갱신 완료 (${topo.length}개 센터)`, 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEditMapping = (m: CenterMappingDto) => {
+    setEditMap(m);
+    setOvPrimaryAg(m.primaryAgentGroup || '');
+    setOvAgs((m.agentGroups || []).join(', '));
+    setOvRps((m.routePoints || []).join(', '));
+    setOvVqs((m.virtQueues || []).join(', '));
+  };
+
+  const saveOverride = async () => {
+    if (!editMap) return;
+    setBusy(true);
+    try {
+      const splitCsv = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
+      const updated = await api.saveCcpTopologyOverride({
+        customerName: editMap.customerName,
+        primaryAgentGroup: ovPrimaryAg.trim(),
+        agentGroups: splitCsv(ovAgs),
+        routePoints: splitCsv(ovRps),
+        virtQueues: splitCsv(ovVqs),
+      });
+      setMappings(updated);
+      setEditMap(null);
+      setHealth(await api.health());
+      notify(`'${editMap.customerName}' 감시 대상 매핑 오버라이드 저장됨`, 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ssHealth = health?.statServer;
+  const filteredMappings = mappings.filter((m) => {
+    const q = mapFilter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.customerName.toLowerCase().includes(q) ||
+      m.primaryAgentGroup.toLowerCase().includes(q) ||
+      (m.routePoints || []).join(',').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
         <div className="block-title-group">
           <span className="block-accent" />
-          <span className="block-title">인프라 · Config 연결 설정</span>
+          <span className="block-title">인프라 · Config · Stat Server 설정</span>
           <span className="chip">ADMIN 전용</span>
           <span className="block-subtitle">
-            Genesys Config Server 연결/재연결 제어 및 OXE 스크립트·SSH 기본 파라미터 관리
+            Genesys Config Server / Stat Server(CCP) 연결 제어 및 OXE 기본 파라미터 관리
           </span>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -154,16 +295,16 @@ export const AdminInfraPage: React.FC = () => {
             <RefreshCw size={12} /> 상태 새로고침
           </button>
           <button className="btn sm" disabled={busy} onClick={() => handleSave(false)}>
-            <Save size={12} /> 설정 저장
+            <Save size={12} /> 전체 설정 저장
           </button>
           <button className="btn sm primary" disabled={busy} onClick={() => handleSave(true)}>
-            <PlugZap size={12} /> 저장 후 재연결 테스트
+            <PlugZap size={12} /> Config 저장 후 재연결
           </button>
         </div>
       </div>
 
       <div style={{ flex: 1, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* Live Connection Diagnostic Card */}
+        {/* Live Config Connection Card */}
         <div className="card">
           <div className="block-header">
             <div className="block-title-group">
@@ -255,6 +396,178 @@ export const AdminInfraPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Stat Server & CCP Configuration Card */}
+        <div className="card">
+          <div className="block-header">
+            <div className="block-title-group">
+              <span className="block-accent oxe" />
+              <Activity size={15} />
+              <span className="block-title">Genesys Stat Server (실시간 CCP) 연결 · 임계치 · 매핑</span>
+            </div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className={`pill ${ssHealth?.connected ? 'ok' : 'warn'}`}>
+                <span className="dot" />
+                {ssHealth?.connected
+                  ? `연결됨 (${ssHealth.activeEndpoint || 'Primary'})`
+                  : `연결 안됨 (${ssHealth?.channelState || 'Closed'})`}
+              </span>
+              <button className="btn xs" disabled={busy} onClick={handleRefreshTopology}>
+                <RefreshCw size={11} /> 토폴로지 재매핑
+              </button>
+              <button className="btn xs primary" disabled={busy} onClick={handleStatReconnect}>
+                <PlugZap size={11} /> Stat Server 연결/재동기화
+              </button>
+              <button className="btn xs danger" disabled={busy || !ssHealth?.connected} onClick={handleStatDisconnect}>
+                <PowerOff size={11} /> 해제
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(5, 1fr)',
+              gap: 10,
+              padding: 10,
+              borderRadius: 7,
+              background: 'var(--surface-alt)',
+              border: '1px solid var(--border)',
+              fontSize: 12,
+              marginBottom: 12,
+            }}
+          >
+            <div>
+              <div className="field-label">Active Stat Endpoint</div>
+              <div className="mono" style={{ fontWeight: 700 }}>{ssHealth?.activeEndpoint || '-'}</div>
+            </div>
+            <div>
+              <div className="field-label">Tier 1 감시 센터</div>
+              <div className="mono">{ssHealth?.tier1CentersCount ?? 0}개 센터</div>
+            </div>
+            <div>
+              <div className="field-label">구독 성공 / 오류</div>
+              <div className="mono">{ssHealth?.openedMetricsCount ?? 0} / {ssHealth?.failedMetricsCount ?? 0}</div>
+            </div>
+            <div>
+              <div className="field-label">Tier 2 활성 상담원</div>
+              <div className="mono">{ssHealth?.tier2ActiveAgentsCount ?? 0}명</div>
+            </div>
+            <div>
+              <div className="field-label">Verify 독립 모듈</div>
+              <div className="mono">{health?.ccpVerifyEnabled ? 'ENABLED' : 'OFF (비활성)'}</div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 90px 2fr 90px', gap: 10, marginBottom: 10 }}>
+            <div>
+              <label className="field-label">StatServer Primary Host</label>
+              <input className="input mono" value={ssPrimaryHost} onChange={(e) => setSsPrimaryHost(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">Port</label>
+              <input className="input mono" value={ssPrimaryPort} onChange={(e) => setSsPrimaryPort(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">StatServer Backup Host</label>
+              <input className="input mono" value={ssBackupHost} onChange={(e) => setSsBackupHost(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">Port</label>
+              <input className="input mono" value={ssBackupPort} onChange={(e) => setSsBackupPort(e.target.value)} />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8, marginBottom: 10 }}>
+            <div>
+              <label className="field-label">Client Name</label>
+              <input className="input sm mono" value={ssClientName} onChange={(e) => setSsClientName(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">Tenant Name</label>
+              <input className="input sm mono" value={ssTenantName} onChange={(e) => setSsTenantName(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">TimeProfile</label>
+              <input className="input sm mono" value={ssTimeProfile} onChange={(e) => setSsTimeProfile(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">SLA TimeRange</label>
+              <input className="input sm mono" value={ssSlaTimeRange} onChange={(e) => setSsSlaTimeRange(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">경보 대기호(&gt;=)</label>
+              <input className="input sm mono" value={warnWaitingCalls} onChange={(e) => setWarnWaitingCalls(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">최장대기(초 &gt;=)</label>
+              <input className="input sm mono" value={warnMaxWaitSeconds} onChange={(e) => setWarnMaxWaitSeconds(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">SLA 목표(% &lt;)</label>
+              <input className="input sm mono" value={warnSlaPercent} onChange={(e) => setWarnSlaPercent(e.target.value)} />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+            <button className="btn xs" onClick={() => setShowMappings((v) => !v)}>
+              {showMappings ? '자동 매핑 목록 숨기기' : `센터별 StatServer 오브젝트 자동 매핑 보기 (${mappings.length}개)`}
+            </button>
+            {ssHealth?.lastError && (
+              <span style={{ fontSize: 11.5, color: 'var(--err-fg)' }}>최근 StatServer 메시지: {ssHealth.lastError}</span>
+            )}
+          </div>
+
+          {showMappings && (
+            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <input
+                className="input sm"
+                style={{ width: 260 }}
+                value={mapFilter}
+                onChange={(e) => setMapFilter(e.target.value)}
+                placeholder="센터명, AgentGroup, RSI 검색..."
+              />
+              <div className="table-wrap" style={{ maxHeight: 280 }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>센터명</th>
+                      <th>위치</th>
+                      <th>대표 AgentGroup</th>
+                      <th>상담사수</th>
+                      <th>RoutePoint (RSI)</th>
+                      <th>Virtual Queue</th>
+                      <th>상태</th>
+                      <th>조정</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredMappings.map((m) => (
+                      <tr key={m.customerName}>
+                        <td style={{ fontWeight: 700 }}>{m.customerName}</td>
+                        <td>{m.location || '-'}</td>
+                        <td className="mono">{m.primaryAgentGroup || '-'}</td>
+                        <td className="mono">{m.configuredAgentCount}</td>
+                        <td className="mono" style={{ fontSize: 11 }}>{(m.routePoints || []).join(', ') || '-'}</td>
+                        <td className="mono" style={{ fontSize: 11 }}>{(m.virtQueues || []).join(', ') || '-'}</td>
+                        <td>
+                          <span className={`pill ${m.overridden ? 'warn' : m.autoMatched ? 'ok' : ''}`}>
+                            {m.overridden ? '수동 지정' : m.autoMatched ? '자동 매핑' : '미매핑'}
+                          </span>
+                        </td>
+                        <td>
+                          <button className="btn xs" onClick={() => openEditMapping(m)}>
+                            <Edit3 size={10} /> 수정
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* OXE Server & Script Defaults */}
         <div className="card">
           <div className="block-header">
@@ -297,6 +610,40 @@ export const AdminInfraPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Center Mapping Override Modal */}
+      {editMap && (
+        <div className="modal-backdrop" onClick={() => setEditMap(null)}>
+          <div className="modal-card" style={{ width: 580 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span style={{ fontWeight: 700 }}>'{editMap.customerName}' 감시 대상 오버라이드</span>
+              <button className="btn xs" onClick={() => setEditMap(null)}>닫기</button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <label className="field-label">대표 AgentGroup (상태 · 인원 집계용)</label>
+                <input className="input sm" value={ovPrimaryAg} onChange={(e) => setOvPrimaryAg(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">포함 AgentGroups (쉼표 구분, 상담원 Tier 2 목록용)</label>
+                <input className="input sm" value={ovAgs} onChange={(e) => setOvAgs(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">RoutePoints (예: 60501@TServerAlcatel, 60502@TServerAlcatel)</label>
+                <input className="input sm mono" value={ovRps} onChange={(e) => setOvRps(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Virtual Queues (예: VQ-GS-상담연결-본부@TServerAlcatel)</label>
+                <input className="input sm mono" value={ovVqs} onChange={(e) => setOvVqs(e.target.value)} />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn sm primary" disabled={busy} onClick={saveOverride}>저장 후 재구독</button>
+              <button className="btn sm" onClick={() => setEditMap(null)}>취소</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -5,6 +5,19 @@ import java.util.List;
 
 public class CommonDtos {
 
+    public static class StatServerHealthDto {
+        public boolean connected;
+        public String channelState = "Closed";
+        public String activeEndpoint = "";
+        public String warmStandbyState = "Stopped";
+        public String tenantName = "Environment";
+        public int openedMetricsCount;
+        public int failedMetricsCount;
+        public int tier1CentersCount;
+        public int tier2ActiveAgentsCount;
+        public String lastError = "";
+    }
+
     public static class HealthResponse {
         public String status = "UP";
         public String service = "call-infra-portal";
@@ -17,6 +30,8 @@ public class CommonDtos {
         public int switchDbid;
         public String switchName;
         public String lastError;
+        public boolean ccpVerifyEnabled;
+        public StatServerHealthDto statServer = new StatServerHealthDto();
     }
 
     public static class ConnectRequest {

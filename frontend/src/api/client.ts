@@ -3,7 +3,12 @@ import {
   BatchActionResponse,
   BatchCheckResponse,
   BatchRequest,
+  CcpCenterDetailDto,
+  CcpMappingOverrideDto,
+  CcpStreamEventDto,
+  CcpSummaryResponse,
   CenterAuditResponse,
+  CenterMappingDto,
   CenterRequest,
   CmCenterApplyResponse,
   CmCenterCheckResponse,
@@ -36,6 +41,7 @@ import {
   SnapshotDiffResponse,
   SnapshotMetaDto,
   SnapshotRestoreResponse,
+  StatServerHealthDto,
   UnusedResourceConnectorsResponse,
   UserInfo,
 } from '../types/portal';
@@ -140,11 +146,24 @@ export const api = {
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
   listUsers: () => requestJson<UserInfo[]>('/api/users'),
-  createUser: (payload: { username: string; password: string; displayName: string; role: string }) =>
-    requestJson<UserInfo>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
+  createUser: (payload: {
+    username: string;
+    password: string;
+    displayName: string;
+    role: string;
+    assignedCustomers?: string[];
+    restrictToAssigned?: boolean;
+  }) => requestJson<UserInfo>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (
     id: number,
-    payload: { displayName?: string; role?: string; isActive?: boolean; resetPassword?: string }
+    payload: {
+      displayName?: string;
+      role?: string;
+      isActive?: boolean;
+      resetPassword?: string;
+      assignedCustomers?: string[];
+      restrictToAssigned?: boolean;
+    }
   ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
   // Health & Connection
@@ -358,9 +377,8 @@ export const api = {
     return downloadFile(`/api/audit-logs/export?${qs.toString()}`, 'audit_logs.csv');
   },
 
-  // Settings
   getSettings: () => requestJson<PortalSettingsResponse>('/api/settings'),
-  updateSettings: (payload: Partial<PortalSettingsResponse> & { genesys?: any }) =>
+  updateSettings: (payload: Partial<PortalSettingsResponse> & { genesys?: any; statServer?: any }) =>
     requestJson<PortalSettingsResponse>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(payload),
@@ -382,4 +400,132 @@ export const api = {
     }),
   getResourceConnectors: () =>
     requestJson<UnusedResourceConnectorsResponse>('/api/resources/connectors'),
+
+  // Real-time CCP (Stat Server)
+  getCcpSummary: () => requestJson<CcpSummaryResponse>('/api/ccp/summary'),
+  getCcpCenterDetail: (customerName: string) =>
+    requestJson<CcpCenterDetailDto>(`/api/ccp/center/${encodeURIComponent(customerName)}`),
+  getCcpTopology: () => requestJson<CenterMappingDto[]>('/api/ccp/topology'),
+  refreshCcpTopology: () =>
+    requestJson<CenterMappingDto[]>('/api/ccp/topology/refresh', { method: 'POST' }),
+  saveCcpTopologyOverride: (payload: CcpMappingOverrideDto) =>
+    requestJson<CenterMappingDto[]>('/api/ccp/topology/override', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  connectStatServer: (payload?: Record<string, unknown>) =>
+    requestJson<StatServerHealthDto>('/api/ccp/statserver/connect', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  disconnectStatServer: () =>
+    requestJson<StatServerHealthDto>('/api/ccp/statserver/disconnect', { method: 'POST' }),
+
+  rawGet: <T>(url: string) => requestJson<T>(url),
+  rawPost: <T>(url: string, body: unknown) =>
+    requestJson<T>(url, { method: 'POST', body: JSON.stringify(body) }),
+  rawDownload: (url: string, fallbackName: string) => downloadFile(url, fallbackName),
 };
+
+export function subscribeCcpStream(
+  customer: string,
+  onEvent: (ev: CcpStreamEventDto) => void,
+  onStreamState?: (active: boolean, error?: string) => void
+): () => void {
+  let disposed = false;
+  let controller: AbortController | null = null;
+  let retryTimer: number | null = null;
+  let backoffMs = 1500;
+
+  const start = async () => {
+    if (disposed) return;
+    controller = new AbortController();
+    const qs = customer ? `?customer=${encodeURIComponent(customer)}` : '';
+    const token = getStoredToken();
+    const headers = new Headers({ Accept: 'text/event-stream' });
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    try {
+      const res = await fetch(`/api/ccp/stream${qs}`, {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+
+      if (res.status === 401) {
+        setStoredToken(null);
+        onUnauthorizedCallback?.();
+        onStreamState?.(false, '인증 만료');
+        return;
+      }
+      if (res.status === 403) {
+        onStreamState?.(false, 'CCP 스트림 접근 권한 없음 (403)');
+        return;
+      }
+      if (!res.ok || !res.body) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      onStreamState?.(true);
+      backoffMs = 1500;
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (!disposed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        buffer = buffer.replace(/\r\n/g, '\n');
+
+        let idx: number;
+        while ((idx = buffer.indexOf('\n\n')) >= 0) {
+          const frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          if (!frame.trim()) continue;
+
+          let eventName = 'message';
+          const dataLines: string[] = [];
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+          }
+          if (eventName === 'heartbeat' || dataLines.length === 0) continue;
+          try {
+            const parsed = JSON.parse(dataLines.join('\n')) as CcpStreamEventDto;
+            onEvent(parsed);
+          } catch {
+            // Ignore malformed SSE frame
+          }
+        }
+      }
+
+      if (!disposed) {
+        onStreamState?.(false, '스트림 재연결 중...');
+        scheduleRetry();
+      }
+    } catch (err: any) {
+      if (disposed || err?.name === 'AbortError') return;
+      onStreamState?.(false, err?.message || '연결 재시도 중');
+      scheduleRetry();
+    }
+  };
+
+  const scheduleRetry = () => {
+    if (disposed) return;
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    const delay = backoffMs;
+    backoffMs = Math.min(8000, backoffMs * 2);
+    retryTimer = window.setTimeout(start, delay);
+  };
+
+  start();
+
+  return () => {
+    disposed = true;
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    if (controller) controller.abort();
+  };
+}

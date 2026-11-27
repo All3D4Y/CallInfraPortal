@@ -16,6 +16,8 @@ export interface UserInfo {
   displayName: string;
   role: 'ADMIN' | 'OPERATOR' | 'VIEWER' | string;
   isActive: boolean;
+  assignedCustomers?: string[];
+  restrictToAssigned?: boolean;
   lastLoginAt?: string;
   createdAt?: string;
 }
@@ -23,6 +25,19 @@ export interface UserInfo {
 export interface LoginResponse {
   token: string;
   user: UserInfo;
+}
+
+export interface StatServerHealthDto {
+  connected: boolean;
+  channelState: string;
+  activeEndpoint: string;
+  warmStandbyState: string;
+  tenantName: string;
+  openedMetricsCount: number;
+  failedMetricsCount: number;
+  tier1CentersCount: number;
+  tier2ActiveAgentsCount: number;
+  lastError: string;
 }
 
 export interface HealthResponse {
@@ -37,6 +52,8 @@ export interface HealthResponse {
   switchDbid: number;
   switchName: string;
   lastError: string;
+  ccpVerifyEnabled?: boolean;
+  statServer?: StatServerHealthDto;
 }
 
 export interface ConnectRequest {
@@ -678,6 +695,20 @@ export interface PortalSettingsResponse {
     switchName: string;
     stringsEncoding: string;
   };
+  statServer?: {
+    primaryHost: string;
+    primaryPort: number;
+    backupHost: string;
+    backupPort: number;
+    clientName: string;
+    tenantName: string;
+    stringsEncoding: string;
+    timeProfile: string;
+    slaTimeRange: string;
+    warnWaitingCalls: number;
+    warnMaxWaitSeconds: number;
+    warnSlaPercent: number;
+  };
   oxe: {
     defaultNode: number;
     sshHostA: string;
@@ -691,6 +722,151 @@ export interface PortalSettingsResponse {
     defaultTheme: string;
     bulkWarnThreshold: number;
   };
+}
+
+export interface CenterMappingDto {
+  customerName: string;
+  location: string;
+  apUrl: string;
+  primaryAgentGroup: string;
+  agentGroups: string[];
+  routePoints: string[];
+  virtQueues: string[];
+  primaryCallObjects: string[];
+  configuredAgentCount: number;
+  autoMatched: boolean;
+  overridden: boolean;
+}
+
+export interface CcpMappingOverrideDto {
+  customerName: string;
+  primaryAgentGroup?: string;
+  agentGroups?: string[];
+  routePoints?: string[];
+  virtQueues?: string[];
+  excluded?: boolean;
+}
+
+export interface CcpCenterSummaryDto {
+  customerName: string;
+  location: string;
+  apUrl: string;
+  primaryAgentGroup: string;
+  agentGroups: string[];
+  queueObjects: string[];
+  waitingCalls: number;
+  maxWaitTimeSec: number;
+  maxWaitEstimatedAtMs: number;
+  configuredAgents: number;
+  loggedInAgents: number;
+  waitAgents: number;
+  onCallAgents: number;
+  acwAgents: number;
+  notReadyAgents: number;
+  reasonCounts: Record<string, number>;
+  enteredCalls: number;
+  answeredCalls: number;
+  abandonedCalls: number;
+  inboundCalls: number;
+  outboundCalls: number;
+  inboundTalkTimeSec: number;
+  workTimeSec: number;
+  loginTimeSec: number;
+  notReadyTimeSec: number;
+  answerRatePercent: number;
+  abandonRatePercent: number;
+  ahtSeconds: number;
+  slaPercent: number;
+  alertWaiting: boolean;
+  alertWaitTime: boolean;
+  alertSla: boolean;
+  updatedAtMs: number;
+}
+
+export interface CcpQueueMetricDto {
+  objectId: string;
+  objectType: string;
+  label: string;
+  primaryForCenter: boolean;
+  waitingCalls: number;
+  maxWaitTimeSec: number;
+  enteredCalls: number;
+  answeredCalls: number;
+  abandonedCalls: number;
+  serviceFactorPercent: number;
+  answerRatePercent: number;
+  updatedAtMs: number;
+}
+
+export interface CcpAgentMetricDto {
+  employeeId: string;
+  name: string;
+  loginId: string;
+  placeId: string;
+  dnId: string;
+  agentGroups: string[];
+  statusCode: number;
+  statusName: string;
+  statusLabelKo: string;
+  reasonCode?: number | null;
+  reasonLabelKo: string;
+  stateChangedAtEpoch: number;
+  dnis: string;
+  ani: string;
+  updatedAtMs: number;
+}
+
+export interface CcpCenterDetailDto {
+  summary: CcpCenterSummaryDto;
+  queues: CcpQueueMetricDto[];
+  agents: CcpAgentMetricDto[];
+  tier2Active: boolean;
+  viewerCount: number;
+  updatedAtMs: number;
+}
+
+export interface CcpGlobalTotalsDto {
+  activeCentersCount: number;
+  alertCentersCount: number;
+  totalWaitingCalls: number;
+  maxWaitTimeSec: number;
+  totalLoggedInAgents: number;
+  totalWaitAgents: number;
+  totalOnCallAgents: number;
+  totalAcwAgents: number;
+  totalNotReadyAgents: number;
+  totalEnteredCalls: number;
+  totalAnsweredCalls: number;
+  totalAbandonedCalls: number;
+  avgSlaPercent: number;
+  avgAnswerRatePercent: number;
+}
+
+export interface CcpSummaryResponse {
+  statServerConnected: boolean;
+  activeEndpoint: string;
+  channelState: string;
+  tenantName: string;
+  restrictedToAssigned: boolean;
+  assignedCustomers: string[];
+  reasonLabels: Record<string, string>;
+  thresholds: {
+    warnWaitingCalls?: number;
+    warnMaxWaitSeconds?: number;
+    warnSlaPercent?: number;
+  };
+  globalTotals: CcpGlobalTotalsDto;
+  centers: CcpCenterSummaryDto[];
+  updatedAtMs: number;
+}
+
+export interface CcpStreamEventDto {
+  type: 'SNAPSHOT' | 'UPDATE' | 'STATUS' | string;
+  customerName: string;
+  summary?: CcpSummaryResponse;
+  centerDetail?: CcpCenterDetailDto;
+  statusMessage?: string;
+  updatedAtMs: number;
 }
 
 export interface RbacPermissionRowDto {

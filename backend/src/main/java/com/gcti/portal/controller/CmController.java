@@ -39,6 +39,9 @@ import com.gcti.portal.psdk.GenesysSessionManager;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.BatchProvisionService;
 import com.gcti.portal.service.CenterProvisionService;
+import com.gcti.portal.ccp.config.CcpProperties;
+import com.gcti.portal.ccp.service.GenesysStatManager;
+import com.gcti.portal.dto.CommonDtos.HealthResponse;
 import com.gcti.portal.service.LookupService;
 import com.gcti.portal.service.PersonProvisionService;
 import com.gcti.portal.service.RbacAndPrefsService;
@@ -54,6 +57,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CmController {
 
     private final GenesysSessionManager sessionManager;
+    private final GenesysStatManager statManager;
+    private final CcpProperties ccpProps;
     private final BatchProvisionService batchService;
     private final CenterProvisionService centerService;
     private final PersonProvisionService personService;
@@ -64,6 +69,8 @@ public class CmController {
 
     public CmController(
             GenesysSessionManager sessionManager,
+            GenesysStatManager statManager,
+            CcpProperties ccpProps,
             BatchProvisionService batchService,
             CenterProvisionService centerService,
             PersonProvisionService personService,
@@ -72,6 +79,8 @@ public class CmController {
             AuditService auditService,
             RbacAndPrefsService rbac) {
         this.sessionManager = sessionManager;
+        this.statManager = statManager;
+        this.ccpProps = ccpProps;
         this.batchService = batchService;
         this.centerService = centerService;
         this.personService = personService;
@@ -83,7 +92,10 @@ public class CmController {
 
     @GetMapping("/health")
     public HealthResponse health() {
-        return sessionManager.getHealth();
+        HealthResponse h = sessionManager.getHealth();
+        h.statServer = statManager.getHealth();
+        h.ccpVerifyEnabled = ccpProps.getVerify().isEnabled();
+        return h;
     }
 
     @PostMapping("/connect")

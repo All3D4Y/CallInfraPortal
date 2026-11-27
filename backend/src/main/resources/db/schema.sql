@@ -246,3 +246,6 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_customers JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS restrict_to_assigned BOOLEAN NOT NULL DEFAULT FALSE;
+

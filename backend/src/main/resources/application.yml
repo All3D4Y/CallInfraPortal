@@ -56,3 +56,28 @@ portal:
   jwt-expiration-hours: 24
   seed-dir: ../seed
   max-backups: 20
+
+ccp:
+  verify:
+    enabled: false
+  stat-server:
+    primary-host: 10.62.130.67
+    primary-port: 3390
+    backup-host: 10.62.130.68
+    backup-port: 3390
+    client-name: CallInfraPortal
+    tenant-name: Environment
+    strings-encoding: euc-kr
+    auto-connect-on-startup: true
+    tcp-probe-timeout-ms: 1500
+  metrics:
+    time-profile: Default
+    sla-time-range: Range0-20
+    stream-interval-ms: 750
+    heartbeat-seconds: 15
+    tier2-grace-seconds: 60
+    exclude-test-centers: true
+  thresholds:
+    warn-waiting-calls: 3
+    warn-max-wait-seconds: 30
+    warn-sla-percent: 85.0

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, RefreshCw, ShieldCheck, UserPlus, Users } from 'lucide-react';
+import { Building2, Lock, RefreshCw, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { RbacPermissionRowDto, UserInfo } from '../types/portal';
+import { CustomerDto, RbacPermissionRowDto, UserInfo } from '../types/portal';
 
 const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
   { key: 'dashboard', label: '대시보드 (역할별 위젯)', group: '홈', admin: true, operator: true, viewer: true },
@@ -26,11 +26,12 @@ interface AdminUsersProps {
 }
 
 export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { notify } = useToast();
 
   const [subTab, setSubTab] = useState<'users' | 'matrix'>('users');
   const [users, setUsers] = useState<UserInfo[]>([]);
+  const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Create user
@@ -38,6 +39,16 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState('OPERATOR');
+  const [newAssignedCustomers, setNewAssignedCustomers] = useState<string[]>([]);
+  const [newRestrictToAssigned, setNewRestrictToAssigned] = useState(false);
+  const [newCustFilter, setNewCustFilter] = useState('');
+
+  // Assigned centers modal editor
+  const [scopeModalUser, setScopeModalUser] = useState<UserInfo | null>(null);
+  const [scopeCustomers, setScopeCustomers] = useState<string[]>([]);
+  const [scopeRestrict, setScopeRestrict] = useState(false);
+  const [scopeFilter, setScopeFilter] = useState('');
+  const [savingScope, setSavingScope] = useState(false);
 
   // Role matrix (PostgreSQL persisted)
   const [matrix, setMatrix] = useState<RbacPermissionRowDto[]>(DEFAULT_MATRIX);
@@ -46,11 +57,13 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const loadUsers = async () => {
     setLoading(true);
     try {
-      const [list, mat] = await Promise.all([
+      const [list, mat, custList] = await Promise.all([
         api.listUsers(),
         api.getRbacMatrix().catch(() => DEFAULT_MATRIX),
+        api.listCustomers().catch(() => []),
       ]);
       setUsers(list);
+      setCustomers(Array.isArray(custList) ? custList : []);
       if (Array.isArray(mat) && mat.length > 0) setMatrix(mat);
     } catch (e: any) {
       notify(e.message, 'err');
@@ -83,11 +96,16 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         password: newPassword,
         displayName: newDisplayName.trim() || newUsername.trim(),
         role: newRole,
+        assignedCustomers: newAssignedCustomers,
+        restrictToAssigned: newRestrictToAssigned,
       });
       setUsers((p) => [...p, created]);
       setNewUsername('');
       setNewDisplayName('');
       setNewPassword('');
+      setNewAssignedCustomers([]);
+      setNewRestrictToAssigned(false);
+      setNewCustFilter('');
       notify(`사용자 '${created.username}' 생성 완료`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
@@ -123,6 +141,101 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     } catch (e: any) {
       notify(e.message, 'err');
     }
+  };
+
+  const toggleCustomerSelection = (list: string[], name: string): string[] =>
+    list.includes(name) ? list.filter((c) => c !== name) : [...list, name];
+
+  const openScopeModal = (u: UserInfo) => {
+    setScopeModalUser(u);
+    setScopeCustomers(Array.isArray(u.assignedCustomers) ? [...u.assignedCustomers] : []);
+    setScopeRestrict(Boolean(u.restrictToAssigned));
+    setScopeFilter('');
+  };
+
+  const saveScopeModal = async () => {
+    if (!scopeModalUser) return;
+    setSavingScope(true);
+    try {
+      const updated = await api.updateUser(scopeModalUser.id, {
+        assignedCustomers: scopeCustomers,
+        restrictToAssigned: scopeRestrict,
+      });
+      setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      if (updated.username === user?.username) {
+        await refreshUser();
+      }
+      notify(`'${updated.username}' 담당 센터 설정 저장 완료`, 'ok');
+      setScopeModalUser(null);
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setSavingScope(false);
+    }
+  };
+
+  const renderCustomerPicker = (
+    selected: string[],
+    onToggle: (name: string) => void,
+    filterText: string,
+    onFilterChange: (v: string) => void,
+    onClear: () => void,
+    maxHeight = 110
+  ) => {
+    const q = filterText.trim().toLowerCase();
+    const filtered = customers.filter((c) => !q || c.name.toLowerCase().includes(q));
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input
+            className="input sm"
+            style={{ maxWidth: 240 }}
+            value={filterText}
+            onChange={(e) => onFilterChange(e.target.value)}
+            placeholder="센터(고객사) 검색..."
+          />
+          <span className="chip">{selected.length}개 선택</span>
+          {selected.length > 0 && (
+            <button type="button" className="btn xs" onClick={onClear}>
+              선택 해제
+            </button>
+          )}
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 5,
+            maxHeight,
+            overflow: 'auto',
+            padding: 6,
+            border: '1px solid var(--border)',
+            borderRadius: 6,
+            background: 'var(--surface-alt)',
+          }}
+        >
+          {filtered.length === 0 ? (
+            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+              {customers.length === 0 ? '등록된 센터가 없습니다.' : '일치하는 센터가 없습니다.'}
+            </span>
+          ) : (
+            filtered.map((c) => {
+              const active = selected.includes(c.name);
+              return (
+                <button
+                  key={c.name}
+                  type="button"
+                  className={`btn xs ${active ? 'primary' : ''}`}
+                  onClick={() => onToggle(c.name)}
+                >
+                  {c.name}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
   };
 
   const toggleMatrixCell = (key: string, roleCol: 'operator' | 'viewer') => {
@@ -216,6 +329,39 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   <UserPlus size={13} /> 계정 생성
                 </button>
               </div>
+
+              <div
+                style={{
+                  marginTop: 10,
+                  paddingTop: 10,
+                  borderTop: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600 }}>
+                    담당 센터 지정 (센터장 · 전담 운영자용, 미선택 시 전체 조회)
+                  </span>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={newRestrictToAssigned}
+                      onChange={(e) => setNewRestrictToAssigned(e.target.checked)}
+                    />
+                    담당 센터 외 타 센터 CCP 모니터링 제한
+                  </label>
+                </div>
+                {renderCustomerPicker(
+                  newAssignedCustomers,
+                  (name) => setNewAssignedCustomers((prev) => toggleCustomerSelection(prev, name)),
+                  newCustFilter,
+                  setNewCustFilter,
+                  () => setNewAssignedCustomers([]),
+                  86
+                )}
+              </div>
             </form>
 
             <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 260 }}>
@@ -238,6 +384,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       <th>권한</th>
                       <th>상태</th>
                       <th>생성 일시</th>
+                      <th>담당 센터 · 제한</th>
                       <th>최근 로그인</th>
                       <th>관리</th>
                     </tr>
@@ -267,9 +414,33 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           </span>
                         </td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.createdAt || '-'}</td>
+                        <td>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                            {u.assignedCustomers && u.assignedCustomers.length > 0 ? (
+                              u.assignedCustomers.slice(0, 2).map((c) => (
+                                <span key={c} className="chip">{c}</span>
+                              ))
+                            ) : (
+                              <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>전체(미지정)</span>
+                            )}
+                            {u.assignedCustomers && u.assignedCustomers.length > 2 && (
+                              <span className="chip">+{u.assignedCustomers.length - 2}</span>
+                            )}
+                            {u.restrictToAssigned && (
+                              <span className="pill warn" style={{ fontSize: 10 }}>제한</span>
+                            )}
+                          </div>
+                        </td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.lastLoginAt || '-'}</td>
                         <td>
                           <div style={{ display: 'flex', gap: 5 }}>
+                            <button
+                              className="btn xs"
+                              onClick={() => openScopeModal(u)}
+                              title="담당 센터 지정 및 타 센터 CCP 제한 설정"
+                            >
+                              <Building2 size={11} /> 담당 센터
+                            </button>
                             <button className="btn xs" onClick={() => handleResetPw(u)}>PW 초기화</button>
                             {u.username !== 'admin' && (
                               <button
@@ -352,6 +523,85 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           </div>
         )}
       </div>
+
+      {scopeModalUser && (
+        <div className="modal-backdrop" onClick={() => setScopeModalUser(null)}>
+          <div
+            className="modal-card"
+            style={{ width: 640, maxHeight: '84vh' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="chip">CENTER SCOPE</span>
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                  담당 센터 · 모니터링 제한 설정 ({scopeModalUser.displayName || scopeModalUser.username})
+                </span>
+              </div>
+              <button className="btn xs" onClick={() => setScopeModalUser(null)}>
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                센터장·전담 운영자 계정에 담당 센터를 지정하면 대시보드 및 실시간 CCP 진입 시 해당 센터를 자동으로 선택합니다.
+              </div>
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-alt)',
+                  cursor: 'pointer',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={scopeRestrict}
+                  onChange={(e) => setScopeRestrict(e.target.checked)}
+                />
+                담당 센터 외 타 센터 CCP 모니터링 · API 접근 제한
+              </label>
+
+              {scopeRestrict && scopeCustomers.length === 0 && (
+                <div style={{ fontSize: 11.5, color: 'var(--warn)' }}>
+                  ※ 제한을 적용하려면 아래에서 담당 센터를 1개 이상 선택하세요.
+                </div>
+              )}
+
+              {renderCustomerPicker(
+                scopeCustomers,
+                (name) => setScopeCustomers((prev) => toggleCustomerSelection(prev, name)),
+                scopeFilter,
+                setScopeFilter,
+                () => setScopeCustomers([]),
+                220
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                저장 시 PostgreSQL `users` 테이블에 반영됩니다.
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn primary" onClick={saveScopeModal} disabled={savingScope}>
+                  {savingScope ? '저장 중...' : '담당 센터 저장'}
+                </button>
+                <button className="btn" onClick={() => setScopeModalUser(null)} disabled={savingScope}>
+                  닫기
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

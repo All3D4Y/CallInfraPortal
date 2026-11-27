@@ -2,6 +2,7 @@ package com.gcti.portal.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gcti.portal.ccp.service.GenesysStatManager;
 import com.gcti.portal.config.GenesysProperties;
 import com.gcti.portal.dto.CommonDtos.ConnectRequest;
 import com.gcti.portal.dto.SettingsDtos.PortalSettingsResponse;
@@ -21,6 +22,7 @@ public class SettingsService {
     private final JdbcTemplate jdbc;
     private final GenesysProperties genesysProps;
     private final GenesysSessionManager sessionManager;
+    private final GenesysStatManager statManager;
     private final AuditService auditService;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -28,10 +30,12 @@ public class SettingsService {
             JdbcTemplate jdbc,
             GenesysProperties genesysProps,
             GenesysSessionManager sessionManager,
+            GenesysStatManager statManager,
             AuditService auditService) {
         this.jdbc = jdbc;
         this.genesysProps = genesysProps;
         this.sessionManager = sessionManager;
+        this.statManager = statManager;
         this.auditService = auditService;
     }
 
@@ -42,6 +46,10 @@ public class SettingsService {
             if (!saved.isEmpty()) {
                 ConnectRequest cr = toConnectRequest(saved);
                 sessionManager.applySettingsWithoutConnect(cr);
+            }
+            Map<String, Object> statSaved = readSetting("ccp.statserver");
+            if (!statSaved.isEmpty()) {
+                statManager.applySettingsWithoutConnect(statSaved);
             }
         } catch (Exception ignored) {
         }
@@ -61,6 +69,8 @@ public class SettingsService {
         genesys.put("switchName", genesysProps.getSwitchName());
         genesys.put("stringsEncoding", genesysProps.getStringsEncoding());
         resp.genesys = genesys;
+
+        resp.statServer = statManager.getCurrentSettingsSnapshot();
 
         Map<String, Object> oxe = readSetting("oxe.defaults");
         if (oxe.isEmpty()) {
@@ -90,6 +100,11 @@ public class SettingsService {
             sessionManager.applySettingsWithoutConnect(cr);
             toSave.remove("password");
             upsertSetting("genesys.config", toSave, user);
+        }
+        if (req != null && req.statServer != null && !req.statServer.isEmpty()) {
+            Map<String, Object> stSave = new LinkedHashMap<>(req.statServer);
+            statManager.applySettingsWithoutConnect(stSave);
+            upsertSetting("ccp.statserver", stSave, user);
         }
         if (req != null && req.oxe != null && !req.oxe.isEmpty()) {
             upsertSetting("oxe.defaults", req.oxe, user);

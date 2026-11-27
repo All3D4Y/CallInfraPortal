@@ -17,10 +17,22 @@ export interface UserPreferences {
   recDbProfile: string;
   apDbProfile: string;
   ccpLayoutPreset: 'grid-2x2' | 'stack-1' | 'dense-3';
+  ccpSelectedCustomer: string;
+  ccpWarnWaiting: number;
+  ccpWarnWaitSec: number;
+  ccpWarnSla: number;
   ccpWidgets: {
     queues: boolean;
     agents: boolean;
     calls: boolean;
+    sla: boolean;
+  };
+  ccpMiniMetrics: {
+    waiting: boolean;
+    maxWait: boolean;
+    waitAgents: boolean;
+    onCallAgents: boolean;
+    answered: boolean;
     sla: boolean;
   };
 }
@@ -42,10 +54,22 @@ export const DEFAULT_PREFS: UserPreferences = {
   recDbProfile: '',
   apDbProfile: '',
   ccpLayoutPreset: 'grid-2x2',
+  ccpSelectedCustomer: '',
+  ccpWarnWaiting: 3,
+  ccpWarnWaitSec: 30,
+  ccpWarnSla: 85,
   ccpWidgets: {
     queues: true,
     agents: true,
     calls: true,
+    sla: true,
+  },
+  ccpMiniMetrics: {
+    waiting: true,
+    maxWait: true,
+    waitAgents: true,
+    onCallAgents: true,
+    answered: true,
     sla: true,
   },
 };
@@ -57,7 +81,11 @@ function keyFor(username?: string): string {
 
 export function mergeUserPrefs(raw?: Partial<UserPreferences> | Record<string, unknown> | null): UserPreferences {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_PREFS, ccpWidgets: { ...DEFAULT_PREFS.ccpWidgets } };
+    return {
+      ...DEFAULT_PREFS,
+      ccpWidgets: { ...DEFAULT_PREFS.ccpWidgets },
+      ccpMiniMetrics: { ...DEFAULT_PREFS.ccpMiniMetrics },
+    };
   }
   const obj = raw as Partial<UserPreferences>;
   return {
@@ -67,6 +95,10 @@ export function mergeUserPrefs(raw?: Partial<UserPreferences> | Record<string, u
     ccpWidgets: {
       ...DEFAULT_PREFS.ccpWidgets,
       ...(obj.ccpWidgets && typeof obj.ccpWidgets === 'object' ? obj.ccpWidgets : {}),
+    },
+    ccpMiniMetrics: {
+      ...DEFAULT_PREFS.ccpMiniMetrics,
+      ...(obj.ccpMiniMetrics && typeof obj.ccpMiniMetrics === 'object' ? obj.ccpMiniMetrics : {}),
     },
   };
 }

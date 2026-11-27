@@ -1,5 +1,8 @@
 package com.gcti.portal.dto;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class AuthDtos {
     public static class LoginRequest {
         public String username;
@@ -12,6 +15,8 @@ public class AuthDtos {
         public String displayName;
         public String role;
         public boolean isActive;
+        public List<String> assignedCustomers = new ArrayList<>();
+        public boolean restrictToAssigned;
         public String lastLoginAt;
         public String createdAt;
     }
@@ -31,6 +36,8 @@ public class AuthDtos {
         public String password;
         public String displayName;
         public String role = "OPERATOR";
+        public List<String> assignedCustomers;
+        public Boolean restrictToAssigned;
     }
 
     public static class UpdateUserRequest {
@@ -38,5 +45,7 @@ public class AuthDtos {
         public String role;
         public Boolean isActive;
         public String resetPassword;
+        public List<String> assignedCustomers;
+        public Boolean restrictToAssigned;
     }
 }

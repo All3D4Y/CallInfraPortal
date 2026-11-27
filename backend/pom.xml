@@ -73,5 +73,12 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <dependency>
+            <groupId>com.genesyslab.platform</groupId>
+            <artifactId>reportingprotocol</artifactId>
+            <version>9.0.001.07</version>
+            <scope>system</scope>
+            <systemPath>${project.basedir}/lib/reportingprotocol.jar</systemPath>
+        </dependency>
     </dependencies>
 </project>

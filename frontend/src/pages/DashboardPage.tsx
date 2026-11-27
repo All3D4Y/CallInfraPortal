@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -13,9 +13,9 @@ import {
   Table2,
   Users,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { AuditLogRowDto, CustomerDto, NavTabId } from '../types/portal';
+import { AuditLogRowDto, CcpSummaryResponse, CustomerDto, NavTabId } from '../types/portal';
 import { UserPreferences } from '../utils/userPrefs';
 
 export interface LookupSearchBridge {
@@ -55,11 +55,12 @@ export const DashboardPage: React.FC<Props> = ({
   const [custFilter, setCustFilter] = useState('전체');
   const [sourceMode, setSourceMode] = useState<'ALL' | 'CONFIG' | 'DIALPLAN'>('ALL');
 
-  // Lightweight live DB stats
+  // Lightweight live DB stats & Live CCP StatServer summary
   const [centerStats, setCenterStats] = useState({ active: 0, test: 0, closed: 0, lines: 0 });
   const [snapCount, setSnapCount] = useState<number>(0);
   const [freeEntitiesCount, setFreeEntitiesCount] = useState<number>(0);
   const [recentAudits, setRecentAudits] = useState<AuditLogRowDto[]>([]);
+  const [ccpSummary, setCcpSummary] = useState<CcpSummaryResponse | null>(null);
 
   useEffect(() => {
     if (isAdmin || permissions['dialplan.read']) {
@@ -97,6 +98,15 @@ export const DashboardPage: React.FC<Props> = ({
     }
   }, [isAdmin, permissions]);
 
+  useEffect(() => {
+    if (!can('ccp') && !can('dashboard')) return;
+    api.getCcpSummary().then(setCcpSummary).catch(() => {});
+    const stop = subscribeCcpStream('', (ev) => {
+      if (ev.summary) setCcpSummary(ev.summary);
+    });
+    return stop;
+  }, [isAdmin, permissions]);
+
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     onGlobalSearch({
@@ -106,6 +116,20 @@ export const DashboardPage: React.FC<Props> = ({
       nonce: Date.now(),
     });
   };
+
+  const ccpByCustomer = useMemo(() => {
+    const m = new Map<string, CcpSummaryResponse['centers'][number]>();
+    (ccpSummary?.centers || []).forEach((c) => m.set(c.customerName, c));
+    return m;
+  }, [ccpSummary]);
+
+  const managerCenter = useMemo(() => {
+    const assigned = user?.assignedCustomers?.[0] || prefs.ccpSelectedCustomer;
+    if (assigned && ccpByCustomer.has(assigned)) return ccpByCustomer.get(assigned)!;
+    return ccpSummary?.centers?.[0] || null;
+  }, [user, prefs.ccpSelectedCustomer, ccpByCustomer, ccpSummary]);
+
+  const gt = ccpSummary?.globalTotals;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', padding: 14, gap: 14 }}>
@@ -129,7 +153,7 @@ export const DashboardPage: React.FC<Props> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="chip">{previewRole} 대시보드 틀</span>
+            <span className="chip">{previewRole} 대시보드</span>
             {isAdmin && (
               <div className="segmented" title="관리자 레이아웃 미리보기">
                 {(['ADMIN', 'OPERATOR', 'VIEWER'] as const).map((r) => (
@@ -190,7 +214,7 @@ export const DashboardPage: React.FC<Props> = ({
         </div>
       </form>
 
-      {/* ROLE-SPECIFIC DASHBOARD SKELETON SECTIONS */}
+      {/* ROLE-SPECIFIC DASHBOARD SECTIONS */}
       {previewRole === 'ADMIN' && (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(140px, 1fr))', gap: 10 }}>
@@ -216,10 +240,16 @@ export const DashboardPage: React.FC<Props> = ({
               <span className="kpi-value">{freeEntitiesCount}</span>
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>10 ~ 150 대역 가용</span>
             </div>
-            <div className="kpi-card">
+            <div className="kpi-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('ccp')}>
               <span className="kpi-label">실시간 CCP 관제</span>
-              <span className="kpi-value" style={{ color: 'var(--oxe)' }}>준비중</span>
-              <span style={{ fontSize: 11, color: 'var(--muted)' }}>CCPulse+ 이식 예정 자리</span>
+              <span className="kpi-value" style={{ color: ccpSummary?.statServerConnected ? 'var(--oxe)' : 'var(--muted)' }}>
+                {ccpSummary?.statServerConnected ? `대기 ${gt?.totalWaitingCalls ?? 0}콜` : '오프라인'}
+              </span>
+              <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                {ccpSummary?.statServerConnected
+                  ? `로그인 ${gt?.totalLoggedInAgents ?? 0} · 통화 ${gt?.totalOnCallAgents ?? 0} · 경보 ${gt?.alertCentersCount ?? 0}`
+                  : 'Stat Server 연결 대기'}
+              </span>
             </div>
           </div>
 
@@ -279,13 +309,42 @@ export const DashboardPage: React.FC<Props> = ({
                   <div className="block-title-group">
                     <Activity size={15} style={{ color: 'var(--oxe)' }} />
                     <span className="block-title">전체 센터 실시간 요약 위젯</span>
-                    <span className="pill warn">향후 이식 자리</span>
+                    <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'warn'}`}>
+                      {ccpSummary?.statServerConnected ? 'StatServer 연동됨' : '미연결'}
+                    </span>
                   </div>
                   <button className="btn xs oxe" onClick={() => onNavigate('ccp')}>CCP 이동</button>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-                  CCPulse+ 이식 단계에서 전체 센터 대기호, 상담사 인입/후처리 현황, 임계치 경보가 이 영역에 연결됩니다.
-                </div>
+                {!gt ? (
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>Stat Server 데이터 수신 대기 중...</div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, fontSize: 12 }}>
+                    <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
+                      <div className="muted" style={{ fontSize: 11 }}>대기호 / 최장</div>
+                      <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
+                        {gt.totalWaitingCalls}콜 ({gt.maxWaitTimeSec}s)
+                      </div>
+                    </div>
+                    <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
+                      <div className="muted" style={{ fontSize: 11 }}>로그인 / 대기 / 통화</div>
+                      <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
+                        {gt.totalLoggedInAgents} / {gt.totalWaitAgents} / {gt.totalOnCallAgents}
+                      </div>
+                    </div>
+                    <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
+                      <div className="muted" style={{ fontSize: 11 }}>금일 인입 / 응답</div>
+                      <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
+                        {gt.totalEnteredCalls} / {gt.totalAnsweredCalls}
+                      </div>
+                    </div>
+                    <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
+                      <div className="muted" style={{ fontSize: 11 }}>평균 SLA / 경보</div>
+                      <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
+                        {gt.avgSlaPercent}% ({gt.alertCentersCount}센터)
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -321,25 +380,49 @@ export const DashboardPage: React.FC<Props> = ({
             <div className="block-header">
               <div className="block-title-group">
                 <span className="block-accent" />
-                <span className="block-title">내 관심 고객사 &amp; 개인 정합성 위젯</span>
+                <span className="block-title">내 관심 고객사 실시간 현황</span>
                 <span className="pill ok">DB 계정 동기화됨</span>
               </div>
             </div>
             {prefs.favoriteCustomers.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                우측 상단 <strong>개인 설정(⚙️)</strong> 에서 내 관심 고객사를 등록하면 담당 센터의 정합성/가용 번호 요약이 이곳에 표시됩니다.
+                우측 상단 <strong>개인 설정(⚙️)</strong> 에서 내 관심 고객사를 등록하면 담당 센터의 실시간 상담 지표가 이곳에 표시됩니다.
               </div>
             ) : (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {prefs.favoriteCustomers.map((fc) => (
-                  <button
-                    key={fc}
-                    className="btn sm"
-                    onClick={() => onGlobalSearch({ query: '', customerName: fc, sourceMode: 'ALL', nonce: Date.now() })}
-                  >
-                    {fc} 조회
-                  </button>
-                ))}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {prefs.favoriteCustomers.map((fc) => {
+                  const cs = ccpByCustomer.get(fc);
+                  return (
+                    <div
+                      key={fc}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '6px 10px',
+                        borderRadius: 6,
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--border)',
+                        fontSize: 12,
+                      }}
+                    >
+                      <strong>{fc}</strong>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        {cs && (
+                          <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                            대기콜 {cs.waitingCalls} · 대기 {cs.waitAgents}명 · 통화 {cs.onCallAgents}명 · SLA {cs.slaPercent}%
+                          </span>
+                        )}
+                        <button
+                          className="btn xs"
+                          onClick={() => onGlobalSearch({ query: '', customerName: fc, sourceMode: 'ALL', nonce: Date.now() })}
+                        >
+                          통합조회
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -352,14 +435,27 @@ export const DashboardPage: React.FC<Props> = ({
             <div className="block-header">
               <div className="block-title-group">
                 <Activity size={15} style={{ color: 'var(--oxe)' }} />
-                <span className="block-title">센터장 / 조회 전용 실시간 CCP (VIEWER)</span>
-                <span className="pill warn">CCP 이식 예정</span>
+                <span className="block-title">
+                  센터장 실시간 CCP ({managerCenter?.customerName || '전체'})
+                </span>
+                <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'warn'}`}>
+                  {ccpSummary?.statServerConnected ? '실시간 연동됨' : '대기'}
+                </span>
               </div>
               <button className="btn sm oxe" onClick={() => onNavigate('ccp')}>실시간 CCP 열기</button>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-              센터 매니저용 실시간 대기호·상담원 상태 위젯과 <strong>항상 맨 위 플로팅 미니 창</strong> 진입 카드가 이곳에 배치됩니다.
-            </div>
+            {managerCenter ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, fontSize: 12 }}>
+                <div><div className="field-label">대기호</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.waitingCalls}</div></div>
+                <div><div className="field-label">대기 상담사</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.waitAgents}</div></div>
+                <div><div className="field-label">통화 / 후처리</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.onCallAgents} / {managerCenter.acwAgents}</div></div>
+                <div><div className="field-label">SLA</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.slaPercent}%</div></div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                담당 센터 배정 정보 또는 Stat Server 연결 상태를 확인하세요.
+              </div>
+            )}
           </div>
 
           <div className="card">
