@@ -924,3 +924,209 @@ body,
   color: var(--muted);
   font-weight: 600;
 }
+
+/* Custom Resizable / Draggable CCP Widget Workspace */
+.ccp-widget-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+}
+
+.ccp-widget-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  gap: 6px;
+  font-size: var(--ccp-font, 12px);
+}
+
+.ccp-widget-card.compact {
+  padding: 5px 7px;
+  gap: 4px;
+  border-radius: 6px;
+}
+
+.ccp-widget-card.is-dragging {
+  opacity: 0.72;
+  outline: 2px solid var(--primary);
+  z-index: 20;
+}
+
+.ccp-widget-titlebar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--table-grid-line);
+  flex-wrap: wrap;
+}
+
+.ccp-widget-titlebar.draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.ccp-widget-titlebar.draggable:active {
+  cursor: grabbing;
+}
+
+.ccp-widget-card .ccp-block-title {
+  font-size: 1.04em;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.ccp-widget-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: 6px;
+}
+
+.ccp-widget-card .table-wrap {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.ccp-widget-card .data-table {
+  font-size: 1em;
+}
+
+.ccp-widget-card .data-table th {
+  font-size: 0.9em;
+  padding: 0.42em 0.6em;
+}
+
+.ccp-widget-card .data-table td {
+  font-size: 1em;
+  padding: 0.38em 0.6em;
+}
+
+.ccp-widget-card.compact .data-table th {
+  padding: 0.28em 0.45em;
+}
+
+.ccp-widget-card.compact .data-table td {
+  padding: 0.26em 0.45em;
+}
+
+.ccp-widget-card .pill,
+.ccp-widget-card .chip {
+  font-size: 0.88em;
+  padding: 0.14em 0.52em;
+}
+
+.ccp-widget-card .kpi-card {
+  padding: 0.55em 0.72em;
+  gap: 0.2em;
+  min-width: 0;
+  justify-content: center;
+}
+
+.ccp-widget-card .kpi-label {
+  font-size: 0.88em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ccp-widget-card .kpi-value {
+  font-size: 1.48em;
+  line-height: 1.15;
+}
+
+.ccp-widget-card .select.sm,
+.ccp-widget-card .input.sm {
+  height: 24px;
+  font-size: 0.92em;
+  padding: 2px 6px;
+}
+
+.ccp-resize-e {
+  position: absolute;
+  top: 28px;
+  right: 0;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 5;
+}
+
+.ccp-resize-s {
+  position: absolute;
+  left: 8px;
+  right: 12px;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 5;
+}
+
+.ccp-resize-se {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  z-index: 6;
+  opacity: 0.55;
+  background: linear-gradient(
+    135deg,
+    transparent 45%,
+    var(--muted) 45%,
+    var(--muted) 56%,
+    transparent 56%,
+    transparent 72%,
+    var(--muted) 72%,
+    var(--muted) 83%,
+    transparent 83%
+  );
+  border-bottom-right-radius: 6px;
+}
+
+.ccp-widget-card:hover .ccp-resize-se {
+  opacity: 1;
+}
+
+.ccp-resize-e:hover,
+.ccp-resize-s:hover {
+  background: var(--primary);
+  opacity: 0.35;
+}
+
+.ccp-drop-ghost {
+  border: 2px dashed var(--primary);
+  background: var(--chip-bg);
+  opacity: 0.55;
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--chip-fg);
+}

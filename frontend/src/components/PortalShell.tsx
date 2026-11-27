@@ -211,6 +211,16 @@ export const PortalShell: React.FC = () => {
         }
       })
       .catch(() => {});
+
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key && ev.key.startsWith('call_infra_user_prefs_') && ev.newValue) {
+        try {
+          setPrefs(mergeUserPrefs(JSON.parse(ev.newValue)));
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [refreshMyPermissions, loadCustomers, user?.username]);
 
   useEffect(() => {

@@ -895,3 +895,33 @@ export interface ExternalResourceConnectorDto {
 export interface UnusedResourceConnectorsResponse {
   connectors: ExternalResourceConnectorDto[];
 }
+
+export type CcpBlockId = 'kpi' | 'centers' | 'queues' | 'agents' | 'calls' | 'sla';
+
+export type CcpWorkspacePresetId =
+  | 'standard-2x2'
+  | 'agents-focus'
+  | 'widget-agents-only'
+  | 'widget-slim-stack';
+
+export interface CcpBlockConfig {
+  id: CcpBlockId;
+  visible: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fontSizePx?: number;
+  columns: Record<string, boolean>;
+  rowFilter: string;
+  sortBy: string;
+  sortDir: 'asc' | 'desc';
+}
+
+export interface CcpWorkspaceConfig {
+  fontSizePx: number;
+  fillWindow: boolean;
+  compactMode: boolean;
+  layoutLocked: boolean;
+  blocks: Record<CcpBlockId, CcpBlockConfig>;
+}

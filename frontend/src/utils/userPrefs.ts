@@ -1,4 +1,5 @@
-import { NavTabId } from '../types/portal';
+import { CcpWorkspaceConfig, NavTabId } from '../types/portal';
+import { createDefaultCcpWorkspace, mergeCcpWorkspace } from './ccpGridLayout';
 
 export interface UserPreferences {
   startPage: NavTabId;
@@ -35,6 +36,7 @@ export interface UserPreferences {
     answered: boolean;
     sla: boolean;
   };
+  ccpWorkspace: CcpWorkspaceConfig;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -72,6 +74,7 @@ export const DEFAULT_PREFS: UserPreferences = {
     answered: true,
     sla: true,
   },
+  ccpWorkspace: createDefaultCcpWorkspace(),
 };
 
 function keyFor(username?: string): string {
@@ -85,21 +88,25 @@ export function mergeUserPrefs(raw?: Partial<UserPreferences> | Record<string, u
       ...DEFAULT_PREFS,
       ccpWidgets: { ...DEFAULT_PREFS.ccpWidgets },
       ccpMiniMetrics: { ...DEFAULT_PREFS.ccpMiniMetrics },
+      ccpWorkspace: createDefaultCcpWorkspace(),
     };
   }
   const obj = raw as Partial<UserPreferences>;
+  const legacyWidgets =
+    obj.ccpWidgets && typeof obj.ccpWidgets === 'object' ? obj.ccpWidgets : DEFAULT_PREFS.ccpWidgets;
   return {
     ...DEFAULT_PREFS,
     ...obj,
     favoriteCustomers: Array.isArray(obj.favoriteCustomers) ? obj.favoriteCustomers : [...DEFAULT_PREFS.favoriteCustomers],
     ccpWidgets: {
       ...DEFAULT_PREFS.ccpWidgets,
-      ...(obj.ccpWidgets && typeof obj.ccpWidgets === 'object' ? obj.ccpWidgets : {}),
+      ...legacyWidgets,
     },
     ccpMiniMetrics: {
       ...DEFAULT_PREFS.ccpMiniMetrics,
       ...(obj.ccpMiniMetrics && typeof obj.ccpMiniMetrics === 'object' ? obj.ccpMiniMetrics : {}),
     },
+    ccpWorkspace: mergeCcpWorkspace(obj.ccpWorkspace, obj.ccpWidgets),
   };
 }
 

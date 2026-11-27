@@ -4,9 +4,14 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
 import { PortalShell } from './components/PortalShell';
+import { CcpStandaloneWidgetPage } from './pages/CcpStandaloneWidgetPage';
 
 const Gate: React.FC = () => {
   const { user, loading } = useAuth();
+  const isWidgetMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('mode') === 'ccp-widget';
+
   if (loading) {
     return (
       <div
@@ -23,7 +28,8 @@ const Gate: React.FC = () => {
       </div>
     );
   }
-  return user ? <PortalShell /> : <LoginPage />;
+  if (!user) return <LoginPage />;
+  return isWidgetMode ? <CcpStandaloneWidgetPage /> : <PortalShell />;
 };
 
 export const App: React.FC = () => {
