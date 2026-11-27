@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -19,7 +19,6 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
   const [summary, setSummary] = useState<CcpSummaryResponse | null>(null);
   const [centerDetail, setCenterDetail] = useState<CcpCenterDetailDto | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
-  const [streamError, setStreamError] = useState('');
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   const [selectedCenter, setSelectedCenter] = useState<string>(() => {
@@ -70,21 +69,6 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
     }
   }, [summary, selectedCenter]);
 
-  const reloadOnce = useCallback(async () => {
-    try {
-      const s = await api.getCcpSummary();
-      setSummary(s);
-      if (selectedCenter) {
-        const d = await api.getCcpCenterDetail(selectedCenter);
-        setCenterDetail(d);
-      } else {
-        setCenterDetail(null);
-      }
-    } catch (e: any) {
-      notify(e.message, 'err');
-    }
-  }, [selectedCenter, notify]);
-
   useEffect(() => {
     const stop = subscribeCcpStream(
       selectedCenter,
@@ -96,9 +80,8 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
           setCenterDetail(null);
         }
       },
-      (active, err) => {
+      (active) => {
         setStreamConnected(active);
-        setStreamError(err || '');
       }
     );
     return stop;
@@ -130,14 +113,12 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
       centerDetail={centerDetail}
       selectedCenter={selectedCenter}
       streamConnected={streamConnected}
-      streamError={streamError}
       nowSec={nowSec}
       warnWaitCount={warnWaitCount}
       warnWaitSec={warnWaitSec}
       warnSla={warnSla}
       onSelectCenter={handleSelectCenter}
       onSavePrefs={handleSavePrefs}
-      onReloadOnce={reloadOnce}
     />
   );
 };

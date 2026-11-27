@@ -898,12 +898,6 @@ export interface UnusedResourceConnectorsResponse {
 
 export type CcpBlockId = 'kpi' | 'centers' | 'queues' | 'agents' | 'calls' | 'sla';
 
-export type CcpWorkspacePresetId =
-  | 'standard-2x2'
-  | 'agents-focus'
-  | 'widget-agents-only'
-  | 'widget-slim-stack';
-
 export interface CcpBlockConfig {
   id: CcpBlockId;
   visible: boolean;
@@ -912,10 +906,9 @@ export interface CcpBlockConfig {
   w: number;
   h: number;
   fontSizePx?: number;
+  hideTitleBar?: boolean;
   columns: Record<string, boolean>;
   rowFilter: string;
-  sortBy: string;
-  sortDir: 'asc' | 'desc';
 }
 
 export interface CcpWorkspaceConfig {

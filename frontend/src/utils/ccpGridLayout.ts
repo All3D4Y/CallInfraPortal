@@ -1,4 +1,4 @@
-import { CcpBlockConfig, CcpBlockId, CcpWorkspaceConfig, CcpWorkspacePresetId } from '../types/portal';
+import { CcpBlockConfig, CcpBlockId, CcpWorkspaceConfig } from '../types/portal';
 
 export const CCP_GRID_COLS = 12;
 export const CCP_MIN_W = 2;
@@ -16,11 +16,8 @@ export interface CcpBlockMetaDef {
   id: CcpBlockId;
   title: string;
   shortTitle: string;
-  scope: 'ALL' | 'GLOBAL' | 'CENTER';
-  description: string;
   columns: CcpOptionMeta[];
   rowFilters: { value: string; label: string }[];
-  sortOptions: { value: string; label: string }[];
 }
 
 export const CCP_BLOCK_ORDER: CcpBlockId[] = ['kpi', 'centers', 'queues', 'agents', 'calls', 'sla'];
@@ -30,147 +27,114 @@ export const CCP_BLOCK_META: Record<CcpBlockId, CcpBlockMetaDef> = {
     id: 'kpi',
     title: '핵심 실시간 KPI',
     shortTitle: '핵심 KPI',
-    scope: 'ALL',
-    description: '현재 대기호, 최장대기, 로그인/대기, 통화/후처리/이석, 금일 콜, SLA 요약 카드',
     columns: [
-      { key: 'waiting', label: '현재 대기호', defaultVisible: true },
-      { key: 'maxWait', label: '최장 대기시간', defaultVisible: true },
-      { key: 'agentsOnline', label: '로그인 / 대기', defaultVisible: true },
-      { key: 'agentsBreakdown', label: '통화 / 후처리 / 이석', defaultVisible: true },
-      { key: 'callsToday', label: '인입 / 응답 / 포기', defaultVisible: true },
-      { key: 'sla', label: '서비스 레벨 (SLA)', defaultVisible: true },
+      { key: 'waiting', label: '대기호', defaultVisible: true },
+      { key: 'maxWait', label: '최장대기', defaultVisible: true },
+      { key: 'agentsOnline', label: '로그인/대기', defaultVisible: true },
+      { key: 'agentsBreakdown', label: '통화/후처리/이석', defaultVisible: true },
+      { key: 'callsToday', label: '인입/응답/포기', defaultVisible: true },
+      { key: 'sla', label: 'SLA', defaultVisible: true },
     ],
     rowFilters: [],
-    sortOptions: [],
   },
   centers: {
     id: 'centers',
-    title: '전 고객사 실시간 현황',
+    title: '전 고객사 현황',
     shortTitle: '센터 종합',
-    scope: 'GLOBAL',
-    description: '전체 센터별 대기·인원·콜·SLA 현황판 (전체 센터 선택 시 표시)',
     columns: [
       { key: 'customerName', label: '센터명', defaultVisible: true },
-      { key: 'primaryAgentGroup', label: '대표 그룹', defaultVisible: true },
+      { key: 'primaryAgentGroup', label: '대표그룹', defaultVisible: true },
       { key: 'loggedInAgents', label: '로그인', defaultVisible: true },
-      { key: 'waitAgents', label: '대기(상담사)', defaultVisible: true },
+      { key: 'waitAgents', label: '대기', defaultVisible: true },
       { key: 'onCallAgents', label: '통화', defaultVisible: true },
       { key: 'acwAgents', label: '후처리', defaultVisible: true },
       { key: 'notReadyAgents', label: '총이석', defaultVisible: true },
-      { key: 'reasonDetail', label: '사유별 (휴/식/교/회/프)', defaultVisible: true },
+      { key: 'reasonDetail', label: '휴/식/교/회/프', defaultVisible: true },
       { key: 'waitingCalls', label: '대기호', defaultVisible: true },
       { key: 'maxWait', label: '최장대기', defaultVisible: true },
       { key: 'enteredCalls', label: '인입', defaultVisible: true },
       { key: 'answeredCalls', label: '응답', defaultVisible: true },
       { key: 'abandonedCalls', label: '포기', defaultVisible: true },
-      { key: 'answerRate', label: '응답률(%)', defaultVisible: true },
-      { key: 'sla', label: 'SLA(%)', defaultVisible: true },
+      { key: 'answerRate', label: '응답률', defaultVisible: true },
+      { key: 'sla', label: 'SLA', defaultVisible: true },
     ],
     rowFilters: [
-      { value: 'ALL', label: '전체 센터' },
-      { value: 'LOGGED_IN', label: '로그인 상담사 있는 센터만' },
-      { value: 'TRAFFIC', label: '활성 트래픽/대기호 센터만' },
-      { value: 'ALERT', label: '경보 발생 센터만' },
-      { value: 'FAVORITES', label: '내 관심 센터만' },
-    ],
-    sortOptions: [
-      { value: 'nameAsc', label: '센터명 순' },
-      { value: 'waitingDesc', label: '대기호 많은 순' },
-      { value: 'loggedInDesc', label: '로그인 인원 많은 순' },
-      { value: 'slaAsc', label: 'SLA 낮은 순' },
+      { value: 'ALL', label: '전체' },
+      { value: 'LOGGED_IN', label: '로그인 있음만' },
+      { value: 'TRAFFIC', label: '활성 트래픽만' },
+      { value: 'ALERT', label: '경보만' },
+      { value: 'FAVORITES', label: '관심 센터만' },
     ],
   },
   queues: {
     id: 'queues',
-    title: '큐 / RSI / VQueue 실시간 대기 현황',
+    title: '큐 / RSI / VQueue',
     shortTitle: '큐 · RSI/VQ',
-    scope: 'CENTER',
-    description: '센터 소속 RoutePoint(RSI) 및 VQueue 실시간 대기호, 최장대기, 응답/포기, SLA',
     columns: [
-      { key: 'objectType', label: '구분 (RSI/VQ)', defaultVisible: true },
-      { key: 'objectId', label: '오브젝트 ID', defaultVisible: false },
-      { key: 'label', label: '오브젝트 (설명)', defaultVisible: true },
+      { key: 'objectType', label: '구분', defaultVisible: true },
+      { key: 'objectId', label: 'ID', defaultVisible: false },
+      { key: 'label', label: '오브젝트명', defaultVisible: true },
       { key: 'waitingCalls', label: '대기호', defaultVisible: true },
       { key: 'maxWait', label: '최장대기', defaultVisible: true },
       { key: 'enteredCalls', label: '인입', defaultVisible: true },
       { key: 'answeredCalls', label: '응답', defaultVisible: true },
       { key: 'abandonedCalls', label: '포기', defaultVisible: true },
-      { key: 'answerRate', label: '응답률(%)', defaultVisible: false },
-      { key: 'sla', label: 'SLA(%)', defaultVisible: true },
+      { key: 'answerRate', label: '응답률', defaultVisible: false },
+      { key: 'sla', label: 'SLA', defaultVisible: true },
     ],
     rowFilters: [
-      { value: 'ALL', label: '전체 큐' },
-      { value: 'ACTIVE_ONLY', label: '대기·인입 있는 큐만' },
-      { value: 'RSI_ONLY', label: 'RSI (RoutePoint)만' },
+      { value: 'ALL', label: '전체' },
+      { value: 'ACTIVE_ONLY', label: '활성 큐만' },
+      { value: 'RSI_ONLY', label: 'RSI만' },
       { value: 'VQ_ONLY', label: 'VQueue만' },
-    ],
-    sortOptions: [
-      { value: 'waitingDesc', label: '대기호 많은 순' },
-      { value: 'enteredDesc', label: '인입 많은 순' },
-      { value: 'nameAsc', label: '명칭 순' },
     ],
   },
   agents: {
     id: 'agents',
-    title: '상담원 실시간 상태 (Tier 2)',
+    title: '상담원 실시간 상태',
     shortTitle: '상담원 상태',
-    scope: 'CENTER',
-    description: '개별 상담사 실시간 상태·이석사유·지속시간 모니터링 (기본: 로그인만)',
     columns: [
-      { key: 'statusBar', label: '상단 상태별 요약 배지', defaultVisible: true },
-      { key: 'employeeId', label: '사번 / ID', defaultVisible: true },
-      { key: 'name', label: '상담사 이름', defaultVisible: true },
+      { key: 'employeeId', label: '사번', defaultVisible: true },
+      { key: 'name', label: '이름', defaultVisible: true },
       { key: 'loginId', label: 'Login-ID', defaultVisible: false },
-      { key: 'placeDn', label: 'Place / 내선', defaultVisible: false },
-      { key: 'groups', label: '소속 그룹', defaultVisible: false },
-      { key: 'status', label: '상태 / 이석사유', defaultVisible: true },
+      { key: 'placeDn', label: 'Place/내선', defaultVisible: false },
+      { key: 'groups', label: '소속그룹', defaultVisible: false },
+      { key: 'status', label: '상태', defaultVisible: true },
       { key: 'duration', label: '지속시간', defaultVisible: true },
     ],
     rowFilters: [
-      { value: 'ACTIVE', label: '로그인만 (전체 활성)' },
-      { value: 'ALL', label: '전체 (로그아웃 포함)' },
+      { value: 'ACTIVE', label: '로그인만' },
+      { value: 'ALL', label: '전체' },
       { value: 'WAIT', label: '대기만' },
-      { value: 'CALL', label: '통화 중만' },
+      { value: 'CALL', label: '통화만' },
       { value: 'ACW', label: '후처리만' },
       { value: 'NR', label: '이석만' },
-    ],
-    sortOptions: [
-      { value: 'statusPriority', label: '상태 우선순 (이석/통화/대기)' },
-      { value: 'durationDesc', label: '지속시간 긴 순' },
-      { value: 'nameAsc', label: '이름 가나다순' },
-      { value: 'employeeIdAsc', label: '사번순' },
     ],
   },
   calls: {
     id: 'calls',
-    title: '금일 인입 · 응대율 · 포기콜 · 처리시간',
-    shortTitle: '금일 콜 · AHT',
-    scope: 'CENTER',
-    description: '센터 금일 인입, 응답률, 포기율, 평균처리시간(AHT) 및 그룹 통화시간',
+    title: '금일 콜 · AHT',
+    shortTitle: '콜 · AHT',
     columns: [
-      { key: 'entered', label: '금일 인입 (Entered)', defaultVisible: true },
-      { key: 'answered', label: '응답 / 응대율', defaultVisible: true },
-      { key: 'abandoned', label: '포기 / 포기율', defaultVisible: true },
-      { key: 'aht', label: '평균처리시간 (AHT)', defaultVisible: true },
-      { key: 'detailFooter', label: 'IB/OB 수 · 통화/후처리/로그인 시간', defaultVisible: true },
+      { key: 'entered', label: '인입', defaultVisible: true },
+      { key: 'answered', label: '응답/응대율', defaultVisible: true },
+      { key: 'abandoned', label: '포기/포기율', defaultVisible: true },
+      { key: 'aht', label: '평균처리(AHT)', defaultVisible: true },
+      { key: 'detailFooter', label: 'IB/OB·시간상세', defaultVisible: true },
     ],
     rowFilters: [],
-    sortOptions: [],
   },
   sla: {
     id: 'sla',
-    title: '서비스 레벨 (SLA) & 실시간 임계치 경보',
+    title: 'SLA · 경보',
     shortTitle: 'SLA · 경보',
-    scope: 'CENTER',
-    description: '목표 SLA 게이지 및 개인 설정 임계치(대기호·최장대기·SLA) 경보 표시',
     columns: [
-      { key: 'slaGauge', label: 'SLA 달성률 & 게이지 바', defaultVisible: true },
-      { key: 'alertWaiting', label: '대기호 임계치 상태', defaultVisible: true },
-      { key: 'alertWaitTime', label: '최장 대기시간 상태', defaultVisible: true },
-      { key: 'alertSla', label: '목표 SLA 미달 상태', defaultVisible: true },
+      { key: 'slaGauge', label: 'SLA 게이지', defaultVisible: true },
+      { key: 'alertWaiting', label: '대기호 경보', defaultVisible: true },
+      { key: 'alertWaitTime', label: '최장대기 경보', defaultVisible: true },
+      { key: 'alertSla', label: '목표 SLA 경보', defaultVisible: true },
     ],
     rowFilters: [],
-    sortOptions: [],
   },
 };
 
@@ -186,7 +150,7 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
   return {
     fontSizePx: 12,
     fillWindow: true,
-    compactMode: false,
+    compactMode: true,
     layoutLocked: false,
     blocks: {
       kpi: {
@@ -196,22 +160,20 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         y: 0,
         w: 12,
         h: 2,
+        hideTitleBar: false,
         columns: defaultColumnsFor('kpi'),
         rowFilter: 'ALL',
-        sortBy: 'default',
-        sortDir: 'asc',
       },
       centers: {
         id: 'centers',
-        visible: true,
+        visible: false,
         x: 0,
         y: 2,
         w: 12,
-        h: 9,
+        h: 6,
+        hideTitleBar: false,
         columns: defaultColumnsFor('centers'),
-        rowFilter: 'ALL',
-        sortBy: 'nameAsc',
-        sortDir: 'asc',
+        rowFilter: 'LOGGED_IN',
       },
       queues: {
         id: 'queues',
@@ -219,11 +181,10 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         x: 0,
         y: 2,
         w: 6,
-        h: 5,
+        h: 6,
+        hideTitleBar: false,
         columns: defaultColumnsFor('queues'),
         rowFilter: 'ALL',
-        sortBy: 'waitingDesc',
-        sortDir: 'desc',
       },
       agents: {
         id: 'agents',
@@ -231,35 +192,32 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         x: 6,
         y: 2,
         w: 6,
-        h: 5,
+        h: 6,
+        hideTitleBar: false,
         columns: defaultColumnsFor('agents'),
         rowFilter: 'ACTIVE',
-        sortBy: 'statusPriority',
-        sortDir: 'asc',
       },
       calls: {
         id: 'calls',
-        visible: true,
+        visible: false,
         x: 0,
-        y: 7,
+        y: 8,
         w: 6,
-        h: 4,
+        h: 3,
+        hideTitleBar: false,
         columns: defaultColumnsFor('calls'),
         rowFilter: 'ALL',
-        sortBy: 'default',
-        sortDir: 'asc',
       },
       sla: {
         id: 'sla',
-        visible: true,
+        visible: false,
         x: 6,
-        y: 7,
+        y: 8,
         w: 6,
-        h: 4,
+        h: 3,
+        hideTitleBar: false,
         columns: defaultColumnsFor('sla'),
         rowFilter: 'ALL',
-        sortBy: 'default',
-        sortDir: 'asc',
       },
     },
   };
@@ -328,22 +286,13 @@ export function resolveCollisions<T extends { id: string; x: number; y: number; 
     placed.push(cur);
   }
 
-  // Re-compact non-priority items gently while keeping priority block's requested row when possible
-  if (!priorityId) {
-    return compactVertical(placed);
-  }
-  const byId = new Map<string, T>();
+  if (!priorityId) return compactVertical(placed);
+
   const prioBlock = placed.find((b) => b.id === priorityId);
   const prioY = prioBlock?.y ?? 0;
-  for (const b of placed) byId.set(b.id, b);
-
-  // Pull items above or around without letting items overlap
   const compacted = compactVertical(placed);
   const movedPrio = compacted.find((b) => b.id === priorityId);
-  // Keep priority block where user dropped it if only pushed down cleanly, unless compact pulled empty air above it
-  if (movedPrio && movedPrio.y <= prioY) {
-    return compacted;
-  }
+  if (movedPrio && movedPrio.y <= prioY) return compacted;
   return placed;
 }
 
@@ -360,11 +309,9 @@ export function moveBlockInMap(
 
   const oldRect = { ...moving };
   const clampedTarget = clampBlockRect({ ...moving, x: targetX, y: targetY });
-
   const activeList = activeIds.map((id) => blocks[id]);
   const overlapping = activeList.filter((b) => b.id !== moveId && rectsOverlap(clampedTarget, b));
 
-  // Intuitive swap if dropped cleanly over a single block that fits inside oldRect without touching others
   if (overlapping.length === 1) {
     const other = overlapping[0];
     const swappedOther = clampBlockRect({ ...other, x: oldRect.x, y: oldRect.y });
@@ -375,10 +322,7 @@ export function moveBlockInMap(
       const next = { ...blocks };
       next[moveId] = { ...moving, x: clampedTarget.x, y: clampedTarget.y };
       next[other.id] = swappedOther;
-      const resolved = resolveCollisions(
-        activeIds.map((id) => next[id]),
-        moveId
-      );
+      const resolved = resolveCollisions(activeIds.map((id) => next[id]), moveId);
       for (const r of resolved) next[r.id] = r;
       return next;
     }
@@ -404,8 +348,7 @@ export function resizeBlockInMap(
 ): Record<CcpBlockId, CcpBlockConfig> {
   const target = blocks[resizeId];
   if (!target) return blocks;
-  const maxW = CCP_GRID_COLS - target.x;
-  const clampedW = clampNum(newW, CCP_MIN_W, maxW);
+  const clampedW = clampNum(newW, CCP_MIN_W, CCP_GRID_COLS - target.x);
   const clampedH = clampNum(newH, CCP_MIN_H, CCP_MAX_H);
 
   const nextActive = activeIds.map((id) =>
@@ -417,18 +360,81 @@ export function resizeBlockInMap(
   return out;
 }
 
-export function getApplicableBlockIds(
+export function addBlockToWorkspace(
   blocks: Record<CcpBlockId, CcpBlockConfig>,
-  hasSelectedCenter: boolean
-): CcpBlockId[] {
-  return CCP_BLOCK_ORDER.filter((id) => {
-    const cfg = blocks[id];
-    if (!cfg?.visible) return false;
-    const scope = CCP_BLOCK_META[id].scope;
-    if (scope === 'ALL') return true;
-    if (scope === 'GLOBAL') return !hasSelectedCenter;
-    return hasSelectedCenter;
+  addId: CcpBlockId,
+  dropX?: number,
+  dropY?: number
+): Record<CcpBlockId, CcpBlockConfig> {
+  const existingVisible = CCP_BLOCK_ORDER.filter((id) => blocks[id].visible && id !== addId).map(
+    (id) => blocks[id]
+  );
+  const target = blocks[addId];
+  const defW = addId === 'kpi' ? 12 : existingVisible.length === 0 ? 12 : clampNum(target.w || 6, 4, 12);
+  const defH = addId === 'kpi' ? 2 : clampNum(target.h || 5, 3, 10);
+
+  let chosenX = 0;
+  let chosenY = 0;
+
+  if (typeof dropX === 'number' && typeof dropY === 'number') {
+    chosenX = clampNum(dropX, 0, CCP_GRID_COLS - defW);
+    chosenY = Math.max(0, Math.round(dropY));
+  } else {
+    // Auto-place into earliest non-overlapping slot across rows so blocks fill rectangle tightly
+    let maxY = 0;
+    for (const b of existingVisible) {
+      if (b.y + b.h > maxY) maxY = b.y + b.h;
+    }
+    let placed = false;
+    for (let y = 0; y <= maxY && !placed; y++) {
+      for (let x = 0; x <= CCP_GRID_COLS - defW; x += 2) {
+        const cand = { x, y, w: defW, h: defH };
+        if (!existingVisible.some((b) => rectsOverlap(cand, b))) {
+          chosenX = x;
+          chosenY = y;
+          placed = true;
+          break;
+        }
+      }
+    }
+    if (!placed) {
+      chosenX = 0;
+      chosenY = maxY;
+    }
+  }
+
+  const nextBlock: CcpBlockConfig = clampBlockRect({
+    ...target,
+    visible: true,
+    x: chosenX,
+    y: chosenY,
+    w: defW,
+    h: defH,
   });
+
+  const allNext = [...existingVisible, nextBlock];
+  const resolved = resolveCollisions(allNext, addId);
+  const out = { ...blocks };
+  for (const r of resolved) out[r.id] = r;
+  return out;
+}
+
+export function removeBlockFromWorkspace(
+  blocks: Record<CcpBlockId, CcpBlockConfig>,
+  removeId: CcpBlockId
+): Record<CcpBlockId, CcpBlockConfig> {
+  const out = {
+    ...blocks,
+    [removeId]: { ...blocks[removeId], visible: false },
+  };
+  const remaining = CCP_BLOCK_ORDER.filter((id) => out[id].visible).map((id) => out[id]);
+  const compacted = compactVertical(remaining);
+  for (const r of compacted) out[r.id] = r;
+  return out;
+}
+
+export function getVisibleBlockIds(blocks: Record<CcpBlockId, CcpBlockConfig>): CcpBlockId[] {
+  return CCP_BLOCK_ORDER.filter((id) => blocks[id]?.visible);
 }
 
 export function computeVisualLayout(
@@ -438,76 +444,12 @@ export function computeVisualLayout(
   const activeList = activeIds.map((id) => blocks[id]);
   const compacted = compactVertical(resolveCollisions(activeList));
   const rects = new Map<CcpBlockId, { x: number; y: number; w: number; h: number }>();
-  let maxRow = 4;
+  let maxRow = 2;
   for (const b of compacted) {
     rects.set(b.id, { x: b.x, y: b.y, w: b.w, h: b.h });
     if (b.y + b.h > maxRow) maxRow = b.y + b.h;
   }
   return { rects, maxRow };
-}
-
-export function applyWorkspacePreset(
-  presetId: CcpWorkspacePresetId,
-  current: CcpWorkspaceConfig
-): CcpWorkspaceConfig {
-  const nextBlocks = { ...current.blocks };
-  const setPos = (id: CcpBlockId, visible: boolean, x: number, y: number, w: number, h: number) => {
-    nextBlocks[id] = clampBlockRect({
-      ...nextBlocks[id],
-      visible,
-      x,
-      y,
-      w,
-      h,
-    });
-  };
-
-  if (presetId === 'standard-2x2') {
-    setPos('kpi', true, 0, 0, 12, 2);
-    setPos('centers', true, 0, 2, 12, 9);
-    setPos('queues', true, 0, 2, 6, 5);
-    setPos('agents', true, 6, 2, 6, 5);
-    setPos('calls', true, 0, 7, 6, 4);
-    setPos('sla', true, 6, 7, 6, 4);
-    return { ...current, compactMode: false, fillWindow: true, blocks: nextBlocks };
-  }
-
-  if (presetId === 'agents-focus') {
-    setPos('kpi', true, 0, 0, 12, 2);
-    setPos('centers', true, 0, 2, 12, 9);
-    setPos('agents', true, 0, 2, 7, 9);
-    setPos('queues', true, 7, 2, 5, 5);
-    setPos('sla', true, 7, 7, 5, 4);
-    setPos('calls', false, 0, 11, 6, 4);
-    return { ...current, compactMode: false, fillWindow: true, blocks: nextBlocks };
-  }
-
-  if (presetId === 'widget-agents-only') {
-    setPos('kpi', false, 0, 0, 12, 2);
-    setPos('centers', true, 0, 0, 12, 10);
-    setPos('queues', false, 0, 0, 12, 4);
-    setPos('calls', false, 0, 6, 6, 4);
-    setPos('sla', false, 6, 6, 6, 4);
-    nextBlocks.agents = clampBlockRect({
-      ...nextBlocks.agents,
-      visible: true,
-      x: 0,
-      y: 0,
-      w: 12,
-      h: 10,
-      rowFilter: 'ACTIVE',
-    });
-    return { ...current, compactMode: true, fillWindow: true, blocks: nextBlocks };
-  }
-
-  // widget-slim-stack
-  setPos('kpi', true, 0, 0, 12, 2);
-  setPos('centers', true, 0, 2, 12, 8);
-  setPos('queues', true, 0, 2, 12, 4);
-  setPos('agents', true, 0, 6, 12, 6);
-  setPos('calls', false, 0, 12, 12, 3);
-  setPos('sla', false, 0, 15, 12, 3);
-  return { ...current, compactMode: true, fillWindow: true, blocks: nextBlocks };
 }
 
 export function mergeCcpWorkspace(
@@ -536,20 +478,21 @@ export function mergeCcpWorkspace(
         ...db,
         ...rb,
         id,
+        hideTitleBar: Boolean(rb.hideTitleBar),
         columns: {
           ...db.columns,
           ...(rb.columns && typeof rb.columns === 'object' ? rb.columns : {}),
         },
         fontSizePx:
           typeof rb.fontSizePx === 'number' && Number.isFinite(rb.fontSizePx)
-            ? clampNum(rb.fontSizePx, 9, 24)
+            ? clampNum(rb.fontSizePx, 8, 24)
             : undefined,
       });
     }
   }
 
   return {
-    fontSizePx: typeof raw.fontSizePx === 'number' ? clampNum(raw.fontSizePx, 9, 22) : def.fontSizePx,
+    fontSizePx: typeof raw.fontSizePx === 'number' ? clampNum(raw.fontSizePx, 8, 24) : def.fontSizePx,
     fillWindow: typeof raw.fillWindow === 'boolean' ? raw.fillWindow : def.fillWindow,
     compactMode: typeof raw.compactMode === 'boolean' ? raw.compactMode : def.compactMode,
     layoutLocked: typeof raw.layoutLocked === 'boolean' ? raw.layoutLocked : def.layoutLocked,
