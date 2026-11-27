@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Filter,
   History,
   Lock,
   Pencil,
@@ -105,6 +106,39 @@ function summarizeField(lines: DialPlanLineDto[], key: keyof DialPlanLineDto): s
   return `${vals[0]} (+${vals.length - 1})`;
 }
 
+function extractNumericHyphen(raw: string, stripParens = false): string {
+  if (!raw) return '';
+  let s = raw.trim();
+  if (!s) return '';
+  if (stripParens) {
+    s = s.replace(/\([^)]*\)/g, ' ');
+  }
+  s = s.replace(/[A-Za-z_#]+\d+/g, ' ');
+  s = s.replace(/(\d)\s*[~～]+\s*-?\s*(\d)/g, '$1-$2');
+  s = s.replace(/(\d)\s+-\s+(\d)/g, '$1-$2');
+  const m = s.match(/\d+(?:-\d+)*/);
+  return m ? m[0] : '';
+}
+
+function summarizeNumericField(
+  lines: DialPlanLineDto[],
+  key: 'mainNumber' | 'entityNo' | 'agentPg' | 'phoneExt' | 'loginId'
+): { text: string; tooltip: string } {
+  const rawVals = Array.from(
+    new Set(lines.map((l) => (l[key] || '').trim()).filter(Boolean))
+  );
+  const tooltip = rawVals.join(' / ');
+  const cleanVals = Array.from(
+    new Set(
+      lines
+        .map((l) => extractNumericHyphen(l[key] || '', key === 'entityNo'))
+        .filter(Boolean)
+    )
+  );
+  if (cleanVals.length === 0) return { text: '-', tooltip };
+  return { text: cleanVals[0], tooltip };
+}
+
 export const DialPlanPage: React.FC<Props> = ({
   customers,
   isVisible,
@@ -132,11 +166,22 @@ export const DialPlanPage: React.FC<Props> = ({
   const [subTab, setSubTab] = useState<'dialplan' | 'pri' | 'ivr' | 'hw'>('dialplan');
   const [statusFilter, setStatusFilter] = useState<'active' | 'test' | 'closed' | 'all'>('active');
   const [dvgBand, setDvgBand] = useState<'all' | '700' | '800' | '900' | '1800'>('all');
-  const [locFilter, setLocFilter] = useState('ALL');
+  const [selectedLocations, setSelectedLocations] = useState<string[] | null>(null);
+  const [locSearch, setLocSearch] = useState('');
+  const [apShowUsed, setApShowUsed] = useState(true);
+  const [apShowUnused, setApShowUnused] = useState(true);
+  const [openColFilter, setOpenColFilter] = useState<{
+    col: 'location' | 'ap';
+    top: number;
+    left: number;
+  } | null>(null);
   const [search, setSearch] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
+  const outerWrapRef = useRef<HTMLDivElement>(null);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
+  const [outerWrapWidth, setOuterWrapWidth] = useState<number>(0);
 
   const fetchDb = useCallback(async () => {
     setLoading(true);
@@ -253,6 +298,40 @@ export const DialPlanPage: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isVisible, editMode, undoStack.length, redoStack.length, dirty, handleUndo, handleRedo, handleSaveAll]);
 
+  useEffect(() => {
+    const el = outerWrapRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0) setOuterWrapWidth(el.clientWidth);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [loading, db, subTab]);
+
+  useEffect(() => {
+    if (!openColFilter) return;
+    const onDown = (e: MouseEvent) => {
+      if (filterPopoverRef.current && !filterPopoverRef.current.contains(e.target as Node)) {
+        setOpenColFilter(null);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenColFilter(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [openColFilter]);
+
   const counts = useMemo(() => {
     const centers = db?.centers || [];
     return {
@@ -265,18 +344,79 @@ export const DialPlanPage: React.FC<Props> = ({
 
   const locations = useMemo(() => {
     const set = new Set<string>();
+    let hasBlank = false;
     (db?.centers || []).forEach((c) => {
-      if (c.location?.trim()) set.add(c.location.trim());
+      const loc = (c.location || '').trim();
+      if (loc) set.add(loc);
+      else hasBlank = true;
     });
-    return Array.from(set).sort();
+    const list = Array.from(set).sort();
+    if (hasBlank) list.push('(미지정)');
+    return list;
   }, [db]);
+
+  const apCounts = useMemo(() => {
+    let used = 0;
+    let unused = 0;
+    (db?.centers || []).forEach((c) => {
+      if (statusFilter !== 'all' && c.status !== statusFilter) return;
+      if ((c.apUrl || '').trim()) used++;
+      else unused++;
+    });
+    return { used, unused };
+  }, [db, statusFilter]);
+
+  const hasActiveFilter =
+    statusFilter !== 'active' ||
+    selectedLocations !== null ||
+    !apShowUsed ||
+    !apShowUnused ||
+    dvgBand !== 'all' ||
+    search.trim() !== '';
+
+  const resetAllFilters = () => {
+    setStatusFilter('active');
+    setSelectedLocations(null);
+    setLocSearch('');
+    setApShowUsed(true);
+    setApShowUnused(true);
+    setDvgBand('all');
+    setSearch('');
+    setOpenColFilter(null);
+  };
+
+  const toggleLocationValue = (locVal: string) => {
+    const current = selectedLocations === null ? [...locations] : [...selectedLocations];
+    const next = current.includes(locVal)
+      ? current.filter((x) => x !== locVal)
+      : [...current, locVal];
+    setSelectedLocations(next.length === locations.length ? null : next);
+  };
+
+  const toggleColFilterMenu = (col: 'location' | 'ap', e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setOpenColFilter((prev) =>
+      prev && prev.col === col
+        ? null
+        : {
+            col,
+            top: Math.min(rect.bottom + 4, window.innerHeight - 320),
+            left: Math.min(Math.max(8, rect.left - 80), window.innerWidth - 260),
+          }
+    );
+  };
 
   const filteredCenters = useMemo(() => {
     if (!db) return [];
     const q = search.trim().toLowerCase();
     return db.centers.filter((c) => {
       if (statusFilter !== 'all' && c.status !== statusFilter) return false;
-      if (locFilter !== 'ALL' && (c.location || '').trim() !== locFilter) return false;
+      const locLabel = (c.location || '').trim() || '(미지정)';
+      if (selectedLocations !== null && !selectedLocations.includes(locLabel)) return false;
+      const hasAp = Boolean((c.apUrl || '').trim());
+      if (hasAp && !apShowUsed) return false;
+      if (!hasAp && !apShowUnused) return false;
       if (!q) return true;
       if (
         c.project.toLowerCase().includes(q) ||
@@ -291,7 +431,7 @@ export const DialPlanPage: React.FC<Props> = ({
         Object.values(ln).some((v) => String(v || '').toLowerCase().includes(q))
       );
     });
-  }, [db, statusFilter, locFilter, search]);
+  }, [db, statusFilter, selectedLocations, apShowUsed, apShowUnused, search]);
 
   const filteredPri = useMemo(() => {
     if (!db) return [];
@@ -677,14 +817,25 @@ export const DialPlanPage: React.FC<Props> = ({
           )}
 
           {subTab === 'dialplan' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>위치</span>
-              <select className="select sm" style={{ width: 140 }} value={locFilter} onChange={(e) => setLocFilter(e.target.value)}>
-                <option value="ALL">전체 위치</option>
-                {locations.map((l) => (
-                  <option key={l} value={l}>{l}</option>
-                ))}
-              </select>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+              {selectedLocations !== null && (
+                <button
+                  className="btn xs primary"
+                  onClick={() => setSelectedLocations(null)}
+                  title="위치 필터 해제"
+                >
+                  위치: {selectedLocations.length}개 선택 ×
+                </button>
+              )}
+              {(!apShowUsed || !apShowUnused) && (
+                <button
+                  className="btn xs primary"
+                  onClick={() => { setApShowUsed(true); setApShowUnused(true); }}
+                  title="AP 필터 해제"
+                >
+                  AP: {apShowUsed && !apShowUnused ? '사용만' : !apShowUsed && apShowUnused ? '미사용만' : '없음'} ×
+                </button>
+              )}
             </div>
           )}
 
@@ -700,9 +851,14 @@ export const DialPlanPage: React.FC<Props> = ({
                 placeholder="센터명, 대표번호, 착신, RSI, PG, 내선, Entity 검색"
               />
             </div>
-            {search && (
-              <button className="btn sm" onClick={() => setSearch('')}>초기화</button>
-            )}
+            <button
+              className={`btn sm ${hasActiveFilter ? 'warn' : ''}`}
+              disabled={!hasActiveFilter}
+              onClick={resetAllFilters}
+              title="상태(운영 중), 위치, AP, 검색어를 기본 상태로 초기화"
+            >
+              <RotateCcw size={12} /> 필터 초기화
+            </button>
           </div>
         </div>
 
@@ -715,19 +871,32 @@ export const DialPlanPage: React.FC<Props> = ({
       </div>
 
       {/* Main Content */}
-      <div style={{ flex: 1, minHeight: 0, margin: '0 12px 12px', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, margin: '0 12px 12px', display: 'flex', flexDirection: 'column' }}>
         {loading || !db ? (
           <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
             선번장 데이터베이스 불러오는 중...
           </div>
         ) : subTab === 'dialplan' ? (
-          <div className="table-wrap" style={{ flex: 1 }}>
+          <div ref={outerWrapRef} className="table-wrap" style={{ flex: 1, minWidth: 0 }}>
             <table className="data-table centered">
               <thead>
                 <tr>
                   <th style={{ width: 32 }}></th>
                   <th>상태</th>
-                  <th>위치</th>
+                  <th>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span>위치</span>
+                      <button
+                        type="button"
+                        className={`btn xs ${selectedLocations !== null ? 'primary' : ''}`}
+                        style={{ height: 19, padding: '0 4px' }}
+                        onClick={(e) => toggleColFilterMenu('location', e)}
+                        title="위치별 필터 (엑셀 필터)"
+                      >
+                        <Filter size={10} />
+                      </button>
+                    </div>
+                  </th>
                   <th>프로젝트 (센터명)</th>
                   <th>세부업무</th>
                   <th>대표번호</th>
@@ -737,13 +906,31 @@ export const DialPlanPage: React.FC<Props> = ({
                   <th>Login-ID</th>
                   <th>라인</th>
                   <th>Config 연동</th>
-                  <th>AP</th>
+                  <th>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span>AP</span>
+                      <button
+                        type="button"
+                        className={`btn xs ${!apShowUsed || !apShowUnused ? 'primary' : ''}`}
+                        style={{ height: 19, padding: '0 4px' }}
+                        onClick={(e) => toggleColFilterMenu('ap', e)}
+                        title="AP 사용 여부 필터 (엑셀 필터)"
+                      >
+                        <Filter size={10} />
+                      </button>
+                    </div>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {filteredCenters.map((c) => {
                   const isExp = Boolean(expandedIds[c.id]);
                   const lines = c.lines || [];
+                  const mainNum = summarizeNumericField(lines, 'mainNumber');
+                  const entityNum = summarizeNumericField(lines, 'entityNo');
+                  const agentPgNum = summarizeNumericField(lines, 'agentPg');
+                  const phoneExtNum = summarizeNumericField(lines, 'phoneExt');
+                  const loginIdNum = summarizeNumericField(lines, 'loginId');
                   return (
                     <React.Fragment key={c.id}>
                       <tr
@@ -759,11 +946,11 @@ export const DialPlanPage: React.FC<Props> = ({
                         <td>{c.location || '-'}</td>
                         <td style={{ fontWeight: 700 }}>{c.project}</td>
                         <td>{summarizeField(lines, 'subTask')}</td>
-                        <td className="mono">{summarizeField(lines, 'mainNumber')}</td>
-                        <td className="mono">{summarizeField(lines, 'entityNo')}</td>
-                        <td className="mono">{summarizeField(lines, 'agentPg')}</td>
-                        <td className="mono">{summarizeField(lines, 'phoneExt')}</td>
-                        <td className="mono">{summarizeField(lines, 'loginId')}</td>
+                        <td className="mono" title={mainNum.tooltip}>{mainNum.text}</td>
+                        <td className="mono" title={entityNum.tooltip}>{entityNum.text}</td>
+                        <td className="mono" title={agentPgNum.tooltip}>{agentPgNum.text}</td>
+                        <td className="mono" title={phoneExtNum.tooltip}>{phoneExtNum.text}</td>
+                        <td className="mono" title={loginIdNum.tooltip}>{loginIdNum.text}</td>
                         <td className="mono">{lines.length}</td>
                         <td>
                           {c.cmCustomerName ? (
@@ -812,8 +999,19 @@ export const DialPlanPage: React.FC<Props> = ({
                       {/* INLINE EXPAND DETAIL PANEL */}
                       {isExp && (
                         <tr>
-                          <td colSpan={13} style={{ padding: 10, background: 'var(--app-bg)', textAlign: 'left' }}>
-                            <div className="card" style={{ borderColor: 'var(--primary)' }}>
+                          <td colSpan={13} style={{ padding: 0, background: 'var(--app-bg)', textAlign: 'left' }}>
+                            <div
+                              style={{
+                                position: 'sticky',
+                                left: 0,
+                                width: outerWrapWidth ? `${Math.max(360, outerWrapWidth - 4)}px` : '100%',
+                                maxWidth: '100%',
+                                padding: 10,
+                                boxSizing: 'border-box',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <div className="card" style={{ borderColor: 'var(--primary)', width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
                               <div
                                 style={{
                                   display: 'flex',
@@ -946,8 +1144,8 @@ export const DialPlanPage: React.FC<Props> = ({
                               </div>
 
                               {/* 24-column Detail Line Table with Vertical Identical Cell Merge in View Mode */}
-                              <div className="table-wrap" style={{ maxHeight: 420 }}>
-                                <table className="data-table">
+                              <div className="table-wrap" style={{ maxHeight: 420, width: '100%', overflowX: 'auto', overflowY: 'auto' }}>
+                                <table className="data-table" style={{ width: 'max-content', minWidth: '100%' }}>
                                   <thead>
                                     <tr>
                                       <th style={{ width: 34 }}>#</th>
@@ -1040,6 +1238,7 @@ export const DialPlanPage: React.FC<Props> = ({
                                   </tbody>
                                 </table>
                               </div>
+                            </div>
                             </div>
                           </td>
                         </tr>
@@ -1269,6 +1468,113 @@ export const DialPlanPage: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* Excel-Style Column AutoFilter Popover */}
+      {openColFilter && (
+        <div
+          ref={filterPopoverRef}
+          className="card"
+          style={{
+            position: 'fixed',
+            top: openColFilter.top,
+            left: openColFilter.left,
+            width: 248,
+            zIndex: 1000,
+            padding: 10,
+            boxShadow: '0 12px 28px rgba(0,0,0,0.28)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {openColFilter.col === 'location' ? (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 700, fontSize: 12 }}>위치 필터 (Excel)</span>
+                <button className="btn xs" onClick={() => setSelectedLocations(null)}>전체</button>
+              </div>
+              <input
+                className="input sm"
+                value={locSearch}
+                onChange={(e) => setLocSearch(e.target.value)}
+                placeholder="위치 검색..."
+                autoFocus
+              />
+              <div style={{ maxHeight: 210, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer', paddingBottom: 4, borderBottom: '1px solid var(--border)' }}>
+                  <input
+                    type="checkbox"
+                    checked={selectedLocations === null || selectedLocations.length === locations.length}
+                    onChange={(e) => setSelectedLocations(e.target.checked ? null : [])}
+                  />
+                  (모두 선택 · {locations.length})
+                </label>
+                {locations
+                  .filter((l) => !locSearch.trim() || l.toLowerCase().includes(locSearch.trim().toLowerCase()))
+                  .map((loc) => {
+                    const checked = selectedLocations === null || selectedLocations.includes(loc);
+                    return (
+                      <label key={loc} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleLocationValue(loc)}
+                        />
+                        <span>{loc}</span>
+                      </label>
+                    );
+                  })}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 5 }}>
+                <button className="btn xs" onClick={() => { setSelectedLocations(null); setLocSearch(''); }}>
+                  필터 해제
+                </button>
+                <button className="btn xs primary" onClick={() => setOpenColFilter(null)}>확인</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 700, fontSize: 12 }}>AP 사용 여부 필터</span>
+                <button className="btn xs" onClick={() => { setApShowUsed(true); setApShowUnused(true); }}>전체</button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, border: '1px solid var(--border)', borderRadius: 6, padding: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, cursor: 'pointer' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={apShowUsed}
+                      onChange={(e) => setApShowUsed(e.target.checked)}
+                    />
+                    사용 (AP 링크 있음)
+                  </span>
+                  <span className="chip">{apCounts.used}</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, cursor: 'pointer' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={apShowUnused}
+                      onChange={(e) => setApShowUnused(e.target.checked)}
+                    />
+                    미사용 (AP 없음)
+                  </span>
+                  <span className="chip">{apCounts.unused}</span>
+                </label>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 5 }}>
+                <button
+                  className="btn xs"
+                  onClick={() => { setApShowUsed(true); setApShowUnused(true); }}
+                >
+                  필터 해제
+                </button>
+                <button className="btn xs primary" onClick={() => setOpenColFilter(null)}>확인</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 };
