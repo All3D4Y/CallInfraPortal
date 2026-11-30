@@ -294,6 +294,25 @@ export const ProvisionPage: React.FC<Props> = ({
   // Step 1: Center
   const [selectedCustomerName, setSelectedCustomerName] = useState('');
   const [showCenterPaths, setShowCenterPaths] = useState(false);
+  const centerPathsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showCenterPaths) return;
+    const handleDown = (e: MouseEvent) => {
+      if (centerPathsRef.current && !centerPathsRef.current.contains(e.target as Node)) {
+        setShowCenterPaths(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowCenterPaths(false);
+    };
+    document.addEventListener('mousedown', handleDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [showCenterPaths]);
 
   // OXE SSH live config status
   const [sshStatus, setSshStatus] = useState<OxeSshStatusResponse | null>(null);
@@ -1289,14 +1308,34 @@ export const ProvisionPage: React.FC<Props> = ({
                 ))}
               </select>
 
-              <button
-                type="button"
-                className={`btn xs ${showCenterPaths ? 'primary' : ''}`}
-                onClick={() => setShowCenterPaths((v) => !v)}
-              >
-                <FolderCog size={12} />
-                <span>센터 경로</span>
-              </button>
+              <div className="prov-path-anchor" ref={centerPathsRef}>
+                <button
+                  type="button"
+                  className={`btn xs ${showCenterPaths ? 'primary' : ''}`}
+                  onClick={() => setShowCenterPaths((v) => !v)}
+                >
+                  <FolderCog size={12} />
+                  <span>센터 경로</span>
+                </button>
+
+                {showCenterPaths && (
+                  <div className="prov-path-bubble" role="dialog" aria-label="Genesys Config 저장 경로">
+                    <span className="prov-path-bubble-arrow" aria-hidden="true" />
+                    <div className="prov-path-bubble-head">
+                      <strong>{selectedCustomer.name} — Genesys Config 저장 경로</strong>
+                      <button type="button" className="btn xs" onClick={() => setShowCenterPaths(false)}>
+                        <X size={11} /> 닫기
+                      </button>
+                    </div>
+                    <div className="prov-path-bubble-body mono">
+                      <div>• Agent DN: {(selectedCustomer.agentDn || []).join(' > ') || '-'}</div>
+                      <div>• Place: {(selectedCustomer.place || []).join(' > ') || '-'}</div>
+                      <div>• Agent Login: {(selectedCustomer.agentLogin || []).join(' > ') || '-'}</div>
+                      <div>• ACD Position: {(selectedCustomer.acdPosition || []).join(' > ') || '-'}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -1328,23 +1367,6 @@ export const ProvisionPage: React.FC<Props> = ({
           <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCustomerName} />
         ) : (
           <div className={`prov-flow-stack${isFlowCompleted ? ' is-completed' : ''}`}>
-            {/* Optional Config Path Drawer (Hidden unless requested) */}
-            {showCenterPaths && (
-              <div className="card prov-step-card prov-path-drawer" style={{ background: 'var(--surface-alt)', padding: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong style={{ fontSize: 12.5 }}>{selectedCustomer.name} — Genesys Config 저장 경로</strong>
-                  <button type="button" className="btn xs" onClick={() => setShowCenterPaths(false)}>
-                    <X size={11} /> 닫기
-                  </button>
-                </div>
-                <div className="mono" style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.55 }}>
-                  <div>• Agent DN: {(selectedCustomer.agentDn || []).join(' > ') || '-'}</div>
-                  <div>• Place: {(selectedCustomer.place || []).join(' > ') || '-'}</div>
-                  <div>• Agent Login: {(selectedCustomer.agentLogin || []).join(' > ') || '-'}</div>
-                  <div>• ACD Position: {(selectedCustomer.acdPosition || []).join(' > ') || '-'}</div>
-                </div>
-              </div>
-            )}
 
             {/* STEP 2: Number Input (Editable in 'input' flow -> Compact numbers-only bar once advanced) */}
             {flow === 'input' ? (
