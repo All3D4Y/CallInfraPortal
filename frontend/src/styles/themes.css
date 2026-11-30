@@ -3094,6 +3094,8 @@ td.is-dirty-cell .input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   padding: 5px 11px;
   border-radius: 8px;
   border: 1px solid var(--border, #e2e8f0);
@@ -3102,6 +3104,12 @@ td.is-dirty-cell .input {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+.person-center-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .person-view-tabs {
@@ -3222,7 +3230,7 @@ td.is-dirty-cell .input {
   border-radius: 12px;
   background: var(--bg-soft, #f8fafc);
   padding: 14px;
-  max-height: 540px;
+  min-height: 260px;
   overflow: auto;
 }
 
@@ -3239,6 +3247,8 @@ td.is-dirty-cell .input {
   align-items: center;
   text-align: center;
   gap: 7px;
+  min-width: 0;
+  overflow: hidden;
   padding: 18px 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border, #e2e8f0);
@@ -3344,6 +3354,8 @@ td.is-dirty-cell .input {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
   padding: 14px;
   border-radius: 12px;
   border: 1px solid var(--border, #e2e8f0);
@@ -3436,28 +3448,108 @@ td.is-dirty-cell .input {
   gap: 8px;
 }
 
-/* ==================== CM Properties Style Modal ==================== */
-.person-prop-modal {
-  max-width: 520px;
-}
-
-.person-prop-header-wrap {
-  display: flex;
+/* ==================== Person Sub-Header Centered CTA ==================== */
+.sub-header.person-sub-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 12px;
 }
 
+.sub-header.person-sub-header .block-title-group {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sub-header.person-sub-header .block-title,
+.sub-header.person-sub-header .prov-center-back-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.person-sub-header-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.person-sub-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .sub-header.person-sub-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .person-sub-header-center {
+    order: 3;
+    width: 100%;
+  }
+
+  .person-sub-header-right {
+    display: none;
+  }
+}
+
+/* ==================== CM Properties Style Modal ==================== */
+.person-prop-modal {
+  width: 560px;
+  max-width: 94vw;
+}
+
+.person-prop-modal .modal-header {
+  height: auto;
+  min-height: 64px;
+  padding: 14px 18px;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.person-prop-modal .modal-header .btn {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.person-prop-modal .modal-body {
+  padding: 16px 18px 18px;
+}
+
+.person-prop-modal .modal-footer {
+  padding: 12px 18px;
+}
+
+.person-prop-header-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.person-prop-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .person-prop-title {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--text, #0f172a);
-  line-height: 1.3;
+  line-height: 1.38;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .person-prop-subtitle {
   font-size: 12px;
   color: var(--text-muted, #64748b);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .person-prop-fieldset {

@@ -324,7 +324,7 @@ interface PropertyModalState {
   const [existingList, setExistingList] = useState<EditablePersonRow[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Record<string, boolean>>({});
   const [manageFilter, setManageFilter] = useState('');
-  const [viewMode, setViewMode] = useState<PersonViewMode>('excel');
+  const [viewMode, setViewMode] = useState<PersonViewMode>('icon');
   const [propertyModal, setPropertyModal] = useState<PropertyModalState | null>(null);
   const [propertySaving, setPropertySaving] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -1306,9 +1306,9 @@ interface PropertyModalState {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Top Sub-Header: Default View = Person 조회 + '+ Person 등록' */}
-      <div className="sub-header">
-        <div className="block-title-group">
+      {/* Top Sub-Header: Default View = Person 조회 + Center 'Person 신규 등록' */}
+      <div className="sub-header person-sub-header">
+        <div className="block-title-group" style={{ minWidth: 0 }}>
           <span className="block-accent" />
           <span className="block-title">Person 조회</span>
 
@@ -1336,13 +1336,15 @@ interface PropertyModalState {
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="person-sub-header-center">
           <button type="button" className="person-register-cta" onClick={openCreateModal}>
             <UserPlus size={15} strokeWidth={2.3} />
             <span>Person 신규 등록</span>
             <Sparkles size={13} />
           </button>
         </div>
+
+        <div className="person-sub-header-right" aria-hidden="true" />
       </div>
 
       {/* Main Content Area = Person 조회 */}
@@ -1386,15 +1388,6 @@ interface PropertyModalState {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={viewMode === 'excel'}
-                    className={`person-view-tab ${viewMode === 'excel' ? 'is-active' : ''}`}
-                    onClick={() => setViewMode('excel')}
-                  >
-                    <Table2 size={13} /> 엑셀
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
                     aria-selected={viewMode === 'icon'}
                     className={`person-view-tab ${viewMode === 'icon' ? 'is-active' : ''}`}
                     onClick={() => setViewMode('icon')}
@@ -1409,6 +1402,15 @@ interface PropertyModalState {
                     onClick={() => setViewMode('card')}
                   >
                     <CreditCard size={13} /> 프로필 카드
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'excel'}
+                    className={`person-view-tab ${viewMode === 'excel' ? 'is-active' : ''}`}
+                    onClick={() => setViewMode('excel')}
+                  >
+                    <Table2 size={13} /> 엑셀
                   </button>
                 </div>
                 <span className="pill neutral">
@@ -2540,7 +2542,7 @@ interface PropertyModalState {
                 <div className={`person-cm-avatar ${propertyModal.isAgent ? 'is-agent' : 'is-general'}`}>
                   {propertyModal.isAgent ? <Headphones size={20} /> : <User size={20} />}
                 </div>
-                <div>
+                <div className="person-prop-header-text">
                   <div className="person-prop-title">
                     {propertyModal.firstName || propertyModal.userName}{' '}
                     {propertyModal.lastName ? `${propertyModal.lastName} ` : ''}
