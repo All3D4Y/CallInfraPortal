@@ -1,6 +1,7 @@
 package com.gcti.portal.controller;
 
 import com.gcti.portal.dto.AuthDtos.ChangePasswordRequest;
+import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
 import com.gcti.portal.dto.AuthDtos.LoginResponse;
@@ -12,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +37,13 @@ public class AuthController {
     @PostMapping("/auth/login")
     public LoginResponse login(@RequestBody LoginRequest req) {
         return authService.login(req);
+    }
+
+    @PostMapping("/auth/complete-initial-password")
+    public LoginResponse completeInitialPassword(
+            Authentication auth,
+            @RequestBody CompleteInitialPasswordRequest req) {
+        return authService.completeInitialPassword(String.valueOf(auth.getPrincipal()), req);
     }
 
     @GetMapping("/auth/me")
@@ -71,5 +80,11 @@ public class AuthController {
     @PutMapping("/users/{id}")
     public UserInfoDto updateUser(@PathVariable long id, @RequestBody UpdateUserRequest req) {
         return authService.updateUser(id, req);
+    }
+
+    @DeleteMapping("/users/{id}")
+    public Map<String, Object> deleteUser(Authentication auth, @PathVariable long id) {
+        authService.deleteUser(id, auth != null ? String.valueOf(auth.getPrincipal()) : "");
+        return Collections.singletonMap("deleted", Boolean.TRUE);
     }
 }

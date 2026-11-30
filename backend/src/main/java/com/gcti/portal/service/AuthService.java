@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gcti.portal.config.JwtTokenProvider;
 import com.gcti.portal.dto.AuthDtos.ChangePasswordRequest;
+import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
 import com.gcti.portal.dto.AuthDtos.LoginResponse;
@@ -24,6 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
+
+    private static final String INITIAL_PASSWORD_MARKER = "__INITIAL_PASSWORD_PENDING__";
+    private static final String USER_SELECT_COLS =
+            "SELECT id, username, %s AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, must_change_password, last_login_at, created_at FROM users ";
 
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwordEncoder;
@@ -69,12 +74,12 @@ public class AuthService {
     }
 
     public LoginResponse login(LoginRequest req) {
-        if (req == null || isBlank(req.username) || isBlank(req.password)) {
-            throw new IllegalArgumentException("아이디와 비밀번호를 입력하세요.");
+        if (req == null || isBlank(req.username)) {
+            throw new IllegalArgumentException("아이디를 입력하세요.");
         }
         String uname = req.username.trim();
         List<UserRow> found = jdbc.query(
-                "SELECT id, username, password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE username = ?",
+                String.format(USER_SELECT_COLS, "password_hash") + "WHERE username = ?",
                 this::mapUserRow,
                 uname);
 
@@ -87,9 +92,29 @@ public class AuthService {
             auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "", "비활성화된 계정", null);
             throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
         }
+
+        if (INITIAL_PASSWORD_MARKER.equals(user.passwordHash)) {
+            LoginResponse resp = new LoginResponse();
+            resp.requirePasswordSetup = true;
+            resp.setupToken = jwtProvider.generatePasswordSetupToken(user.username, user.role, user.displayName);
+            resp.user = toDto(user);
+            return resp;
+        }
+
+        if (isBlank(req.password)) {
+            throw new IllegalArgumentException("비밀번호를 입력하세요.");
+        }
         if (!passwordEncoder.matches(req.password, user.passwordHash)) {
             auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "", "비밀번호 불일치", null);
             throw new IllegalArgumentException("아이디 또는 비밀번호가 올바르지 않습니다.");
+        }
+
+        if (user.mustChangePassword) {
+            LoginResponse resp = new LoginResponse();
+            resp.requirePasswordSetup = true;
+            resp.setupToken = jwtProvider.generatePasswordSetupToken(user.username, user.role, user.displayName);
+            resp.user = toDto(user);
+            return resp;
         }
 
         jdbc.update("UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE id = ?", user.id);
@@ -104,9 +129,49 @@ public class AuthService {
         return resp;
     }
 
+    @Transactional
+    public LoginResponse completeInitialPassword(String username, CompleteInitialPasswordRequest req) {
+        if (isBlank(username) || "anonymousUser".equals(username)) {
+            throw new IllegalArgumentException("인증 정보가 유효하지 않습니다.");
+        }
+        if (req == null || isBlank(req.newPassword) || req.newPassword.trim().length() < 6) {
+            throw new IllegalArgumentException("새 비밀번호는 6자 이상이어야 합니다.");
+        }
+        String uname = username.trim();
+        List<UserRow> found = jdbc.query(
+                String.format(USER_SELECT_COLS, "password_hash") + "WHERE username = ?",
+                this::mapUserRow,
+                uname);
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
+        }
+        UserRow user = found.get(0);
+        if (!user.isActive) {
+            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
+        }
+        if (!user.mustChangePassword && !INITIAL_PASSWORD_MARKER.equals(user.passwordHash)) {
+            throw new IllegalStateException("이미 초기 비밀번호 설정이 완료된 계정입니다. 일반 로그인을 이용해 주세요.");
+        }
+
+        String nextHash = passwordEncoder.encode(req.newPassword.trim());
+        jdbc.update(
+                "UPDATE users SET password_hash = ?, must_change_password = FALSE, last_login_at = NOW(), updated_at = NOW() WHERE id = ?",
+                nextHash, user.id);
+        user.mustChangePassword = false;
+        user.lastLoginAt = new Timestamp(System.currentTimeMillis());
+
+        auditService.recordWithOperator(user.username, "UPDATE", "Auth", "User", user.username, "", "", "최초 로그인 비밀번호 설정 완료", null);
+        auditService.recordWithOperator(user.username, "LOGIN", "Auth", "User", user.username, "", "", "로그인 성공 (" + user.role + ")", null);
+
+        LoginResponse resp = new LoginResponse();
+        resp.token = jwtProvider.generateToken(user.username, user.role, user.displayName);
+        resp.user = toDto(user);
+        return resp;
+    }
+
     public UserInfoDto getUserInfo(String username) {
         List<UserRow> found = jdbc.query(
-                "SELECT id, username, password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE username = ?",
+                String.format(USER_SELECT_COLS, "''") + "WHERE username = ?",
                 this::mapUserRow,
                 username);
         if (found.isEmpty()) throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
@@ -121,7 +186,7 @@ public class AuthService {
             return sc;
         }
         List<UserRow> found = jdbc.query(
-                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE username = ?",
+                String.format(USER_SELECT_COLS, "''") + "WHERE username = ?",
                 this::mapUserRow,
                 username.trim());
         if (found.isEmpty()) {
@@ -132,7 +197,7 @@ public class AuthService {
         sc.role = row.role != null ? row.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
         sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
         sc.allowAgentGroup = row.allowAgentGroup;
-        sc.restrictToAssigned = "STAFF".equals(sc.role) || (!"ADMIN".equals(sc.role) && row.restrictToAssigned);
+        sc.restrictToAssigned = "STAFF".equals(sc.role) || (!"ADMIN".equals(sc.role) && !"OPERATOR".equals(sc.role) && row.restrictToAssigned);
         return sc;
     }
 
@@ -141,45 +206,58 @@ public class AuthService {
         if (req == null || isBlank(req.currentPassword) || isBlank(req.newPassword)) {
             throw new IllegalArgumentException("현재 비밀번호와 새 비밀번호를 입력하세요.");
         }
-        if (req.newPassword.length() < 6) {
+        if (req.newPassword.trim().length() < 6) {
             throw new IllegalArgumentException("새 비밀번호는 6자 이상이어야 합니다.");
         }
         String hash = jdbc.queryForObject("SELECT password_hash FROM users WHERE username = ?", String.class, username);
-        if (hash == null || !passwordEncoder.matches(req.currentPassword, hash)) {
+        if (hash == null || INITIAL_PASSWORD_MARKER.equals(hash) || !passwordEncoder.matches(req.currentPassword, hash)) {
             throw new IllegalArgumentException("현재 비밀번호가 일치하지 않습니다.");
         }
-        jdbc.update("UPDATE users SET password_hash = ?, updated_at = NOW() WHERE username = ?",
-                passwordEncoder.encode(req.newPassword), username);
+        jdbc.update("UPDATE users SET password_hash = ?, must_change_password = FALSE, updated_at = NOW() WHERE username = ?",
+                passwordEncoder.encode(req.newPassword.trim()), username);
         auditService.recordSimple("UPDATE", "Auth", "User", username, "", "", "비밀번호 변경");
     }
 
     public List<UserInfoDto> listUsers() {
         return jdbc.query(
-                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users ORDER BY id",
+                String.format(USER_SELECT_COLS, "''") + "ORDER BY id",
                 (rs, rn) -> toDto(mapUserRow(rs, rn)));
     }
 
     @Transactional
     public UserInfoDto createUser(CreateUserRequest req) {
-        if (req == null || isBlank(req.username) || isBlank(req.password)) {
-            throw new IllegalArgumentException("아이디와 비밀번호를 입력하세요.");
+        if (req == null || isBlank(req.username)) {
+            throw new IllegalArgumentException("아이디를 입력하세요.");
         }
         String uname = req.username.trim();
+        if (uname.length() < 4) {
+            throw new IllegalArgumentException("아이디는 최소 4자 이상이어야 합니다.");
+        }
+        String dname = !isBlank(req.displayName) ? req.displayName.trim() : uname;
+        if (dname.length() < 2) {
+            throw new IllegalArgumentException("표시 이름은 최소 2자 이상이어야 합니다.");
+        }
         Integer cnt = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?)", Integer.class, uname);
         if (cnt != null && cnt > 0) {
             throw new IllegalStateException("이미 존재하는 사용자 ID입니다: " + uname);
         }
         String role = normalizeRole(isBlank(req.role) ? "OPERATOR" : req.role);
-        String dname = isBlank(req.displayName) ? uname : req.displayName.trim();
-        String assignedJson = toJsonList(req.assignedCustomers);
-        boolean restrict = "STAFF".equals(role) || (!"ADMIN".equals(role) && Boolean.TRUE.equals(req.restrictToAssigned));
+        boolean isStaffOrLower = "STAFF".equals(role) || "VIEWER".equals(role);
+        String assignedJson = isStaffOrLower ? toJsonList(req.assignedCustomers) : "[]";
+        boolean restrict = "STAFF".equals(role) || ("VIEWER".equals(role) && Boolean.TRUE.equals(req.restrictToAssigned));
         boolean allowAg = "STAFF".equals(role) && Boolean.TRUE.equals(req.allowAgentGroup);
+
+        String hash = isBlank(req.password)
+                ? INITIAL_PASSWORD_MARKER
+                : passwordEncoder.encode(req.password.trim());
+
         jdbc.update(
-                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned, allow_agent_group) VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?, ?)",
-                uname, passwordEncoder.encode(req.password), dname, role, assignedJson, restrict, allowAg);
+                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, must_change_password) "
+                + "VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, TRUE)",
+                uname, hash, dname, role, assignedJson, restrict, allowAg);
         auditService.recordSimple("CREATE", "Auth", "User", uname, "", "",
                 "계정 생성 role=" + role
-                        + (req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
+                        + (isStaffOrLower && req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
                         + ("STAFF".equals(role) ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : ""));
         return getUserInfo(uname);
     }
@@ -187,7 +265,7 @@ public class AuthService {
     @Transactional
     public UserInfoDto updateUser(long id, UpdateUserRequest req) {
         List<UserRow> rows = jdbc.query(
-                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE id = ?",
+                String.format(USER_SELECT_COLS, "''") + "WHERE id = ?",
                 this::mapUserRow, id);
         if (rows.isEmpty()) throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
         UserRow existing = rows.get(0);
@@ -204,8 +282,10 @@ public class AuthService {
             }
             effectiveRole = nextRole;
             jdbc.update("UPDATE users SET role = ?, updated_at = NOW() WHERE id = ?", nextRole, id);
-            if ("ADMIN".equals(nextRole)) {
-                jdbc.update("UPDATE users SET restrict_to_assigned = FALSE, allow_agent_group = FALSE WHERE id = ?", id);
+            if ("ADMIN".equals(nextRole) || "OPERATOR".equals(nextRole)) {
+                jdbc.update(
+                        "UPDATE users SET assigned_customers = '[]'::jsonb, restrict_to_assigned = FALSE, allow_agent_group = FALSE WHERE id = ?",
+                        id);
             } else if ("STAFF".equals(nextRole)) {
                 jdbc.update("UPDATE users SET restrict_to_assigned = TRUE WHERE id = ?", id);
             }
@@ -216,26 +296,61 @@ public class AuthService {
             }
             jdbc.update("UPDATE users SET is_active = ?, updated_at = NOW() WHERE id = ?", req.isActive, id);
         }
-        if (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) {
-            jdbc.update("UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?",
+        if (Boolean.TRUE.equals(req.resetToInitial)) {
+            jdbc.update(
+                    "UPDATE users SET password_hash = ?, must_change_password = TRUE, updated_at = NOW() WHERE id = ?",
+                    INITIAL_PASSWORD_MARKER, id);
+        } else if (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) {
+            jdbc.update(
+                    "UPDATE users SET password_hash = ?, must_change_password = TRUE, updated_at = NOW() WHERE id = ?",
                     passwordEncoder.encode(req.resetPassword.trim()), id);
         }
-        if (req.assignedCustomers != null) {
+        boolean isStaffOrLower = "STAFF".equals(effectiveRole) || "VIEWER".equals(effectiveRole);
+        if (req.assignedCustomers != null && isStaffOrLower) {
             jdbc.update("UPDATE users SET assigned_customers = ?::jsonb, updated_at = NOW() WHERE id = ?",
                     toJsonList(req.assignedCustomers), id);
         }
-        if (req.restrictToAssigned != null) {
-            boolean restrict = "STAFF".equals(effectiveRole)
-                    || (!"ADMIN".equals(effectiveRole) && !"admin".equalsIgnoreCase(uname) && req.restrictToAssigned);
+        if (req.restrictToAssigned != null && isStaffOrLower) {
+            boolean restrict = "STAFF".equals(effectiveRole) || Boolean.TRUE.equals(req.restrictToAssigned);
             jdbc.update("UPDATE users SET restrict_to_assigned = ?, updated_at = NOW() WHERE id = ?", restrict, id);
         }
         if (req.allowAgentGroup != null) {
-            boolean allowAg = !"ADMIN".equals(effectiveRole) && Boolean.TRUE.equals(req.allowAgentGroup);
+            boolean allowAg = "STAFF".equals(effectiveRole) && Boolean.TRUE.equals(req.allowAgentGroup);
             jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
         }
         auditService.recordSimple("UPDATE", "Auth", "User", uname, "", "",
-                "계정 정보 수정" + (req.allowAgentGroup != null ? " (AgentGroup배정=" + (Boolean.TRUE.equals(req.allowAgentGroup) ? "ON" : "OFF") + ")" : ""));
+                "계정 정보 수정"
+                        + (req.allowAgentGroup != null ? " (AgentGroup배정=" + (Boolean.TRUE.equals(req.allowAgentGroup) ? "ON" : "OFF") + ")" : "")
+                        + (Boolean.TRUE.equals(req.resetToInitial) || (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) ? " (비밀번호 초기화)" : ""));
         return getUserInfo(uname);
+    }
+
+    @Transactional
+    public void deleteUser(long id, String actorUsername) {
+        List<UserRow> rows = jdbc.query(
+                String.format(USER_SELECT_COLS, "''") + "WHERE id = ?",
+                this::mapUserRow, id);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("삭제할 사용자를 찾을 수 없습니다.");
+        }
+        UserRow target = rows.get(0);
+        if ("admin".equalsIgnoreCase(target.username)) {
+            throw new IllegalArgumentException("기본 admin 계정은 삭제할 수 없습니다.");
+        }
+        if (actorUsername != null && actorUsername.trim().equalsIgnoreCase(target.username)) {
+            throw new IllegalArgumentException("현재 로그인 중인 본인 계정은 삭제할 수 없습니다.");
+        }
+
+        jdbc.update(
+                "UPDATE person_edit_requests SET status = 'REVOKED', revoked_at = NOW(), "
+                + "review_note = '계정 삭제로 인한 자동 회수', updated_at = NOW() "
+                + "WHERE LOWER(requester_user) = LOWER(?) AND status IN ('PENDING', 'ACTIVE')",
+                target.username);
+        jdbc.update("DELETE FROM user_preferences WHERE LOWER(username) = LOWER(?)", target.username);
+        jdbc.update("DELETE FROM users WHERE id = ?", id);
+
+        auditService.recordSimple("DELETE", "Auth", "User", target.username, "", "",
+                "계정 삭제 (role=" + target.role + ", displayName=" + target.displayName + ")");
     }
 
     private static String normalizeRole(String raw) {
@@ -257,6 +372,7 @@ public class AuthService {
         u.assignedCustomers = parseJsonList(rs.getString("assigned_customers"));
         u.restrictToAssigned = rs.getBoolean("restrict_to_assigned");
         u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+        u.mustChangePassword = rs.getBoolean("must_change_password");
         u.lastLoginAt = rs.getTimestamp("last_login_at");
         u.createdAt = rs.getTimestamp("created_at");
         return u;
@@ -298,6 +414,7 @@ public class AuthService {
         d.assignedCustomers = u.assignedCustomers != null ? new ArrayList<>(u.assignedCustomers) : Collections.emptyList();
         d.restrictToAssigned = "STAFF".equalsIgnoreCase(u.role) || u.restrictToAssigned;
         d.allowAgentGroup = u.allowAgentGroup;
+        d.mustChangePassword = u.mustChangePassword;
         d.lastLoginAt = u.lastLoginAt != null ? sdf.format(u.lastLoginAt) : "";
         d.createdAt = u.createdAt != null ? sdf.format(u.createdAt) : "";
         return d;
@@ -315,6 +432,7 @@ public class AuthService {
         List<String> assignedCustomers = new ArrayList<>();
         boolean restrictToAssigned;
         boolean allowAgentGroup;
+        boolean mustChangePassword;
         Timestamp lastLoginAt;
         Timestamp createdAt;
     }

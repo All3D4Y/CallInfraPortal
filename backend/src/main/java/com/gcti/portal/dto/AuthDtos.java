@@ -18,17 +18,24 @@ public class AuthDtos {
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
         public boolean allowAgentGroup;
+        public boolean mustChangePassword;
         public String lastLoginAt;
         public String createdAt;
     }
 
     public static class LoginResponse {
         public String token;
+        public boolean requirePasswordSetup;
+        public String setupToken;
         public UserInfoDto user;
     }
 
     public static class ChangePasswordRequest {
         public String currentPassword;
+        public String newPassword;
+    }
+
+    public static class CompleteInitialPasswordRequest {
         public String newPassword;
     }
 
@@ -47,6 +54,7 @@ public class AuthDtos {
         public String role;
         public Boolean isActive;
         public String resetPassword;
+        public Boolean resetToInitial;
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
         public Boolean allowAgentGroup;

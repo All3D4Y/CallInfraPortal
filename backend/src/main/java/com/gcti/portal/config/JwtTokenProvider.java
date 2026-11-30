@@ -33,6 +33,21 @@ public class JwtTokenProvider {
                 .setSubject(username)
                 .claim("role", role)
                 .claim("displayName", displayName)
+                .claim("tokenType", "ACCESS")
+                .setIssuedAt(now)
+                .setExpiration(exp)
+                .signWith(signingKey, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    public String generatePasswordSetupToken(String username, String role, String displayName) {
+        Date now = new Date();
+        Date exp = new Date(now.getTime() + 15 * 60_000L);
+        return Jwts.builder()
+                .setSubject(username)
+                .claim("role", role)
+                .claim("displayName", displayName)
+                .claim("tokenType", "PASSWORD_SETUP")
                 .setIssuedAt(now)
                 .setExpiration(exp)
                 .signWith(signingKey, SignatureAlgorithm.HS256)

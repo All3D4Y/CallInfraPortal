@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, ChevronRight, Search, X } from 'lucide-react';
 import { CustomerDto } from '../types/portal';
+import { CenterPickerModal } from './CenterPickerModal';
 
 interface Props {
   customers: CustomerDto[];
@@ -18,7 +19,6 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalQuery, setModalQuery] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const matches = useMemo(() => {
@@ -29,31 +29,11 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
     );
   }, [customers, query]);
 
-  const modalMatches = useMemo(() => {
-    const q = modalQuery.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.floor || '').toLowerCase().includes(q)
-    );
-  }, [customers, modalQuery]);
-
   useEffect(() => {
     setActiveIdx(0);
   }, [query]);
 
-  useEffect(() => {
-    if (!modalOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [modalOpen]);
-
-  const openModal = (prefill = true) => {
-    setModalQuery(prefill ? query : '');
+  const openModal = () => {
     setModalOpen(true);
   };
 
@@ -110,7 +90,7 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
             <button
               type="button"
               className="center-hero-list-btn"
-              onClick={() => openModal(true)}
+              onClick={openModal}
             >
               <Building2 size={14} />
               <span>목록에서 선택</span>
@@ -125,7 +105,7 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
                   <button
                     type="button"
                     className="btn xs"
-                    onClick={() => openModal(false)}
+                    onClick={openModal}
                   >
                     전체 목록 보기
                   </button>
@@ -152,7 +132,7 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
                     <button
                       type="button"
                       className="center-hero-more-btn"
-                      onClick={() => openModal(true)}
+                      onClick={openModal}
                     >
                       나머지 {matches.length - 12}개 포함 목록 팝업에서 전체 보기
                     </button>
@@ -164,74 +144,13 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Full Center Catalog Popup */}
-      {modalOpen && (
-        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div
-            className="modal-card"
-            style={{ width: 820, maxWidth: 'calc(100vw - 32px)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Building2 size={16} style={{ color: 'var(--primary)' }} />
-                <span style={{ fontWeight: 700, fontSize: 14 }}>센터 목록에서 선택</span>
-                <span className="pill neutral">{customers.length}개 센터</span>
-              </div>
-              <button type="button" className="btn xs" onClick={() => setModalOpen(false)}>
-                <X size={12} /> 닫기
-              </button>
-            </div>
-
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ position: 'relative' }}>
-                <Search size={14} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
-                <input
-                  className="input"
-                  style={{ paddingLeft: 32, paddingRight: modalQuery ? 30 : 10 }}
-                  value={modalQuery}
-                  onChange={(e) => setModalQuery(e.target.value)}
-                  placeholder={placeholder}
-                  autoFocus
-                />
-                {modalQuery && (
-                  <button
-                    type="button"
-                    className="center-hero-modal-clear"
-                    onClick={() => setModalQuery('')}
-                    title="검색어 지우기"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
-              {modalMatches.length === 0 ? (
-                <div style={{ padding: 36, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>
-                  일치하는 센터가 없습니다.
-                </div>
-              ) : (
-                <div className="ag-center-picker-grid" style={{ maxHeight: 460 }}>
-                  {modalMatches.map((c) => (
-                    <button
-                      key={c.name}
-                      type="button"
-                      className="ag-center-pick-btn"
-                      onClick={() => {
-                        setModalOpen(false);
-                        onSelect(c.name);
-                      }}
-                    >
-                      <span className="ag-center-pick-name">{c.name}</span>
-                      {c.floor && <span className="ag-center-pick-floor">{c.floor}</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <CenterPickerModal
+        open={modalOpen}
+        customers={customers}
+        onClose={() => setModalOpen(false)}
+        placeholder={placeholder}
+        onSelectSingle={onSelect}
+      />
     </div>
   );
 };

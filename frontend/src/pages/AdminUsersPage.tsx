@@ -1,8 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { Building2, Lock, RefreshCw, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  Check,
+  CheckCircle2,
+  KeyRound,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { CenterPickerModal } from '../components/CenterPickerModal';
 import { CustomerDto, RbacPermissionRowDto, UserInfo } from '../types/portal';
 
 const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
@@ -24,6 +38,13 @@ const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
   { key: 'admin.infra', label: '인프라 · Config 연결 설정 (관리자 전용)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
 ];
 
+const ROLE_CARDS: { value: 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER'; label: string; desc: string; centerScoped: boolean }[] = [
+  { value: 'OPERATOR', label: 'OPERATOR', desc: '전체 센터 운영 · 프로비저닝', centerScoped: false },
+  { value: 'STAFF', label: 'STAFF', desc: '소속 센터 매니저 · 간부 (CCP · Person 확인)', centerScoped: true },
+  { value: 'VIEWER', label: 'VIEWER', desc: '조회 · CCP 모니터링', centerScoped: true },
+  { value: 'ADMIN', label: 'ADMIN', desc: '시스템 · 계정 · 전체 관리', centerScoped: false },
+];
+
 interface AdminUsersProps {
   onRbacChanged?: () => void;
 }
@@ -37,23 +58,35 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Create user
-  const [newUsername, setNewUsername] = useState('');
-  const [newDisplayName, setNewDisplayName] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [newRole, setNewRole] = useState('OPERATOR');
-  const [newAssignedCustomers, setNewAssignedCustomers] = useState<string[]>([]);
-  const [newRestrictToAssigned, setNewRestrictToAssigned] = useState(false);
-  const [newAllowAgentGroup, setNewAllowAgentGroup] = useState(false);
-  const [newCustFilter, setNewCustFilter] = useState('');
+  // Create Account Progressive Disclosure Popup
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createRole, setCreateRole] = useState<string>('');
+  const [createAssignedCustomers, setCreateAssignedCustomers] = useState<string[]>([]);
+  const [createRestrictToAssigned, setCreateRestrictToAssigned] = useState(true);
+  const [createAllowAgentGroup, setCreateAllowAgentGroup] = useState(false);
+  const [createCenterPopupOpen, setCreateCenterPopupOpen] = useState(false);
+  const [createUsername, setCreateUsername] = useState('');
+  const [createDisplayName, setCreateDisplayName] = useState('');
+  const [createBusy, setCreateBusy] = useState(false);
+  const createDisplayInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  // Assigned centers modal editor
+  // Assigned centers modal editor (Staff / Viewer only)
   const [scopeModalUser, setScopeModalUser] = useState<UserInfo | null>(null);
   const [scopeCustomers, setScopeCustomers] = useState<string[]>([]);
   const [scopeRestrict, setScopeRestrict] = useState(false);
   const [scopeAllowAgentGroup, setScopeAllowAgentGroup] = useState(false);
-  const [scopeFilter, setScopeFilter] = useState('');
+  const [scopeCenterPopupOpen, setScopeCenterPopupOpen] = useState(false);
   const [savingScope, setSavingScope] = useState(false);
+
+  // Password reset modal
+  const [pwResetUser, setPwResetUser] = useState<UserInfo | null>(null);
+  const [pwResetMode, setPwResetMode] = useState<'initial' | 'temp'>('initial');
+  const [pwResetTemp, setPwResetTemp] = useState('');
+  const [pwResetBusy, setPwResetBusy] = useState(false);
+
+  // Delete confirmation modal
+  const [deleteTargetUser, setDeleteTargetUser] = useState<UserInfo | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Role matrix (PostgreSQL persisted)
   const [matrix, setMatrix] = useState<RbacPermissionRowDto[]>(DEFAULT_MATRIX);
@@ -81,6 +114,12 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     if (user?.role === 'ADMIN') loadUsers();
   }, [user]);
 
+  const trimmedUsername = createUsername.trim();
+  const isDuplicateUsername = useMemo(() => {
+    if (!trimmedUsername) return false;
+    return users.some((u) => u.username.toLowerCase() === trimmedUsername.toLowerCase());
+  }, [users, trimmedUsername]);
+
   if (user?.role !== 'ADMIN') {
     return (
       <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
@@ -90,35 +129,75 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     );
   }
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const isStaffOrLowerRole = (role: string) => role === 'STAFF' || role === 'VIEWER';
+
+  const openCreateWizard = () => {
+    setCreateRole('');
+    setCreateAssignedCustomers([]);
+    setCreateRestrictToAssigned(true);
+    setCreateAllowAgentGroup(false);
+    setCreateCenterPopupOpen(false);
+    setCreateUsername('');
+    setCreateDisplayName('');
+    setCreateModalOpen(true);
+  };
+
+  const handleSelectWizardRole = (nextRole: string) => {
+    setCreateRole(nextRole);
+    if (nextRole === 'STAFF') {
+      setCreateRestrictToAssigned(true);
+      setCreateAllowAgentGroup(false);
+      if (createAssignedCustomers.length === 0) {
+        setCreateCenterPopupOpen(true);
+      }
+    } else if (nextRole === 'VIEWER') {
+      setCreateAllowAgentGroup(false);
+      if (createAssignedCustomers.length === 0) {
+        setCreateCenterPopupOpen(true);
+      }
+    } else {
+      setCreateAssignedCustomers([]);
+      setCreateRestrictToAssigned(false);
+      setCreateAllowAgentGroup(false);
+    }
+  };
+
+  // Progressive disclosure steps in Add Account wizard:
+  // 1) Role chosen -> 2) If STAFF, >=1 center required (VIEWER center optional) -> 3) Username >=4 & unique -> 4) DisplayName >=2 -> Create CTA
+  const wizardCenterReady =
+    createRole !== '' &&
+    (!isStaffOrLowerRole(createRole) ||
+      createRole === 'VIEWER' ||
+      createAssignedCustomers.length > 0);
+  const wizardUsernameReady =
+    wizardCenterReady && trimmedUsername.length >= 4 && !isDuplicateUsername;
+  const wizardDisplayNameReady = wizardUsernameReady && createDisplayName.trim().length >= 2;
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUsername.trim() || !newPassword) {
-      return notify('새 아이디와 초기 비밀번호를 입력하세요.', 'warn');
-    }
-    if (newRole === 'STAFF' && newAssignedCustomers.length === 0) {
-      return notify('STAFF 계정은 소속 센터를 1개 이상 선택해야 합니다.', 'warn');
-    }
+    if (!wizardDisplayNameReady) return;
+    setCreateBusy(true);
     try {
       const created = await api.createUser({
-        username: newUsername.trim(),
-        password: newPassword,
-        displayName: newDisplayName.trim() || newUsername.trim(),
-        role: newRole,
-        assignedCustomers: newAssignedCustomers,
-        restrictToAssigned: newRole === 'STAFF' ? true : newRestrictToAssigned,
-        allowAgentGroup: newRole === 'STAFF' ? newAllowAgentGroup : false,
+        username: trimmedUsername,
+        displayName: createDisplayName.trim(),
+        role: createRole,
+        assignedCustomers: isStaffOrLowerRole(createRole) ? createAssignedCustomers : [],
+        restrictToAssigned:
+          createRole === 'STAFF'
+            ? true
+            : createRole === 'VIEWER'
+              ? createRestrictToAssigned && createAssignedCustomers.length > 0
+              : false,
+        allowAgentGroup: createRole === 'STAFF' ? createAllowAgentGroup : false,
       });
       setUsers((p) => [...p, created]);
-      setNewUsername('');
-      setNewDisplayName('');
-      setNewPassword('');
-      setNewAssignedCustomers([]);
-      setNewRestrictToAssigned(false);
-      setNewAllowAgentGroup(false);
-      setNewCustFilter('');
-      notify(`사용자 '${created.username}' 생성 완료`, 'ok');
+      setCreateModalOpen(false);
+      notify(`'${created.username}' 계정이 생성되었습니다. (최초 로그인 시 비밀번호 설정)`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
+    } finally {
+      setCreateBusy(false);
     }
   };
 
@@ -159,26 +238,61 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     }
   };
 
-  const handleResetPw = async (u: UserInfo) => {
-    const pw = window.prompt(`'${u.username}' 계정의 새 비밀번호 (4자 이상):`);
-    if (!pw) return;
+  const openPwResetModal = (u: UserInfo) => {
+    setPwResetUser(u);
+    setPwResetMode('initial');
+    setPwResetTemp('');
+  };
+
+  const handleConfirmPwReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pwResetUser) return;
+    if (pwResetMode === 'temp' && pwResetTemp.trim().length < 6) {
+      return notify('임시 비밀번호는 6자 이상 입력하세요.', 'warn');
+    }
+    setPwResetBusy(true);
     try {
-      await api.updateUser(u.id, { resetPassword: pw });
-      notify(`'${u.username}' 비밀번호 초기화 완료`, 'ok');
-    } catch (e: any) {
-      notify(e.message, 'err');
+      const updated = await api.updateUser(
+        pwResetUser.id,
+        pwResetMode === 'initial'
+          ? { resetToInitial: true }
+          : { resetPassword: pwResetTemp.trim() }
+      );
+      setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      setPwResetUser(null);
+      notify(
+        pwResetMode === 'initial'
+          ? `'${updated.username}' 비밀번호가 초기화되었습니다. 다음 로그인 시 새 비밀번호를 설정하게 됩니다.`
+          : `'${updated.username}' 임시 비밀번호가 설정되었습니다. 다음 로그인 시 변경이 요구됩니다.`,
+        'ok'
+      );
+    } catch (err: any) {
+      notify(err.message, 'err');
+    } finally {
+      setPwResetBusy(false);
     }
   };
 
-  const toggleCustomerSelection = (list: string[], name: string): string[] =>
-    list.includes(name) ? list.filter((c) => c !== name) : [...list, name];
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteTargetUser) return;
+    setDeleteBusy(true);
+    try {
+      await api.deleteUser(deleteTargetUser.id);
+      setUsers((prev) => prev.filter((x) => x.id !== deleteTargetUser.id));
+      notify(`계정 '${deleteTargetUser.username}' 삭제 완료`, 'ok');
+      setDeleteTargetUser(null);
+    } catch (err: any) {
+      notify(err.message, 'err');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const openScopeModal = (u: UserInfo) => {
     setScopeModalUser(u);
     setScopeCustomers(Array.isArray(u.assignedCustomers) ? [...u.assignedCustomers] : []);
     setScopeRestrict(u.role === 'STAFF' ? true : Boolean(u.restrictToAssigned));
     setScopeAllowAgentGroup(Boolean(u.allowAgentGroup));
-    setScopeFilter('');
   };
 
   const saveScopeModal = async () => {
@@ -210,70 +324,6 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     }
   };
 
-  const renderCustomerPicker = (
-    selected: string[],
-    onToggle: (name: string) => void,
-    filterText: string,
-    onFilterChange: (v: string) => void,
-    onClear: () => void,
-    maxHeight = 110
-  ) => {
-    const q = filterText.trim().toLowerCase();
-    const filtered = customers.filter((c) => !q || c.name.toLowerCase().includes(q));
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <input
-            className="input sm"
-            style={{ maxWidth: 240 }}
-            value={filterText}
-            onChange={(e) => onFilterChange(e.target.value)}
-            placeholder="센터(고객사) 검색..."
-          />
-          <span className="chip">{selected.length}개 선택</span>
-          {selected.length > 0 && (
-            <button type="button" className="btn xs" onClick={onClear}>
-              선택 해제
-            </button>
-          )}
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 5,
-            maxHeight,
-            overflow: 'auto',
-            padding: 6,
-            border: '1px solid var(--border)',
-            borderRadius: 6,
-            background: 'var(--surface-alt)',
-          }}
-        >
-          {filtered.length === 0 ? (
-            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-              {customers.length === 0 ? '등록된 센터가 없습니다.' : '일치하는 센터가 없습니다.'}
-            </span>
-          ) : (
-            filtered.map((c) => {
-              const active = selected.includes(c.name);
-              return (
-                <button
-                  key={c.name}
-                  type="button"
-                  className={`btn xs ${active ? 'primary' : ''}`}
-                  onClick={() => onToggle(c.name)}
-                >
-                  {c.name}
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-    );
-  };
-
   const toggleMatrixCell = (key: string, roleCol: 'operator' | 'staff' | 'viewer') => {
     if (key.startsWith('admin.')) return;
     if (key === 'person.temp_grant' && roleCol !== 'operator') return;
@@ -288,7 +338,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       const saved = await api.saveRbacMatrix(matrix);
       setMatrix(saved);
       onRbacChanged?.();
-      notify('역할별 기능 공개 범위 정책이 DB에 저장되고 즉시 적용되었습니다.', 'ok');
+      notify('권한 설정이 DB에 저장되고 즉시 적용되었습니다.', 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -298,195 +348,92 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <div className="sub-header">
+      {/* Clean 3-column Sub-Header: Title Left | Centered Tabs | Add Account CTA Right */}
+      <div className="sub-header person-sub-header">
         <div className="block-title-group">
           <span className="block-accent" />
           <span className="block-title">계정 · 권한 관리</span>
-          <span className="chip">ADMIN 전용</span>
-          <span className="block-subtitle">포탈 사용자 계정 생성/관리 및 역할별 기능 공개 범위 설정</span>
         </div>
 
-        <div className="segmented">
-          <button
-            className={`segmented-btn ${subTab === 'users' ? 'active' : ''}`}
-            onClick={() => setSubTab('users')}
-          >
-            <Users size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-            계정 관리 ({users.length})
-          </button>
-          <button
-            className={`segmented-btn ${subTab === 'matrix' ? 'active' : ''}`}
-            onClick={() => setSubTab('matrix')}
-          >
-            <ShieldCheck size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-            권한별 기능 공개 범위
-          </button>
+        <div className="person-sub-header-center">
+          <div className="segmented">
+            <button
+              type="button"
+              className={`segmented-btn ${subTab === 'users' ? 'active' : ''}`}
+              onClick={() => setSubTab('users')}
+            >
+              <Users size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              계정 관리 ({users.length})
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${subTab === 'matrix' ? 'active' : ''}`}
+              onClick={() => setSubTab('matrix')}
+            >
+              <ShieldCheck size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              권한 설정
+            </button>
+          </div>
+        </div>
+
+        <div className="person-sub-header-right">
+          {subTab === 'users' && (
+            <button type="button" className="btn sm primary" onClick={openCreateWizard}>
+              <UserPlus size={13} /> 계정 추가
+            </button>
+          )}
         </div>
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {subTab === 'users' ? (
-          <>
-            <form className="card" onSubmit={handleCreate}>
-              <div className="block-header">
-                <div className="block-title-group">
-                  <span className="block-accent oxe" />
-                  <span className="block-title">신규 운영자 계정 추가</span>
-                </div>
+          <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 260 }}>
+            <div className="block-header">
+              <div className="block-title-group">
+                <span className="block-accent" />
+                <span className="block-title">등록된 사용자 목록</span>
               </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr 1fr 150px auto',
-                  gap: 10,
-                  alignItems: 'end',
-                }}
-              >
-                <div>
-                  <label className="field-label">아이디 *</label>
-                  <input className="input" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="예: operator1" />
-                </div>
-                <div>
-                  <label className="field-label">표시 이름</label>
-                  <input className="input" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} placeholder="예: 홍길동 (센터장)" />
-                </div>
-                <div>
-                  <label className="field-label">초기 비밀번호 *</label>
-                  <input type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
-                </div>
-                <div>
-                  <label className="field-label">권한 역할</label>
-                  <select
-                    className="select"
-                    value={newRole}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setNewRole(next);
-                      if (next === 'STAFF') {
-                        setNewRestrictToAssigned(true);
-                      } else if (next === 'ADMIN') {
-                        setNewRestrictToAssigned(false);
-                        setNewAllowAgentGroup(false);
-                      }
-                    }}
-                  >
-                    <option value="ADMIN">ADMIN (전체 관리)</option>
-                    <option value="OPERATOR">OPERATOR (운영 작업)</option>
-                    <option value="STAFF">STAFF (센터 매니저 · 간부)</option>
-                    <option value="VIEWER">VIEWER (조회 · CCP)</option>
-                  </select>
-                </div>
-                <button type="submit" className="btn primary">
-                  <UserPlus size={13} /> 계정 생성
-                </button>
-              </div>
-
-              <div
-                style={{
-                  marginTop: 10,
-                  paddingTop: 10,
-                  borderTop: '1px solid var(--border)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600 }}>
-                    {newRole === 'STAFF'
-                      ? '소속 센터 지정 * (STAFF는 소속 센터의 CCP · Person 확인만 접근 가능)'
-                      : '담당 센터 지정 (센터장 · 전담 운영자용, 미선택 시 전체 조회)'}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                    {newRole === 'STAFF' && (
-                      <label
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: newAllowAgentGroup ? 'var(--oxe)' : 'var(--text)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={newAllowAgentGroup}
-                          onChange={(e) => setNewAllowAgentGroup(e.target.checked)}
-                        />
-                        Agent Group 배정 허용 (기본 OFF)
-                      </label>
-                    )}
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12,
-                        cursor: newRole === 'STAFF' ? 'default' : 'pointer',
-                        opacity: newRole === 'STAFF' ? 0.85 : 1,
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={newRole === 'STAFF' ? true : newRestrictToAssigned}
-                        disabled={newRole === 'STAFF'}
-                        onChange={(e) => setNewRestrictToAssigned(e.target.checked)}
-                      />
-                      {newRole === 'STAFF'
-                        ? '소속 센터 외 타 센터 접근 제한 (자동 적용)'
-                        : '담당 센터 외 타 센터 CCP 모니터링 제한'}
-                    </label>
-                  </div>
-                </div>
-                {renderCustomerPicker(
-                  newAssignedCustomers,
-                  (name) => setNewAssignedCustomers((prev) => toggleCustomerSelection(prev, name)),
-                  newCustFilter,
-                  setNewCustFilter,
-                  () => setNewAssignedCustomers([]),
-                  86
-                )}
-              </div>
-            </form>
-
-            <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 260 }}>
-              <div className="block-header">
-                <div className="block-title-group">
-                  <span className="block-accent" />
-                  <span className="block-title">등록된 사용자 목록</span>
-                </div>
-                <button className="btn sm" disabled={loading} onClick={loadUsers}>
-                  <RefreshCw size={12} /> 새로고침
-                </button>
-              </div>
-              <div className="table-wrap" style={{ flex: 1 }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>아이디</th>
-                      <th>표시 이름</th>
-                      <th>권한</th>
-                      <th>상태</th>
-                      <th>소속 센터 · 접근 범위</th>
-                      <th>Agent Group 배정 (STAFF)</th>
-                      <th>생성 일시</th>
-                      <th>최근 로그인</th>
-                      <th>관리</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((u) => (
+              <button type="button" className="btn sm" disabled={loading} onClick={loadUsers}>
+                <RefreshCw size={12} className={loading ? 'spin' : undefined} /> 새로고침
+              </button>
+            </div>
+            <div className="table-wrap" style={{ flex: 1 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>아이디</th>
+                    <th>표시 이름</th>
+                    <th>권한</th>
+                    <th>상태</th>
+                    <th>소속 센터 · 접근 범위</th>
+                    <th>Agent Group 배정 (STAFF)</th>
+                    <th>생성 일시</th>
+                    <th>최근 로그인</th>
+                    <th>관리</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => {
+                    const scopedRole = isStaffOrLowerRole(u.role);
+                    return (
                       <tr key={u.id}>
                         <td className="mono">{u.id}</td>
                         <td className="mono" style={{ fontWeight: 700 }}>{u.username}</td>
-                        <td>{u.displayName}</td>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <span>{u.displayName}</span>
+                            {u.mustChangePassword && (
+                              <span className="pill warn" style={{ fontSize: 10 }} title="최초 로그인 시 비밀번호 설정 대기 중">
+                                PW 설정 대기
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td>
                           <select
                             className="select sm"
-                            style={{ width: 130 }}
+                            style={{ width: 124 }}
                             disabled={u.username === 'admin'}
                             value={u.role}
                             onChange={(e) => handleChangeRole(u, e.target.value)}
@@ -503,23 +450,27 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                            {u.assignedCustomers && u.assignedCustomers.length > 0 ? (
-                              u.assignedCustomers.slice(0, 2).map((c) => (
-                                <span key={c} className="chip">{c}</span>
-                              ))
-                            ) : u.role === 'STAFF' ? (
-                              <span className="pill warn" style={{ fontSize: 10.5 }}>소속 센터 미지정</span>
-                            ) : (
-                              <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>전체(미지정)</span>
-                            )}
-                            {u.assignedCustomers && u.assignedCustomers.length > 2 && (
-                              <span className="chip">+{u.assignedCustomers.length - 2}</span>
-                            )}
-                            {(u.restrictToAssigned || u.role === 'STAFF') && (
-                              <span className="pill neutral" style={{ fontSize: 10 }}>소속만</span>
-                            )}
-                          </div>
+                          {!scopedRole ? (
+                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>전체 센터</span>
+                          ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                              {u.assignedCustomers && u.assignedCustomers.length > 0 ? (
+                                u.assignedCustomers.slice(0, 2).map((c) => (
+                                  <span key={c} className="chip">{c}</span>
+                                ))
+                              ) : u.role === 'STAFF' ? (
+                                <span className="pill warn" style={{ fontSize: 10.5 }}>소속 센터 미지정</span>
+                              ) : (
+                                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>전체(미지정)</span>
+                              )}
+                              {u.assignedCustomers && u.assignedCustomers.length > 2 && (
+                                <span className="chip">+{u.assignedCustomers.length - 2}</span>
+                              )}
+                              {(u.restrictToAssigned || u.role === 'STAFF') && (
+                                <span className="pill neutral" style={{ fontSize: 10 }}>소속만</span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td>
                           {u.role === 'STAFF' ? (
@@ -538,46 +489,66 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.createdAt || '-'}</td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.lastLoginAt || '-'}</td>
                         <td>
-                          <div style={{ display: 'flex', gap: 5 }}>
+                          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                            {scopedRole && (
+                              <button
+                                type="button"
+                                className="btn xs"
+                                onClick={() => openScopeModal(u)}
+                                title="담당 센터 지정 및 접근 제한 설정 (STAFF · VIEWER)"
+                              >
+                                <Building2 size={11} /> 담당 센터
+                              </button>
+                            )}
                             <button
+                              type="button"
                               className="btn xs"
-                              onClick={() => openScopeModal(u)}
-                              title="담당 센터 지정 및 타 센터 CCP 제한 설정"
+                              onClick={() => openPwResetModal(u)}
                             >
-                              <Building2 size={11} /> 담당 센터
+                              PW 초기화
                             </button>
-                            <button className="btn xs" onClick={() => handleResetPw(u)}>PW 초기화</button>
                             {u.username !== 'admin' && (
                               <button
+                                type="button"
                                 className={`btn xs ${u.isActive ? 'warn' : 'primary'}`}
                                 onClick={() => handleToggleActive(u)}
                               >
                                 {u.isActive ? '계정 중지' : '활성화'}
                               </button>
                             )}
+                            {u.username !== 'admin' && u.username !== user?.username && (
+                              <button
+                                type="button"
+                                className="btn xs danger"
+                                onClick={() => setDeleteTargetUser(u)}
+                                title="계정 삭제"
+                              >
+                                <Trash2 size={11} /> 삭제
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          </>
+          </div>
         ) : (
           <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
             <div className="block-header">
               <div className="block-title-group">
                 <span className="block-accent" />
-                <span className="block-title">역할(Role)별 메뉴 · 기능 공개 범위 매트릭스</span>
-                <span className="pill ok">PostgreSQL 실시간 인가 연동됨</span>
+                <span className="block-title">권한 설정</span>
+                <span className="pill ok">실시간 인가 연동</span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn sm" onClick={() => setMatrix(DEFAULT_MATRIX)} disabled={savingMatrix}>
+                <button type="button" className="btn sm" onClick={() => setMatrix(DEFAULT_MATRIX)} disabled={savingMatrix}>
                   기본값 복원
                 </button>
-                <button className="btn sm primary" onClick={saveMatrixToDb} disabled={savingMatrix}>
-                  {savingMatrix ? '저장 중...' : '권한 매트릭스 저장'}
+                <button type="button" className="btn sm primary" onClick={saveMatrixToDb} disabled={savingMatrix}>
+                  {savingMatrix ? '저장 중...' : '권한 설정 저장'}
                 </button>
               </div>
             </div>
@@ -651,21 +622,310 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         )}
       </div>
 
+      {/* Modal 1: Progressive Disclosure Add Account Wizard */}
+      {createModalOpen && (
+        <div className="modal-backdrop" onClick={() => !createBusy && setCreateModalOpen(false)}>
+          <div
+            className="modal-card"
+            style={{ width: 580, maxWidth: '94vw' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <UserPlus size={16} style={{ color: 'var(--primary)' }} />
+                <span style={{ fontWeight: 700, fontSize: 14 }}>계정 추가</span>
+              </div>
+              <button
+                type="button"
+                className="btn xs"
+                disabled={createBusy}
+                onClick={() => setCreateModalOpen(false)}
+              >
+                <X size={13} /> 닫기
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {/* Step 1: Role Selection */}
+                <div className="user-wizard-step">
+                  <div className="user-wizard-step-head">
+                    <span className={`user-wizard-num ${createRole ? 'is-done' : 'is-active'}`}>
+                      {createRole ? <Check size={11} /> : '1'}
+                    </span>
+                    <span className="user-wizard-step-title">권한 등급 선택 *</span>
+                  </div>
+                  <div className="user-role-card-grid">
+                    {ROLE_CARDS.map((rc) => {
+                      const active = createRole === rc.value;
+                      return (
+                        <button
+                          key={rc.value}
+                          type="button"
+                          className={`user-role-card${active ? ' is-selected' : ''}`}
+                          onClick={() => handleSelectWizardRole(rc.value)}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                            <span className="user-role-card-name">{rc.label}</span>
+                            {rc.centerScoped && (
+                              <span className="pill neutral" style={{ fontSize: 10, padding: '1px 5px' }}>
+                                센터 지정
+                              </span>
+                            )}
+                          </div>
+                          <span className="user-role-card-desc">{rc.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Step 2 (Staff or Viewer ONLY): Center Selection via Infra Center Picker Popup */}
+                {createRole !== '' && isStaffOrLowerRole(createRole) && (
+                  <div className="user-wizard-step prov-step-reveal">
+                    <div className="user-wizard-step-head">
+                      <span className={`user-wizard-num ${wizardCenterReady ? 'is-done' : 'is-active'}`}>
+                        {wizardCenterReady ? <Check size={11} /> : '2'}
+                      </span>
+                      <span className="user-wizard-step-title">
+                        {createRole === 'STAFF' ? '소속 센터 지정 *' : '담당 센터 지정 (선택)'}
+                      </span>
+                    </div>
+
+                    <div className="user-wizard-center-box">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+                        {createAssignedCustomers.length > 0 ? (
+                          createAssignedCustomers.map((cname) => (
+                            <span key={cname} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              {cname}
+                              <button
+                                type="button"
+                                style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: 'var(--muted)', display: 'inline-flex' }}
+                                onClick={() => setCreateAssignedCustomers((prev) => prev.filter((x) => x !== cname))}
+                                title="제거"
+                              >
+                                <X size={11} />
+                              </button>
+                            </span>
+                          ))
+                        ) : (
+                          <span style={{ fontSize: 12, color: createRole === 'STAFF' ? 'var(--warn)' : 'var(--muted)' }}>
+                            {createRole === 'STAFF'
+                              ? '소속 센터를 1개 이상 선택하세요.'
+                              : '미선택 시 전체 센터 조회로 설정됩니다.'}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn sm oxe"
+                        onClick={() => setCreateCenterPopupOpen(true)}
+                      >
+                        <Building2 size={13} /> 목록에서 선택
+                      </button>
+                    </div>
+
+                    {createRole === 'STAFF' && (
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          marginTop: 4,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={createAllowAgentGroup}
+                          onChange={(e) => setCreateAllowAgentGroup(e.target.checked)}
+                        />
+                        소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
+                      </label>
+                    )}
+
+                    {createRole === 'VIEWER' && createAssignedCustomers.length > 0 && (
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12,
+                          marginTop: 4,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={createRestrictToAssigned}
+                          onChange={(e) => setCreateRestrictToAssigned(e.target.checked)}
+                        />
+                        지정 센터 외 타 센터 CCP 모니터링 제한
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {/* Step 3: Username (min 4 chars) */}
+                {wizardCenterReady && (
+                  <div className="user-wizard-step prov-step-reveal">
+                    <div className="user-wizard-step-head">
+                      <span className={`user-wizard-num ${wizardUsernameReady ? 'is-done' : 'is-active'}`}>
+                        {wizardUsernameReady ? <Check size={11} /> : isStaffOrLowerRole(createRole) ? '3' : '2'}
+                      </span>
+                      <span className="user-wizard-step-title">아이디 입력 (4자 이상) *</span>
+                      <span
+                        style={{
+                          marginLeft: 'auto',
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: isDuplicateUsername
+                            ? 'var(--err-fg)'
+                            : wizardUsernameReady
+                              ? '#15803d'
+                              : 'var(--muted)',
+                        }}
+                      >
+                        {isDuplicateUsername
+                          ? '이미 존재하는 아이디입니다'
+                          : wizardUsernameReady
+                            ? '사용 가능 ✓'
+                            : `${trimmedUsername.length}/4자 이상`}
+                      </span>
+                    </div>
+                    <input
+                      className="input mono"
+                      value={createUsername}
+                      onChange={(e) => setCreateUsername(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && wizardUsernameReady && !wizardDisplayNameReady) {
+                          e.preventDefault();
+                          createDisplayInputRef.current?.focus();
+                        }
+                      }}
+                      placeholder="예: manager01 (영문/숫자 4자 이상)"
+                      autoFocus
+                    />
+                  </div>
+                )}
+
+                {/* Step 4: Display Name (min 2 chars, shown ONLY after valid username) */}
+                {wizardUsernameReady && (
+                  <div className="user-wizard-step prov-step-reveal">
+                    <div className="user-wizard-step-head">
+                      <span className={`user-wizard-num ${wizardDisplayNameReady ? 'is-done' : 'is-active'}`}>
+                        {wizardDisplayNameReady ? <Check size={11} /> : isStaffOrLowerRole(createRole) ? '4' : '3'}
+                      </span>
+                      <span className="user-wizard-step-title">표시 이름 입력 (2자 이상) *</span>
+                      <span
+                        style={{
+                          marginLeft: 'auto',
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: wizardDisplayNameReady ? '#15803d' : 'var(--muted)',
+                        }}
+                      >
+                        {wizardDisplayNameReady ? '입력 완료 ✓' : `${createDisplayName.trim().length}/2자 이상`}
+                      </span>
+                    </div>
+                    <input
+                      ref={createDisplayInputRef}
+                      className="input"
+                      value={createDisplayName}
+                      onChange={(e) => setCreateDisplayName(e.target.value)}
+                      placeholder="예: 홍길동 (센터장)"
+                    />
+                  </div>
+                )}
+
+                {/* Step 5: Initial Password Omitted Info */}
+                {wizardDisplayNameReady && (
+                  <div
+                    className="prov-step-reveal"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '9px 11px',
+                      borderRadius: 8,
+                      background: 'rgba(22, 163, 74, 0.08)',
+                      border: '1px solid rgba(22, 163, 74, 0.3)',
+                      fontSize: 12,
+                    }}
+                  >
+                    <CheckCircle2 size={15} style={{ color: '#16a34a', flexShrink: 0 }} />
+                    <span>
+                      초기 비밀번호 없이 계정이 생성되며, <strong>최초 로그인 시 사용자가 직접 비밀번호를 설정</strong>하게 됩니다.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer">
+                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  {!createRole
+                    ? '1단계: 권한 등급을 선택하세요'
+                    : !wizardCenterReady
+                      ? '2단계: 소속 센터를 지정하세요'
+                      : !wizardUsernameReady
+                        ? '아이디를 4자 이상 입력하세요'
+                        : !wizardDisplayNameReady
+                          ? '표시 이름을 2자 이상 입력하세요'
+                          : `${createRole} · ${trimmedUsername} 생성 준비 완료`}
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={createBusy}
+                    onClick={() => setCreateModalOpen(false)}
+                  >
+                    취소
+                  </button>
+                  {wizardDisplayNameReady && (
+                    <button type="submit" className="btn sm primary" disabled={createBusy}>
+                      <UserPlus size={13} /> {createBusy ? '생성 중...' : '계정 생성'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Infra Provisioning Center Picker Popup reused in Add Account Wizard */}
+      <CenterPickerModal
+        open={createCenterPopupOpen}
+        isSubModal
+        multiple
+        customers={customers}
+        selected={createAssignedCustomers}
+        requireAtLeastOne={createRole === 'STAFF'}
+        title={createRole === 'STAFF' ? '소속 센터 선택 (필수)' : '담당 센터 선택'}
+        subtitle="인프라 프로비저닝 센터 목록에서 계정에 허용할 센터를 선택하세요."
+        onClose={() => setCreateCenterPopupOpen(false)}
+        onConfirmMulti={(picked) => setCreateAssignedCustomers(picked)}
+      />
+
+      {/* Modal 2: Scope Editor Modal (Staff / Viewer only) */}
       {scopeModalUser && (
         <div className="modal-backdrop" onClick={() => setScopeModalUser(null)}>
           <div
             className="modal-card"
-            style={{ width: 640, maxHeight: '84vh' }}
+            style={{ width: 560, maxWidth: '94vw' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="chip">CENTER SCOPE</span>
                 <span style={{ fontWeight: 700, fontSize: 13.5 }}>
-                  담당 센터 · 모니터링 제한 설정 ({scopeModalUser.displayName || scopeModalUser.username})
+                  담당 센터 설정 ({scopeModalUser.displayName || scopeModalUser.username})
                 </span>
               </div>
-              <button className="btn xs" onClick={() => setScopeModalUser(null)}>
+              <button type="button" className="btn xs" onClick={() => setScopeModalUser(null)}>
                 <X size={14} />
               </button>
             </div>
@@ -674,7 +934,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                 {scopeModalUser.role === 'STAFF'
                   ? 'STAFF(센터 매니저·간부) 계정은 지정된 소속 센터의 CCP, Person 확인 및 허용 시 Agent Group 배정만 접근합니다.'
-                  : '센터장·전담 운영자 계정에 담당 센터를 지정하면 대시보드 및 실시간 CCP 진입 시 해당 센터를 자동으로 선택합니다.'}
+                  : 'VIEWER 계정에 담당 센터를 지정하면 해당 센터 중심으로 모니터링합니다.'}
               </div>
 
               {scopeModalUser.role === 'STAFF' && (
@@ -686,7 +946,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                     padding: '8px 10px',
                     borderRadius: 6,
                     border: '1px solid var(--border)',
-                    background: scopeAllowAgentGroup ? 'var(--ok-bg, #ecfdf5)' : 'var(--surface-alt)',
+                    background: scopeAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
                     cursor: 'pointer',
                     fontSize: 12.5,
                     fontWeight: 600,
@@ -727,32 +987,219 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   : '담당 센터 외 타 센터 CCP 모니터링 · API 접근 제한'}
               </label>
 
-              {(scopeRestrict || scopeModalUser.role === 'STAFF') && scopeCustomers.length === 0 && (
-                <div style={{ fontSize: 11.5, color: 'var(--warn)' }}>
-                  ※ 접근을 허용할 소속 센터를 아래에서 1개 이상 선택하세요.
+              <div className="user-wizard-center-box">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', flex: 1 }}>
+                  {scopeCustomers.length > 0 ? (
+                    scopeCustomers.map((c) => (
+                      <span key={c} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {c}
+                        <button
+                          type="button"
+                          style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: 'var(--muted)', display: 'inline-flex' }}
+                          onClick={() => setScopeCustomers((prev) => prev.filter((x) => x !== c))}
+                          title="제거"
+                        >
+                          <X size={11} />
+                        </button>
+                      </span>
+                    ))
+                  ) : (
+                    <span style={{ fontSize: 12, color: scopeModalUser.role === 'STAFF' ? 'var(--warn)' : 'var(--muted)' }}>
+                      {scopeModalUser.role === 'STAFF' ? '소속 센터를 1개 이상 선택하세요.' : '선택된 센터 없음 (전체)'}
+                    </span>
+                  )}
                 </div>
-              )}
-
-              {renderCustomerPicker(
-                scopeCustomers,
-                (name) => setScopeCustomers((prev) => toggleCustomerSelection(prev, name)),
-                scopeFilter,
-                setScopeFilter,
-                () => setScopeCustomers([]),
-                220
-              )}
+                <button
+                  type="button"
+                  className="btn sm oxe"
+                  onClick={() => setScopeCenterPopupOpen(true)}
+                >
+                  <Building2 size={13} /> 목록에서 선택
+                </button>
+              </div>
             </div>
 
             <div className="modal-footer">
               <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                저장 시 PostgreSQL `users` 테이블에 반영됩니다.
+                {scopeCustomers.length}개 센터 선택됨
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn primary" onClick={saveScopeModal} disabled={savingScope}>
+                <button type="button" className="btn primary" onClick={saveScopeModal} disabled={savingScope}>
                   {savingScope ? '저장 중...' : '담당 센터 저장'}
                 </button>
-                <button className="btn" onClick={() => setScopeModalUser(null)} disabled={savingScope}>
+                <button type="button" className="btn" onClick={() => setScopeModalUser(null)} disabled={savingScope}>
                   닫기
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Infra Provisioning Center Picker Popup reused in Scope Editor */}
+      <CenterPickerModal
+        open={scopeCenterPopupOpen}
+        isSubModal
+        multiple
+        customers={customers}
+        selected={scopeCustomers}
+        requireAtLeastOne={scopeModalUser?.role === 'STAFF'}
+        title="소속 / 담당 센터 선택"
+        onClose={() => setScopeCenterPopupOpen(false)}
+        onConfirmMulti={(picked) => setScopeCustomers(picked)}
+      />
+
+      {/* Modal 3: PW Reset Modal */}
+      {pwResetUser && (
+        <div className="modal-backdrop" onClick={() => !pwResetBusy && setPwResetUser(null)}>
+          <div className="modal-card" style={{ width: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <KeyRound size={15} style={{ color: 'var(--primary)' }} />
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                  비밀번호 초기화 ({pwResetUser.displayName || pwResetUser.username})
+                </span>
+              </div>
+              <button type="button" className="btn xs" disabled={pwResetBusy} onClick={() => setPwResetUser(null)}>
+                <X size={13} /> 닫기
+              </button>
+            </div>
+            <form onSubmit={handleConfirmPwReset}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '9px 11px',
+                    borderRadius: 7,
+                    border: `1px solid ${pwResetMode === 'initial' ? 'var(--primary)' : 'var(--border)'}`,
+                    background: pwResetMode === 'initial' ? 'var(--chip-bg)' : 'var(--surface-alt)',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="pwResetMode"
+                    checked={pwResetMode === 'initial'}
+                    onChange={() => setPwResetMode('initial')}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 700 }}>최초 로그인 상태로 초기화 (권장)</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      다음 로그인 시 사용자가 직접 새 비밀번호를 설정하도록 안내합니다.
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '9px 11px',
+                    borderRadius: 7,
+                    border: `1px solid ${pwResetMode === 'temp' ? 'var(--primary)' : 'var(--border)'}`,
+                    background: pwResetMode === 'temp' ? 'var(--chip-bg)' : 'var(--surface-alt)',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="pwResetMode"
+                    checked={pwResetMode === 'temp'}
+                    onChange={() => setPwResetMode('temp')}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700 }}>임시 비밀번호 직접 지정</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2, marginBottom: pwResetMode === 'temp' ? 8 : 0 }}>
+                      임시 비밀번호로 로그인 후 즉시 새 비밀번호 재설정을 요구합니다.
+                    </div>
+                    {pwResetMode === 'temp' && (
+                      <input
+                        type="password"
+                        className="input sm"
+                        value={pwResetTemp}
+                        onChange={(e) => setPwResetTemp(e.target.value)}
+                        placeholder="임시 비밀번호 (6자 이상)"
+                        autoFocus
+                      />
+                    )}
+                  </div>
+                </label>
+              </div>
+              <div className="modal-footer">
+                <span />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn sm" disabled={pwResetBusy} onClick={() => setPwResetUser(null)}>
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn sm primary"
+                    disabled={pwResetBusy || (pwResetMode === 'temp' && pwResetTemp.trim().length < 6)}
+                  >
+                    {pwResetBusy ? '처리 중...' : '비밀번호 초기화'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: User Delete Confirmation Modal */}
+      {deleteTargetUser && (
+        <div className="modal-backdrop" onClick={() => !deleteBusy && setDeleteTargetUser(null)}>
+          <div className="modal-card" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--err-fg)' }}>
+                <AlertTriangle size={16} />
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>계정 삭제 확인</span>
+              </div>
+              <button type="button" className="btn xs" disabled={deleteBusy} onClick={() => setDeleteTargetUser(null)}>
+                <X size={13} /> 닫기
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 13, lineHeight: 1.55 }}>
+                다음 계정을 삭제하시겠습니까?
+              </div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-alt)',
+                  fontSize: 12.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div><strong>아이디:</strong> <span className="mono">{deleteTargetUser.username}</span></div>
+                <div><strong>표시 이름:</strong> {deleteTargetUser.displayName}</div>
+                <div><strong>권한 등급:</strong> {deleteTargetUser.role}</div>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--err-fg)' }}>
+                삭제된 계정은 복구할 수 없으며, 활성화된 임시 수정 권한도 즉시 회수됩니다.
+              </div>
+            </div>
+            <div className="modal-footer">
+              <span />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn sm" disabled={deleteBusy} onClick={() => setDeleteTargetUser(null)}>
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="btn sm danger"
+                  disabled={deleteBusy}
+                  onClick={handleConfirmDeleteUser}
+                >
+                  <Trash2 size={12} /> {deleteBusy ? '삭제 중...' : '삭제 실행'}
                 </button>
               </div>
             </div>

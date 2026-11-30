@@ -1446,6 +1446,12 @@ th.ccp-preview-col-off {
   background: var(--chip-bg);
 }
 
+.ag-center-pick-btn.is-selected {
+  border-color: var(--primary);
+  background: var(--chip-bg);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
 .ag-center-pick-name {
   font-size: 12.5px;
   font-weight: 700;
@@ -3856,4 +3862,104 @@ td.is-dirty-cell .input {
 [data-theme="dark"] .input.sm.is-locked-input,
 [data-theme="dark"] .person-prop-input.is-locked {
   background: rgba(255, 255, 255, 0.03);
+}
+
+/* ==================== Account Add Progressive Wizard ==================== */
+.user-wizard-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.user-wizard-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-wizard-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: var(--surface-alt);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.user-wizard-num.is-active {
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+}
+
+.user-wizard-num.is-done {
+  background: #16a34a;
+  color: #ffffff;
+  border-color: #16a34a;
+}
+
+.user-wizard-step-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.user-role-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.user-role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.user-role-card:hover {
+  border-color: var(--primary);
+  background: var(--chip-bg);
+}
+
+.user-role-card.is-selected {
+  border-color: var(--primary);
+  background: var(--chip-bg);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.user-role-card-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.user-role-card-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.user-wizard-center-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
 }

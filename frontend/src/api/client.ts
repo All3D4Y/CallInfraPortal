@@ -151,6 +151,16 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ username, password }) },
       true
     ),
+  completeInitialPassword: (setupToken: string, newPassword: string) =>
+    requestJson<LoginResponse>(
+      '/api/auth/complete-initial-password',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${setupToken}` },
+        body: JSON.stringify({ newPassword }),
+      },
+      true
+    ),
   me: () => requestJson<UserInfo>('/api/auth/me'),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }, true),
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -161,7 +171,7 @@ export const api = {
   listUsers: () => requestJson<UserInfo[]>('/api/users'),
   createUser: (payload: {
     username: string;
-    password: string;
+    password?: string;
     displayName: string;
     role: string;
     assignedCustomers?: string[];
@@ -175,11 +185,14 @@ export const api = {
       role?: string;
       isActive?: boolean;
       resetPassword?: string;
+      resetToInitial?: boolean;
       assignedCustomers?: string[];
       restrictToAssigned?: boolean;
       allowAgentGroup?: boolean;
     }
   ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteUser: (id: number) =>
+    requestJson<{ deleted: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
 
   // Health & Connection
   health: () => requestJson<HealthResponse>('/api/health', {}, true),

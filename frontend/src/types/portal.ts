@@ -21,12 +21,15 @@ export interface UserInfo {
   assignedCustomers?: string[];
   restrictToAssigned?: boolean;
   allowAgentGroup?: boolean;
+  mustChangePassword?: boolean;
   lastLoginAt?: string;
   createdAt?: string;
 }
 
 export interface LoginResponse {
-  token: string;
+  token?: string | null;
+  requirePasswordSetup?: boolean;
+  setupToken?: string | null;
   user: UserInfo;
 }
 

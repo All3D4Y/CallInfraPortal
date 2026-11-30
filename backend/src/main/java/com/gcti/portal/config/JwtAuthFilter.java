@@ -39,13 +39,27 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 Claims claims = tokenProvider.parseClaims(token);
                 String username = claims.getSubject();
                 String role = claims.get("role", String.class);
+                String tokenType = claims.get("tokenType", String.class);
                 if (username != null && !username.isEmpty()) {
-                    String granted = "ROLE_" + (role != null && !role.isEmpty() ? role.toUpperCase() : "OPERATOR");
-                    UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                            username,
-                            null,
-                            Collections.singletonList(new SimpleGrantedAuthority(granted)));
-                    SecurityContextHolder.getContext().setAuthentication(auth);
+                    if ("PASSWORD_SETUP".equalsIgnoreCase(tokenType)) {
+                        String uri = request.getRequestURI();
+                        if ("/api/auth/complete-initial-password".equals(uri)) {
+                            UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                    username,
+                                    null,
+                                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_PASSWORD_SETUP")));
+                            SecurityContextHolder.getContext().setAuthentication(auth);
+                        } else {
+                            SecurityContextHolder.clearContext();
+                        }
+                    } else {
+                        String granted = "ROLE_" + (role != null && !role.isEmpty() ? role.toUpperCase() : "OPERATOR");
+                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                username,
+                                null,
+                                Collections.singletonList(new SimpleGrantedAuthority(granted)));
+                        SecurityContextHolder.getContext().setAuthentication(auth);
+                    }
                 }
             } catch (Exception ignored) {
                 SecurityContextHolder.clearContext();
