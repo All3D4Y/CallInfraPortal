@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.gcti.portal.dto.DialPlanDtos.CreateCenterPopupRequest;
 import com.gcti.portal.dto.DialPlanDtos.CreateCenterPopupResponse;
+import com.gcti.portal.dto.DialPlanDtos.CreateDialPlanBackupRequest;
 import com.gcti.portal.dto.DialPlanDtos.DeleteCenterResponse;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanBackupMetaDto;
+import com.gcti.portal.dto.DialPlanDtos.DialPlanBackupPreviewResponse;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanCenterDto;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanDatabaseDto;
 import com.gcti.portal.dto.DialPlanDtos.EmptyNumberReportDto;
@@ -107,6 +109,27 @@ public class DialPlanController {
         return dialPlanService.listBackups();
     }
 
+    @PostMapping("/backups")
+    public DialPlanBackupMetaDto createManualBackup(@RequestBody(required = false) CreateDialPlanBackupRequest req) {
+        rbac.requirePermission("dialplan.write");
+        return dialPlanService.createManualBackup(req != null ? req.memo : "");
+    }
+
+    @GetMapping("/backups/{backupId}/preview")
+    public DialPlanBackupPreviewResponse previewBackup(@PathVariable long backupId) {
+        rbac.requirePermission("dialplan.read");
+        return dialPlanService.previewBackup(backupId);
+    }
+
+    @GetMapping("/backups/{backupId}/export/{format}")
+    public ResponseEntity<byte[]> exportBackupVersion(
+            @PathVariable long backupId,
+            @PathVariable String format) throws Exception {
+        rbac.requirePermission("dialplan.read");
+        DialPlanDatabaseDto db = dialPlanService.loadBackupDatabase(backupId);
+        return buildExportResponse(format, db, "dialplan_v" + backupId, "버전 #" + backupId + " ");
+    }
+
     @PostMapping("/backups/{backupId}/restore")
     public DialPlanDatabaseDto restoreBackup(@PathVariable long backupId) {
         rbac.requirePermission("dialplan.write");
@@ -117,38 +140,57 @@ public class DialPlanController {
     public ResponseEntity<byte[]> exportXlsx() throws Exception {
         rbac.requirePermission("dialplan.read");
         DialPlanDatabaseDto db = dialPlanService.loadDatabase();
-        byte[] bytes = workbookService.exportXlsx(db);
-        auditService.recordSimple("EXPORT", "DialPlan", "XLSX", "dialplan_export.xlsx", "", "",
-                "선번장 통합 Excel 9시트 내보내기 (" + bytes.length + " B)");
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dialplan_export.xlsx\"")
-                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(bytes);
+        return buildExportResponse("xlsx", db, "dialplan_export", "");
     }
 
     @GetMapping("/export/csv")
-    public ResponseEntity<byte[]> exportCsv() {
+    public ResponseEntity<byte[]> exportCsv() throws Exception {
         rbac.requirePermission("dialplan.read");
         DialPlanDatabaseDto db = dialPlanService.loadDatabase();
-        byte[] bytes = workbookService.exportCsv(db);
-        auditService.recordSimple("EXPORT", "DialPlan", "CSV", "dialplan_export.csv", "", "",
-                "선번장 CSV 내보내기 (" + bytes.length + " B)");
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dialplan_export.csv\"")
-                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
-                .body(bytes);
+        return buildExportResponse("csv", db, "dialplan_export", "");
     }
 
     @GetMapping("/export/json")
     public ResponseEntity<byte[]> exportJson() throws Exception {
         rbac.requirePermission("dialplan.read");
         DialPlanDatabaseDto db = dialPlanService.loadDatabase();
-        byte[] bytes = prettyMapper.writeValueAsString(db).getBytes(StandardCharsets.UTF_8);
-        auditService.recordSimple("EXPORT", "DialPlan", "JSON", "dialplan_db.json", "", "",
-                "선번장 JSON 내보내기 (" + bytes.length + " B)");
+        return buildExportResponse("json", db, "dialplan_db", "");
+    }
+
+    private ResponseEntity<byte[]> buildExportResponse(
+            String format,
+            DialPlanDatabaseDto db,
+            String baseName,
+            String auditPrefix) throws Exception {
+        String fmt = format != null ? format.trim().toLowerCase(java.util.Locale.ROOT) : "xlsx";
+        byte[] bytes;
+        String ext;
+        MediaType mediaType;
+        String typeLabel;
+        if ("xlsx".equals(fmt)) {
+            bytes = workbookService.exportXlsx(db);
+            ext = "xlsx";
+            mediaType = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            typeLabel = "Excel 9시트";
+        } else if ("csv".equals(fmt)) {
+            bytes = workbookService.exportCsv(db);
+            ext = "csv";
+            mediaType = MediaType.parseMediaType("text/csv; charset=UTF-8");
+            typeLabel = "CSV";
+        } else if ("json".equals(fmt)) {
+            bytes = prettyMapper.writeValueAsString(db).getBytes(StandardCharsets.UTF_8);
+            ext = "json";
+            mediaType = MediaType.APPLICATION_JSON;
+            typeLabel = "JSON";
+        } else {
+            throw new IllegalArgumentException("지원하지 않는 내보내기 형식입니다: " + format);
+        }
+        String filename = baseName + "." + ext;
+        auditService.recordSimple("EXPORT", "DialPlan", ext.toUpperCase(java.util.Locale.ROOT), filename, "", "",
+                auditPrefix + "선번장 " + typeLabel + " 내보내기 (" + bytes.length + " B)");
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dialplan_db.json\"")
-                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(mediaType)
                 .body(bytes);
     }
 

@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS dialplan_backups (
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_dialplan_backups_created ON dialplan_backups(created_at DESC);
+ALTER TABLE dialplan_backups ADD COLUMN IF NOT EXISTS memo TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS config_snapshots (
     id                      VARCHAR(80) PRIMARY KEY,
@@ -253,6 +254,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_scheduled_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_by VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_overrides JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS person_edit_requests (
     id                BIGSERIAL PRIMARY KEY,

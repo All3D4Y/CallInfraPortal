@@ -9,6 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sliders,
   Trash2,
   UserPlus,
   Users,
@@ -91,6 +92,11 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [usersLoadedAtMs, setUsersLoadedAtMs] = useState<number>(() => Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Per-user fine-grained permissions override modal
+  const [permModalUser, setPermModalUser] = useState<UserInfo | null>(null);
+  const [permDraftOverrides, setPermDraftOverrides] = useState<Record<string, boolean>>({});
+  const [savingPerms, setSavingPerms] = useState(false);
 
   // Role matrix (PostgreSQL persisted)
   const [matrix, setMatrix] = useState<RbacPermissionRowDto[]>(DEFAULT_MATRIX);
@@ -236,6 +242,49 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       notify(`'${u.username}' 소속 센터 Agent Group 배정 권한: ${updated.allowAgentGroup ? 'ON' : 'OFF'}`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
+    }
+  };
+
+  const roleDefaultFor = (row: RbacPermissionRowDto, role: string): boolean => {
+    const r = (role || 'VIEWER').toUpperCase();
+    if (r === 'ADMIN') return true;
+    if (r === 'OPERATOR') return row.operator;
+    if (r === 'STAFF') return row.staff;
+    if (r === 'VIEWER') return row.viewer;
+    return false;
+  };
+
+  const openPermModal = (u: UserInfo) => {
+    const base: Record<string, boolean> = { ...(u.permissionOverrides || {}) };
+    if (u.role === 'STAFF' && u.allowAgentGroup && !Object.prototype.hasOwnProperty.call(base, 'agentgroup.manage')) {
+      base['agentgroup.manage'] = true;
+    }
+    setPermModalUser(u);
+    setPermDraftOverrides(base);
+  };
+
+  const setPermOverrideState = (key: string, mode: 'inherit' | 'allow' | 'deny') => {
+    setPermDraftOverrides((prev) => {
+      const next = { ...prev };
+      if (mode === 'inherit') delete next[key];
+      else next[key] = mode === 'allow';
+      return next;
+    });
+  };
+
+  const savePermModal = async () => {
+    if (!permModalUser) return;
+    setSavingPerms(true);
+    try {
+      const updated = await api.updateUser(permModalUser.id, { permissionOverrides: permDraftOverrides });
+      setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      setPermModalUser(null);
+      onRbacChanged?.();
+      notify(`'${updated.username}' 계정별 세부 권한이 저장되었습니다.`, 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setSavingPerms(false);
     }
   };
 
@@ -449,7 +498,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                     <th>권한</th>
                     <th>상태</th>
                     <th>소속 센터 · 접근 범위</th>
-                    <th>Agent Group 배정 (STAFF)</th>
+                    <th>개별 권한 · 옵션</th>
                     <th>생성 일시</th>
                     <th>최근 로그인</th>
                     <th>관리</th>
@@ -459,6 +508,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   {users.map((u) => {
                     const scopedRole = isStaffOrLowerRole(u.role);
                     const isPendingDelete = Boolean(u.deletedAt);
+                    const ovEntries = Object.entries(u.permissionOverrides || {});
+                    const allowCount = ovEntries.filter(([, v]) => v === true).length;
+                    const denyCount = ovEntries.filter(([, v]) => v === false).length;
                     return (
                       <tr key={u.id} className={isPendingDelete ? 'is-pending-delete-row' : undefined}>
                         <td className="mono">{u.id}</td>
@@ -525,19 +577,36 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           )}
                         </td>
                         <td>
-                          {u.role === 'STAFF' ? (
-                            <button
-                              type="button"
-                              disabled={isPendingDelete}
-                              className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
-                              onClick={() => handleToggleAllowAgentGroup(u)}
-                              title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
-                            >
-                              {u.allowAgentGroup ? 'ON (소속 센터 허용)' : 'OFF (기본)'}
-                            </button>
-                          ) : (
-                            <span style={{ fontSize: 11, color: 'var(--muted)' }}>역할 권한 따름</span>
-                          )}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                            {u.role === 'STAFF' && (
+                              <button
+                                type="button"
+                                disabled={isPendingDelete}
+                                className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
+                                onClick={() => handleToggleAllowAgentGroup(u)}
+                                title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
+                              >
+                                {u.allowAgentGroup ? 'AgentGroup ON' : 'AgentGroup OFF'}
+                              </button>
+                            )}
+                            {u.role === 'ADMIN' ? (
+                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>전체 허용</span>
+                            ) : ovEntries.length > 0 ? (
+                              <button
+                                type="button"
+                                disabled={isPendingDelete}
+                                className="btn xs"
+                                onClick={() => openPermModal(u)}
+                                title="개별 세부 권한 편집"
+                              >
+                                {allowCount > 0 && <span style={{ color: 'var(--ok-fg)', fontWeight: 700 }}>+{allowCount}</span>}
+                                {denyCount > 0 && <span style={{ color: 'var(--err-fg)', fontWeight: 700, marginLeft: allowCount > 0 ? 4 : 0 }}>-{denyCount}</span>}
+                                <span style={{ marginLeft: 3 }}>개별설정</span>
+                              </button>
+                            ) : u.role !== 'STAFF' ? (
+                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>역할 기본값</span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.createdAt || '-'}</td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.lastLoginAt || '-'}</td>
@@ -564,6 +633,16 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                               </>
                             ) : (
                               <>
+                                {u.role !== 'ADMIN' && (
+                                  <button
+                                    type="button"
+                                    className="btn xs"
+                                    onClick={() => openPermModal(u)}
+                                    title="계정별 메뉴·기능 3상태(기본값/허용/차단) 세부 권한 설정"
+                                  >
+                                    <Sliders size={11} /> 세부 권한
+                                  </button>
+                                )}
                                 {scopedRole && (
                                   <button
                                     type="button"
@@ -1344,6 +1423,126 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   onClick={handleConfirmRestoreUser}
                 >
                   <RotateCcw size={12} /> {deleteBusy ? '복구 중...' : '복구 실행'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: Per-User 3-State Fine-Grained Permission Override Modal */}
+      {permModalUser && (
+        <div className="modal-backdrop" onClick={() => !savingPerms && setPermModalUser(null)}>
+          <div className="modal-card" style={{ width: 740, maxWidth: '95vw', maxHeight: '88vh' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="chip">{permModalUser.role}</span>
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                  계정별 세부 권한 설정 ({permModalUser.displayName || permModalUser.username})
+                </span>
+              </div>
+              <button type="button" className="btn xs" disabled={savingPerms} onClick={() => setPermModalUser(null)}>
+                <X size={13} /> 닫기
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
+                역할(<strong>{permModalUser.role}</strong>)의 기본 권한을 그대로 상속하거나, 계정 단위로 특정 기능만 <strong>허용</strong> 또는 <strong>차단</strong>할 수 있습니다. (계정·인프라 관리자 메뉴 제외)
+              </div>
+
+              <div className="table-wrap" style={{ maxHeight: '54vh' }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 84 }}>분류</th>
+                      <th>메뉴 / 기능</th>
+                      <th style={{ width: 96, textAlign: 'center' }}>역할 기본값</th>
+                      <th style={{ width: 220, textAlign: 'center' }}>계정 개별 설정</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matrix
+                      .filter((r) => !r.key.startsWith('admin.'))
+                      .map((row) => {
+                        const baseAllowed = roleDefaultFor(row, permModalUser.role);
+                        const hasOv = Object.prototype.hasOwnProperty.call(permDraftOverrides, row.key);
+                        const mode: 'inherit' | 'allow' | 'deny' = !hasOv
+                          ? 'inherit'
+                          : permDraftOverrides[row.key]
+                            ? 'allow'
+                            : 'deny';
+                        const lockedTempGrant =
+                          row.key === 'person.temp_grant' && permModalUser.role !== 'OPERATOR';
+                        return (
+                          <tr key={row.key}>
+                            <td><span className="chip">{row.group}</span></td>
+                            <td style={{ fontSize: 12, fontWeight: 600 }}>
+                              <div>{row.label}</div>
+                              {lockedTempGrant && (
+                                <div style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 400 }}>
+                                  OPERATOR 이상 등급에서만 위임 가능합니다.
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span className={`pill ${baseAllowed ? 'ok' : 'neutral'}`} style={{ fontSize: 10.5 }}>
+                                {baseAllowed ? '허용' : '차단'}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <div className="segmented" style={{ display: 'inline-flex' }}>
+                                <button
+                                  type="button"
+                                  disabled={savingPerms || lockedTempGrant}
+                                  className={`segmented-btn ${mode === 'inherit' ? 'active' : ''}`}
+                                  onClick={() => setPermOverrideState(row.key, 'inherit')}
+                                >
+                                  기본값
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingPerms || lockedTempGrant}
+                                  className={`segmented-btn ${mode === 'allow' ? 'active' : ''}`}
+                                  style={mode === 'allow' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)', borderColor: 'var(--ok-border)' } : undefined}
+                                  onClick={() => setPermOverrideState(row.key, 'allow')}
+                                >
+                                  허용
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingPerms || lockedTempGrant}
+                                  className={`segmented-btn ${mode === 'deny' ? 'active' : ''}`}
+                                  style={mode === 'deny' ? { background: 'var(--err-bg)', color: 'var(--err-fg)', borderColor: 'var(--err-border)' } : undefined}
+                                  onClick={() => setPermOverrideState(row.key, 'deny')}
+                                >
+                                  차단
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn sm"
+                disabled={savingPerms || Object.keys(permDraftOverrides).length === 0}
+                onClick={() => setPermDraftOverrides({})}
+              >
+                <RotateCcw size={12} /> 모두 기본값으로 초기화
+              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn sm" disabled={savingPerms} onClick={() => setPermModalUser(null)}>
+                  취소
+                </button>
+                <button type="button" className="btn sm primary" disabled={savingPerms} onClick={savePermModal}>
+                  {savingPerms ? '저장 중...' : '세부 권한 저장'}
                 </button>
               </div>
             </div>

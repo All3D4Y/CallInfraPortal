@@ -19,6 +19,7 @@ import {
   ConnectResponse,
   CustomerDto,
   DialPlanBackupMetaDto,
+  DialPlanBackupPreviewResponse,
   DialPlanCenterDto,
   DialPlanDatabaseDto,
   EmptyNumberReportDto,
@@ -184,6 +185,7 @@ export const api = {
     assignedCustomers?: string[];
     restrictToAssigned?: boolean;
     allowAgentGroup?: boolean;
+    permissionOverrides?: Record<string, boolean>;
   }) => requestJson<UserInfo>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (
     id: number,
@@ -196,6 +198,7 @@ export const api = {
       assignedCustomers?: string[];
       restrictToAssigned?: boolean;
       allowAgentGroup?: boolean;
+      permissionOverrides?: Record<string, boolean>;
     }
   ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteUser: (id: number, permanent = false) =>
@@ -385,6 +388,18 @@ export const api = {
     ),
   emptyNumbers: () => requestJson<EmptyNumberReportDto>('/api/dialplan/empty-numbers'),
   listBackups: () => requestJson<DialPlanBackupMetaDto[]>('/api/dialplan/backups'),
+  createBackup: (memo: string) =>
+    requestJson<DialPlanBackupMetaDto>('/api/dialplan/backups', {
+      method: 'POST',
+      body: JSON.stringify({ memo }),
+    }),
+  previewBackup: (backupId: number) =>
+    requestJson<DialPlanBackupPreviewResponse>(`/api/dialplan/backups/${backupId}/preview`),
+  exportBackupVersion: (backupId: number, format: 'xlsx' | 'csv' | 'json') =>
+    downloadFile(
+      `/api/dialplan/backups/${backupId}/export/${format}`,
+      `dialplan_v${backupId}.${format}`
+    ),
   restoreBackup: (backupId: number) =>
     requestJson<DialPlanDatabaseDto>(`/api/dialplan/backups/${backupId}/restore`, {
       method: 'POST',

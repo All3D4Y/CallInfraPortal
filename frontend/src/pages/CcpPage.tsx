@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, GitCompare, Pin, RefreshCw } from 'lucide-react';
+import { ArrowLeft, BarChart3, GitCompare, Pin, RefreshCw } from 'lucide-react';
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -9,6 +9,7 @@ import { createPortalFixedWorkspace } from '../utils/ccpGridLayout';
 import { UserPreferences } from '../utils/userPrefs';
 import { CcpWidgetCanvas } from '../components/ccp/CcpWidgetCanvas';
 import { CcpDetachedWidgetView } from '../components/ccp/CcpDetachedWidgetView';
+import { CcpChartsPanel, CcpTrendPoint } from '../components/ccp/CcpChartsPanel';
 
 // Completely detachable lazy load: only requested when /api/health reports ccpVerifyEnabled=true
 const LazyVerifyPanel = React.lazy(() => import('../features/ccp-verify/CcpVerifyPanel'));
@@ -66,11 +67,33 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
   // Optional detachable verification module toggle
   const [verifyEnabled, setVerifyEnabled] = useState(false);
   const [showVerify, setShowVerify] = useState(false);
+  const [trendPoints, setTrendPoints] = useState<CcpTrendPoint[]>([]);
 
   // Always-on-Top Document Picture-in-Picture React Portal state
   const [pipTarget, setPipTarget] = useState<PipTarget | null>(null);
 
   const portalWorkspace = useMemo(() => createPortalFixedWorkspace(), []);
+
+  const appendTrendSample = useCallback(
+    (s: CcpSummaryResponse | null, d: CcpCenterDetailDto | null, center: string) => {
+      if (!s) return;
+      const cs = center ? d?.summary || s.centers?.find((c) => c.customerName === center) : null;
+      const waiting = cs ? cs.waitingCalls : s.globalTotals?.totalWaitingCalls ?? 0;
+      const onCall = cs ? cs.onCallAgents : s.globalTotals?.totalOnCallAgents ?? 0;
+      const slaRaw = cs ? cs.slaPercent : s.globalTotals?.avgSlaPercent ?? 0;
+      const pt: CcpTrendPoint = {
+        tsLabel: new Date().toTimeString().slice(0, 8),
+        waiting,
+        onCall,
+        sla: Math.round(slaRaw * 10) / 10,
+      };
+      setTrendPoints((prev) => {
+        const next = [...prev, pt];
+        return next.length > 36 ? next.slice(next.length - 36) : next;
+      });
+    },
+    []
+  );
 
   useEffect(() => {
     api
@@ -99,23 +122,28 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
       if (selectedCenter) {
         const d = await api.getCcpCenterDetail(selectedCenter);
         setCenterDetail(d);
+        appendTrendSample(s, d, selectedCenter);
       } else {
         setCenterDetail(null);
+        appendTrendSample(s, null, '');
       }
     } catch (e: any) {
       notify(e.message, 'err');
     }
-  }, [selectedCenter, notify]);
+  }, [selectedCenter, notify, appendTrendSample]);
 
   useEffect(() => {
+    setTrendPoints([]);
     const stop = subscribeCcpStream(
       selectedCenter,
       (ev) => {
         if (ev.summary) setSummary(ev.summary);
         if (selectedCenter && ev.centerDetail) {
           setCenterDetail(ev.centerDetail);
+          appendTrendSample(ev.summary || null, ev.centerDetail, selectedCenter);
         } else if (!selectedCenter) {
           setCenterDetail(null);
+          if (ev.summary) appendTrendSample(ev.summary, null, '');
         }
       },
       (active, err) => {
@@ -124,7 +152,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
       }
     );
     return stop;
-  }, [selectedCenter]);
+  }, [selectedCenter, appendTrendSample]);
 
   useEffect(() => {
     if (!pipTarget || pipTarget.win.closed) return;
@@ -200,6 +228,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
   const warnWaitCount = prefs.ccpWarnWaiting || summary?.thresholds?.warnWaitingCalls || 3;
   const warnWaitSec = prefs.ccpWarnWaitSec || summary?.thresholds?.warnMaxWaitSeconds || 30;
   const warnSla = prefs.ccpWarnSla || summary?.thresholds?.warnSlaPercent || 85;
+  const showCharts = prefs.ccpShowCharts !== false;
 
   // Main CCP tab displays a clean fixed portal dashboard view, independent of widget settings
   const pageBlocks: CcpBlockId[] = !selectedCenter
@@ -249,6 +278,15 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
         </div>
 
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button
+            type="button"
+            className={`btn sm ${showCharts ? 'primary' : ''}`}
+            onClick={() => onSavePrefs({ ...prefs, ccpShowCharts: !showCharts })}
+            title="실시간 추이 · 상담사 상태 도넛 · 대기/SLA 비교 그래프 켜기/끄기"
+          >
+            <BarChart3 size={12} /> 시각화 그래프 {showCharts ? 'ON' : 'OFF'}
+          </button>
+
           {verifyEnabled && (
             <button
               type="button"
@@ -273,7 +311,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
         style={{
           flex: 1,
           minHeight: 0,
-          overflow: 'hidden',
+          overflow: showCharts ? 'auto' : 'hidden',
           padding: 10,
           display: 'flex',
           flexDirection: 'column',
@@ -288,23 +326,37 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
           </div>
         )}
 
-        <CcpWidgetCanvas
-          workspace={portalWorkspace}
-          selectedCenter={selectedCenter}
-          summary={summary}
-          centerDetail={centerDetail}
-          nowSec={nowSec}
-          favoriteCustomers={prefs.favoriteCustomers}
-          warnWaitCount={warnWaitCount}
-          warnWaitSec={warnWaitSec}
-          warnSla={warnSla}
-          layoutMode="portal-grid"
-          locked
-          allowCenterRowClick={!selectedCenter}
-          blockIdsOverride={pageBlocks}
-          onSelectCenter={handleSelectCenter}
-          onUpdateWorkspace={() => {}}
-        />
+        {showCharts && (
+          <CcpChartsPanel
+            selectedCenter={selectedCenter}
+            summary={summary}
+            centerDetail={centerDetail}
+            trendPoints={trendPoints}
+            warnWaitCount={warnWaitCount}
+            warnSla={warnSla}
+            onSelectCenter={!selectedCenter ? handleSelectCenter : undefined}
+          />
+        )}
+
+        <div style={{ flex: 1, minHeight: showCharts ? 460 : 0, display: 'flex', flexDirection: 'column' }}>
+          <CcpWidgetCanvas
+            workspace={portalWorkspace}
+            selectedCenter={selectedCenter}
+            summary={summary}
+            centerDetail={centerDetail}
+            nowSec={nowSec}
+            favoriteCustomers={prefs.favoriteCustomers}
+            warnWaitCount={warnWaitCount}
+            warnWaitSec={warnWaitSec}
+            warnSla={warnSla}
+            layoutMode="portal-grid"
+            locked
+            allowCenterRowClick={!selectedCenter}
+            blockIdsOverride={pageBlocks}
+            onSelectCenter={handleSelectCenter}
+            onUpdateWorkspace={() => {}}
+          />
+        </div>
       </div>
 
       {pipTarget &&

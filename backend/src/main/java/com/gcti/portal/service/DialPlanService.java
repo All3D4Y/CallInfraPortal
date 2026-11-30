@@ -11,6 +11,8 @@ import com.gcti.portal.dto.DialPlanDtos.CreateCenterPopupResponse;
 import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
 import com.gcti.portal.dto.DialPlanDtos.DeleteCenterResponse;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanBackupMetaDto;
+import com.gcti.portal.dto.DialPlanDtos.DialPlanBackupPreviewResponse;
+import com.gcti.portal.dto.DialPlanDtos.DialPlanCenterDiffDto;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanCenterDto;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanDatabaseDto;
 import com.gcti.portal.dto.DialPlanDtos.DialPlanLineDto;
@@ -651,36 +653,143 @@ public class DialPlanService {
         return report;
     }
 
-    public List<DialPlanBackupMetaDto> listBackups() {
+    private static DialPlanBackupMetaDto mapBackupMeta(java.sql.ResultSet rs) throws java.sql.SQLException {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        return jdbc.query(
-            "SELECT id, backup_name, reason, size_bytes, created_by, created_at FROM dialplan_backups ORDER BY created_at DESC, id DESC",
-            (rs, rn) -> {
-                DialPlanBackupMetaDto d = new DialPlanBackupMetaDto();
-                d.id = rs.getLong("id");
-                d.backupName = safe(rs.getString("backup_name"));
-                d.reason = safe(rs.getString("reason"));
-                d.sizeBytes = rs.getLong("size_bytes");
-                d.createdBy = safe(rs.getString("created_by"));
-                Timestamp ts = rs.getTimestamp("created_at");
-                d.createdAt = ts != null ? sdf.format(ts) : "";
-                return d;
-            });
+        DialPlanBackupMetaDto d = new DialPlanBackupMetaDto();
+        d.id = rs.getLong("id");
+        d.backupName = safe(rs.getString("backup_name"));
+        d.reason = safe(rs.getString("reason"));
+        d.memo = safe(rs.getString("memo"));
+        d.sizeBytes = rs.getLong("size_bytes");
+        d.createdBy = safe(rs.getString("created_by"));
+        Timestamp ts = rs.getTimestamp("created_at");
+        d.createdAt = ts != null ? sdf.format(ts) : "";
+        return d;
     }
 
-    @Transactional
-    public DialPlanDatabaseDto restoreBackup(long backupId) {
+    public List<DialPlanBackupMetaDto> listBackups() {
+        return jdbc.query(
+            "SELECT id, backup_name, reason, COALESCE(memo, '') AS memo, size_bytes, created_by, created_at FROM dialplan_backups ORDER BY created_at DESC, id DESC",
+            (rs, rn) -> mapBackupMeta(rs));
+    }
+
+    public DialPlanBackupMetaDto getBackupMeta(long backupId) {
+        List<DialPlanBackupMetaDto> rows = jdbc.query(
+            "SELECT id, backup_name, reason, COALESCE(memo, '') AS memo, size_bytes, created_by, created_at FROM dialplan_backups WHERE id = ?",
+            (rs, rn) -> mapBackupMeta(rs), backupId);
+        if (rows.isEmpty()) throw new IllegalArgumentException("백업을 찾을 수 없습니다: id=" + backupId);
+        return rows.get(0);
+    }
+
+    public DialPlanDatabaseDto loadBackupDatabase(long backupId) {
         List<String> payloads = jdbc.query(
                 "SELECT payload::text FROM dialplan_backups WHERE id = ?",
                 (rs, rn) -> rs.getString(1), backupId);
         if (payloads.isEmpty()) throw new IllegalArgumentException("백업을 찾을 수 없습니다: id=" + backupId);
-
-        DialPlanDatabaseDto restored;
         try {
-            restored = mapper.readValue(payloads.get(0), DialPlanDatabaseDto.class);
+            return mapper.readValue(payloads.get(0), DialPlanDatabaseDto.class);
         } catch (Exception ex) {
             throw new IllegalStateException("백업 JSON 파싱 실패: " + ex.getMessage(), ex);
         }
+    }
+
+    public DialPlanBackupPreviewResponse previewBackup(long backupId) {
+        DialPlanBackupMetaDto meta = getBackupMeta(backupId);
+        DialPlanDatabaseDto backupDb = loadBackupDatabase(backupId);
+        DialPlanDatabaseDto liveDb = loadDatabase();
+
+        DialPlanBackupPreviewResponse resp = new DialPlanBackupPreviewResponse();
+        resp.meta = meta;
+        resp.database = backupDb;
+        resp.backupCenterCount = backupDb.centers != null ? backupDb.centers.size() : 0;
+        resp.backupLineCount = countLines(backupDb);
+        resp.liveCenterCount = liveDb.centers != null ? liveDb.centers.size() : 0;
+        resp.liveLineCount = countLines(liveDb);
+
+        Map<String, DialPlanCenterDto> bMap = new LinkedHashMap<>();
+        if (backupDb.centers != null) {
+            for (DialPlanCenterDto c : backupDb.centers) bMap.put(safe(c.id), c);
+        }
+        Map<String, DialPlanCenterDto> lMap = new LinkedHashMap<>();
+        if (liveDb.centers != null) {
+            for (DialPlanCenterDto c : liveDb.centers) lMap.put(safe(c.id), c);
+        }
+
+        Set<String> keys = new HashSet<>();
+        keys.addAll(bMap.keySet());
+        keys.addAll(lMap.keySet());
+        List<String> orderedKeys = new ArrayList<>();
+        if (liveDb.centers != null) {
+            for (DialPlanCenterDto c : liveDb.centers) {
+                String k = safe(c.id);
+                if (!orderedKeys.contains(k)) orderedKeys.add(k);
+            }
+        }
+        if (backupDb.centers != null) {
+            for (DialPlanCenterDto c : backupDb.centers) {
+                String k = safe(c.id);
+                if (!orderedKeys.contains(k)) orderedKeys.add(k);
+            }
+        }
+        for (String k : keys) {
+            if (!orderedKeys.contains(k)) orderedKeys.add(k);
+        }
+
+        for (String k : orderedKeys) {
+            DialPlanCenterDto b = bMap.get(k);
+            DialPlanCenterDto l = lMap.get(k);
+            DialPlanCenterDiffDto d = new DialPlanCenterDiffDto();
+            d.centerId = k;
+            d.project = l != null ? safe(l.project) : (b != null ? safe(b.project) : k);
+            d.backupLines = b != null && b.lines != null ? b.lines.size() : 0;
+            d.liveLines = l != null && l.lines != null ? l.lines.size() : 0;
+            d.backupStatus = b != null ? safe(b.status) : "";
+            d.liveStatus = l != null ? safe(l.status) : "";
+            if (b == null && l != null) {
+                d.changeType = "ADDED";
+            } else if (b != null && l == null) {
+                d.changeType = "REMOVED";
+            } else if (b != null && l != null) {
+                d.changeType = centerSignature(b).equals(centerSignature(l)) ? "UNCHANGED" : "MODIFIED";
+            }
+            resp.centerDiffs.add(d);
+        }
+        return resp;
+    }
+
+    private static int countLines(DialPlanDatabaseDto db) {
+        if (db == null || db.centers == null) return 0;
+        int sum = 0;
+        for (DialPlanCenterDto c : db.centers) {
+            sum += (c.lines != null ? c.lines.size() : 0);
+        }
+        return sum;
+    }
+
+    private String centerSignature(DialPlanCenterDto c) {
+        try {
+            return safe(c.status) + "|" + safe(c.location) + "|" + safe(c.project) + "|"
+                    + safe(c.cmCustomerName) + "|" + c.useVQueue + "|" + c.useIvr + "|"
+                    + safe(c.apUrl) + "|" + mapper.writeValueAsString(c.lines);
+        } catch (Exception ex) {
+            return safe(c.project) + ":" + (c.lines != null ? c.lines.size() : 0);
+        }
+    }
+
+    @Transactional
+    public DialPlanBackupMetaDto createManualBackup(String memo) {
+        DialPlanDatabaseDto cur = loadDatabase();
+        String cleanMemo = safe(memo);
+        if (cleanMemo.isEmpty()) cleanMemo = "수동 버전 저장";
+        long newId = insertBackupRow(cur, "MANUAL", cleanMemo);
+        auditService.recordSimple("CREATE", "DialPlan", "Backup", "backup#" + newId, "", "",
+                "선번장 수동 버전 생성: " + cleanMemo);
+        return getBackupMeta(newId);
+    }
+
+    @Transactional
+    public DialPlanDatabaseDto restoreBackup(long backupId) {
+        DialPlanDatabaseDto restored = loadBackupDatabase(backupId);
 
         createBackupInternal("PRE_RESTORE");
         replaceDatabaseContents(restored, auditService.currentUsername());
@@ -693,18 +802,40 @@ public class DialPlanService {
         try {
             DialPlanDatabaseDto cur = loadDatabase();
             if (cur.centers.isEmpty() && cur.priTrunks.isEmpty() && cur.dvgPrompts.isEmpty()) return;
-            String json = mapper.writeValueAsString(cur);
-            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(new Date());
-            String name = "dialplan_db_" + stamp + ".json";
-            jdbc.update(
-                "INSERT INTO dialplan_backups (backup_name, reason, payload, size_bytes, created_by) VALUES (?, ?, ?::jsonb, ?, ?)",
-                name, safe(reason).isEmpty() ? "SAVE" : reason, json, json.getBytes("UTF-8").length, auditService.currentUsername());
+            insertBackupRow(cur, safe(reason).isEmpty() ? "SAVE" : reason, "");
 
             int maxKeep = Math.max(5, portalProps.getMaxBackups());
             jdbc.update(
-                "DELETE FROM dialplan_backups WHERE id NOT IN (SELECT id FROM dialplan_backups ORDER BY created_at DESC, id DESC LIMIT ?)",
+                "DELETE FROM dialplan_backups WHERE reason <> 'MANUAL' AND id NOT IN "
+                + "(SELECT id FROM dialplan_backups WHERE reason <> 'MANUAL' ORDER BY created_at DESC, id DESC LIMIT ?)",
                 maxKeep);
         } catch (Exception ignored) {
+        }
+    }
+
+    private long insertBackupRow(DialPlanDatabaseDto cur, String reason, String memo) {
+        try {
+            String json = mapper.writeValueAsString(cur);
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(new Date());
+            String name = "dialplan_db_" + stamp + ".json";
+            byte[] utf8 = json.getBytes("UTF-8");
+            GeneratedKeyHolder kh = new GeneratedKeyHolder();
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO dialplan_backups (backup_name, reason, memo, payload, size_bytes, created_by) VALUES (?, ?, ?, ?::jsonb, ?, ?)",
+                        new String[]{"id"});
+                ps.setString(1, name);
+                ps.setString(2, reason);
+                ps.setString(3, safe(memo));
+                ps.setString(4, json);
+                ps.setLong(5, utf8.length);
+                ps.setString(6, auditService.currentUsername());
+                return ps;
+            }, kh);
+            Number key = kh.getKey();
+            return key != null ? key.longValue() : 0L;
+        } catch (Exception ex) {
+            throw new IllegalStateException("선번장 버전 저장 실패: " + ex.getMessage(), ex);
         }
     }
 

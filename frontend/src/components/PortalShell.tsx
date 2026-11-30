@@ -505,6 +505,7 @@ export const PortalShell: React.FC = () => {
                 customers={customers}
                 prefs={prefs}
                 permissions={permissions}
+                onSavePrefs={handleSavePrefs}
                 onNavigate={switchTab}
                 onGlobalSearch={(req) => {
                   setLookupBridge(req);
@@ -626,6 +627,7 @@ export const PortalShell: React.FC = () => {
 
       <BackupRestoreModal
         open={backupsOpen}
+        canWrite={hasPerm('dialplan.write')}
         onClose={() => setBackupsOpen(false)}
         onRestored={(db) => {
           setRestoredDb(db);

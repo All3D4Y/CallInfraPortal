@@ -1,6 +1,21 @@
 import { CcpWorkspaceConfig, NavTabId } from '../types/portal';
 import { createDefaultCcpWorkspace, mergeCcpWorkspace } from './ccpGridLayout';
 
+export type DashboardWidgetId =
+  | 'kpi-overview'
+  | 'quick-actions'
+  | 'recent-audits'
+  | 'ccp-global'
+  | 'favorite-centers'
+  | 'ccp-center'
+  | 'dialplan-status';
+
+export interface DashboardWidgetPref {
+  id: DashboardWidgetId;
+  visible: boolean;
+  span: 'half' | 'full';
+}
+
 export interface UserPreferences {
   startPage: NavTabId;
   sidebarCollapsed: boolean;
@@ -22,6 +37,7 @@ export interface UserPreferences {
   ccpWarnWaiting: number;
   ccpWarnWaitSec: number;
   ccpWarnSla: number;
+  ccpShowCharts: boolean;
   ccpWidgets: {
     queues: boolean;
     agents: boolean;
@@ -37,6 +53,7 @@ export interface UserPreferences {
     sla: boolean;
   };
   ccpWorkspace: CcpWorkspaceConfig;
+  dashboardWidgets?: DashboardWidgetPref[];
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -60,6 +77,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   ccpWarnWaiting: 3,
   ccpWarnWaitSec: 30,
   ccpWarnSla: 85,
+  ccpShowCharts: true,
   ccpWidgets: {
     queues: true,
     agents: true,

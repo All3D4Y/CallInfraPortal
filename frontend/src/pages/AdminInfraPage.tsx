@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, Edit3, Lock, PlugZap, PowerOff, RefreshCw, Save, Server, Terminal } from 'lucide-react';
+import { Activity, Database, Edit3, Lock, PlugZap, PowerOff, RefreshCw, Save, Server, Terminal } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { CenterMappingDto, HealthResponse, PortalSettingsResponse } from '../types/portal';
+import { CenterMappingDto, ExternalResourceConnectorDto, HealthResponse, PortalSettingsResponse } from '../types/portal';
 
 export const AdminInfraPage: React.FC = () => {
   const { user } = useAuth();
@@ -11,6 +11,7 @@ export const AdminInfraPage: React.FC = () => {
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [mappings, setMappings] = useState<CenterMappingDto[]>([]);
+  const [connectors, setConnectors] = useState<ExternalResourceConnectorDto[]>([]);
   const [mapFilter, setMapFilter] = useState('');
   const [showMappings, setShowMappings] = useState(false);
   const [editMap, setEditMap] = useState<CenterMappingDto | null>(null);
@@ -68,13 +69,15 @@ export const AdminInfraPage: React.FC = () => {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [h, s, topo]: [HealthResponse, PortalSettingsResponse, CenterMappingDto[]] = await Promise.all([
+      const [h, s, topo, rc]: [HealthResponse, PortalSettingsResponse, CenterMappingDto[], { connectors: ExternalResourceConnectorDto[] }] = await Promise.all([
         api.health(),
         api.getSettings(),
         api.getCcpTopology().catch(() => []),
+        api.getResourceConnectors().catch(() => ({ connectors: [] })),
       ]);
       setHealth(h);
       setMappings(topo);
+      setConnectors(rc.connectors || []);
       if (s.genesys) {
         setPrimaryHost(s.genesys.primaryHost || '10.62.130.67');
         setPrimaryPort(String(s.genesys.primaryPort || 2020));
@@ -335,229 +338,228 @@ export const AdminInfraPage: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ flex: 1, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* Live Config Connection Card */}
-        <div className="card">
-          <div className="block-header">
-            <div className="block-title-group">
-              <Server size={15} />
-              <span className="block-title">Genesys Config Server 연결 상태 (백엔드 자동 재연결 활성)</span>
+      <div style={{ flex: 1, overflow: 'auto', padding: 12 }}>
+        <div className="infra-grid-2">
+          {/* Card 1: Live Config Connection */}
+          <div className="card">
+            <div className="block-header" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <div className="block-title-group">
+                <Server size={15} />
+                <span className="block-title">Genesys Config Server 설정</span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span className={`pill ${health?.connected ? 'ok' : 'warn'}`}>
+                  <span className="dot" />
+                  {health?.connected
+                    ? `연결됨 (${health.activeEndpoint || 'Primary'})`
+                    : `오프라인 (${health?.channelState || 'Closed'})`}
+                </span>
+                <button className="btn xs danger" disabled={busy || !health?.connected} onClick={handleDisconnect}>
+                  <PowerOff size={11} /> 연결 해제
+                </button>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span className={`pill ${health?.connected ? 'ok' : 'warn'}`}>
-                <span className="dot" />
-                {health?.connected
-                  ? `연결됨 (${health.activeEndpoint || 'Primary'})`
-                  : `대기/오프라인 (${health?.channelState || 'Closed'})`}
-              </span>
-              <button className="btn xs danger" disabled={busy || !health?.connected} onClick={handleDisconnect}>
-                <PowerOff size={11} /> 수동 연결 해제
+
+            <div className="infra-summary-grid-2">
+              <div>
+                <div className="field-label">Active Endpoint</div>
+                <div className="mono" style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {health?.activeEndpoint || '-'}
+                </div>
+              </div>
+              <div>
+                <div className="field-label">Switch / DBID</div>
+                <div className="mono">{switchName} (#{health?.switchDbid || 101})</div>
+              </div>
+              <div>
+                <div className="field-label">Strings Encoding</div>
+                <div className="mono">{encoding}</div>
+              </div>
+              <div>
+                <div className="field-label">자동 복구 정책</div>
+                <div>API 호출 시 자동 재연결</div>
+              </div>
+            </div>
+
+            <div className="infra-host-grid" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">Primary Host</label>
+                <input className="input mono" value={primaryHost} onChange={(e) => setPrimaryHost(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Port</label>
+                <input className="input mono" value={primaryPort} onChange={(e) => setPrimaryPort(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="infra-host-grid" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">Backup Host</label>
+                <input className="input mono" value={backupHost} onChange={(e) => setBackupHost(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Port</label>
+                <input className="input mono" value={backupPort} onChange={(e) => setBackupPort(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="infra-fields-3">
+              <div>
+                <label className="field-label">Client Name</label>
+                <input className="input mono" value={clientName} onChange={(e) => setClientName(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Config 계정</label>
+                <input className="input" value={cmUserName} onChange={(e) => setCmUserName(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Config 비밀번호</label>
+                <input
+                  type="password"
+                  className="input"
+                  value={cmPassword}
+                  onChange={(e) => setCmPassword(e.target.value)}
+                  placeholder="변경 시에만 입력"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Stat Server & CCP Configuration */}
+          <div className="card">
+            <div className="block-header" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <div className="block-title-group">
+                <span className="block-accent oxe" />
+                <Activity size={15} />
+                <span className="block-title">Genesys Stat Server (실시간 CCP)</span>
+              </div>
+              <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className={`pill ${ssHealth?.connected ? 'ok' : 'warn'}`}>
+                  <span className="dot" />
+                  {ssHealth?.connected
+                    ? `연결됨 (${ssHealth.activeEndpoint || 'Primary'})`
+                    : `미연결 (${ssHealth?.channelState || 'Closed'})`}
+                </span>
+                <button className="btn xs" disabled={busy} onClick={handleRefreshTopology}>
+                  <RefreshCw size={11} /> 재매핑
+                </button>
+                <button className="btn xs primary" disabled={busy} onClick={handleStatReconnect}>
+                  <PlugZap size={11} /> 재동기화
+                </button>
+                <button className="btn xs danger" disabled={busy || !ssHealth?.connected} onClick={handleStatDisconnect}>
+                  <PowerOff size={11} /> 해제
+                </button>
+              </div>
+            </div>
+
+            <div className="infra-summary-grid-2">
+              <div>
+                <div className="field-label">Active Stat Endpoint</div>
+                <div className="mono" style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {ssHealth?.activeEndpoint || '-'}
+                </div>
+              </div>
+              <div>
+                <div className="field-label">감시 센터 · 활성 상담원</div>
+                <div className="mono">
+                  {ssHealth?.tier1CentersCount ?? 0}센터 · {ssHealth?.tier2ActiveAgentsCount ?? 0}명
+                </div>
+              </div>
+              <div>
+                <div className="field-label">구독 성공 / 오류</div>
+                <div className="mono">{ssHealth?.openedMetricsCount ?? 0} / {ssHealth?.failedMetricsCount ?? 0}</div>
+              </div>
+              <div>
+                <div className="field-label">Verify 독립 모듈</div>
+                <div className="mono">{health?.ccpVerifyEnabled ? 'ENABLED' : 'OFF (비활성)'}</div>
+              </div>
+            </div>
+
+            <div className="infra-host-grid" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">StatServer Primary Host</label>
+                <input className="input mono" value={ssPrimaryHost} onChange={(e) => setSsPrimaryHost(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Port</label>
+                <input className="input mono" value={ssPrimaryPort} onChange={(e) => setSsPrimaryPort(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="infra-host-grid" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">StatServer Backup Host</label>
+                <input className="input mono" value={ssBackupHost} onChange={(e) => setSsBackupHost(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Port</label>
+                <input className="input mono" value={ssBackupPort} onChange={(e) => setSsBackupPort(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="infra-fields-4" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">Client Name</label>
+                <input className="input sm mono" value={ssClientName} onChange={(e) => setSsClientName(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Tenant Name</label>
+                <input className="input sm mono" value={ssTenantName} onChange={(e) => setSsTenantName(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">TimeProfile</label>
+                <input className="input sm mono" value={ssTimeProfile} onChange={(e) => setSsTimeProfile(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">SLA TimeRange</label>
+                <input className="input sm mono" value={ssSlaTimeRange} onChange={(e) => setSsSlaTimeRange(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="infra-fields-3" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">경보 대기호(&gt;=)</label>
+                <input className="input sm mono" value={warnWaitingCalls} onChange={(e) => setWarnWaitingCalls(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">최장대기(초 &gt;=)</label>
+                <input className="input sm mono" value={warnMaxWaitSeconds} onChange={(e) => setWarnMaxWaitSeconds(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">SLA 목표(% &lt;)</label>
+                <input className="input sm mono" value={warnSlaPercent} onChange={(e) => setWarnSlaPercent(e.target.value)} />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn xs" onClick={() => setShowMappings((v) => !v)}>
+                {showMappings ? '자동 매핑 목록 숨기기' : `센터별 StatServer 매핑 보기 (${mappings.length}개)`}
               </button>
+              {ssHealth?.lastError && (
+                <span style={{ fontSize: 11, color: 'var(--err-fg)' }}>{ssHealth.lastError}</span>
+              )}
             </div>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: 10,
-              padding: 10,
-              borderRadius: 7,
-              background: 'var(--surface-alt)',
-              border: '1px solid var(--border)',
-              fontSize: 12,
-              marginBottom: 12,
-            }}
-          >
-            <div>
-              <div className="field-label">Active Endpoint</div>
-              <div className="mono" style={{ fontWeight: 700 }}>{health?.activeEndpoint || '-'}</div>
-            </div>
-            <div>
-              <div className="field-label">Switch / DBID</div>
-              <div className="mono">{switchName} (#{health?.switchDbid || 101})</div>
-            </div>
-            <div>
-              <div className="field-label">Strings Encoding</div>
-              <div className="mono">{encoding}</div>
-            </div>
-            <div>
-              <div className="field-label">자동 복구 정책</div>
-              <div>Config 작업 호출 시 자동 재연결</div>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 90px 2fr 90px', gap: 10, marginBottom: 10 }}>
-            <div>
-              <label className="field-label">Primary Host</label>
-              <input className="input mono" value={primaryHost} onChange={(e) => setPrimaryHost(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Port</label>
-              <input className="input mono" value={primaryPort} onChange={(e) => setPrimaryPort(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Backup Host</label>
-              <input className="input mono" value={backupHost} onChange={(e) => setBackupHost(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Port</label>
-              <input className="input mono" value={backupPort} onChange={(e) => setBackupPort(e.target.value)} />
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-            <div>
-              <label className="field-label">Client Name</label>
-              <input className="input mono" value={clientName} onChange={(e) => setClientName(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Config 계정</label>
-              <input className="input" value={cmUserName} onChange={(e) => setCmUserName(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Config 비밀번호 (변경 시에만 입력)</label>
-              <input
-                type="password"
-                className="input"
-                value={cmPassword}
-                onChange={(e) => setCmPassword(e.target.value)}
-                placeholder="기존 비밀번호 유지"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Stat Server & CCP Configuration Card */}
-        <div className="card">
-          <div className="block-header">
-            <div className="block-title-group">
-              <span className="block-accent oxe" />
-              <Activity size={15} />
-              <span className="block-title">Genesys Stat Server (실시간 CCP) 연결 · 임계치 · 매핑</span>
-            </div>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className={`pill ${ssHealth?.connected ? 'ok' : 'warn'}`}>
-                <span className="dot" />
-                {ssHealth?.connected
-                  ? `연결됨 (${ssHealth.activeEndpoint || 'Primary'})`
-                  : `연결 안됨 (${ssHealth?.channelState || 'Closed'})`}
-              </span>
-              <button className="btn xs" disabled={busy} onClick={handleRefreshTopology}>
-                <RefreshCw size={11} /> 토폴로지 재매핑
-              </button>
-              <button className="btn xs primary" disabled={busy} onClick={handleStatReconnect}>
-                <PlugZap size={11} /> Stat Server 연결/재동기화
-              </button>
-              <button className="btn xs danger" disabled={busy || !ssHealth?.connected} onClick={handleStatDisconnect}>
-                <PowerOff size={11} /> 해제
-              </button>
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(5, 1fr)',
-              gap: 10,
-              padding: 10,
-              borderRadius: 7,
-              background: 'var(--surface-alt)',
-              border: '1px solid var(--border)',
-              fontSize: 12,
-              marginBottom: 12,
-            }}
-          >
-            <div>
-              <div className="field-label">Active Stat Endpoint</div>
-              <div className="mono" style={{ fontWeight: 700 }}>{ssHealth?.activeEndpoint || '-'}</div>
-            </div>
-            <div>
-              <div className="field-label">Tier 1 감시 센터</div>
-              <div className="mono">{ssHealth?.tier1CentersCount ?? 0}개 센터</div>
-            </div>
-            <div>
-              <div className="field-label">구독 성공 / 오류</div>
-              <div className="mono">{ssHealth?.openedMetricsCount ?? 0} / {ssHealth?.failedMetricsCount ?? 0}</div>
-            </div>
-            <div>
-              <div className="field-label">Tier 2 활성 상담원</div>
-              <div className="mono">{ssHealth?.tier2ActiveAgentsCount ?? 0}명</div>
-            </div>
-            <div>
-              <div className="field-label">Verify 독립 모듈</div>
-              <div className="mono">{health?.ccpVerifyEnabled ? 'ENABLED' : 'OFF (비활성)'}</div>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 90px 2fr 90px', gap: 10, marginBottom: 10 }}>
-            <div>
-              <label className="field-label">StatServer Primary Host</label>
-              <input className="input mono" value={ssPrimaryHost} onChange={(e) => setSsPrimaryHost(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Port</label>
-              <input className="input mono" value={ssPrimaryPort} onChange={(e) => setSsPrimaryPort(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">StatServer Backup Host</label>
-              <input className="input mono" value={ssBackupHost} onChange={(e) => setSsBackupHost(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Port</label>
-              <input className="input mono" value={ssBackupPort} onChange={(e) => setSsBackupPort(e.target.value)} />
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8, marginBottom: 10 }}>
-            <div>
-              <label className="field-label">Client Name</label>
-              <input className="input sm mono" value={ssClientName} onChange={(e) => setSsClientName(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">Tenant Name</label>
-              <input className="input sm mono" value={ssTenantName} onChange={(e) => setSsTenantName(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">TimeProfile</label>
-              <input className="input sm mono" value={ssTimeProfile} onChange={(e) => setSsTimeProfile(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">SLA TimeRange</label>
-              <input className="input sm mono" value={ssSlaTimeRange} onChange={(e) => setSsSlaTimeRange(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">경보 대기호(&gt;=)</label>
-              <input className="input sm mono" value={warnWaitingCalls} onChange={(e) => setWarnWaitingCalls(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">최장대기(초 &gt;=)</label>
-              <input className="input sm mono" value={warnMaxWaitSeconds} onChange={(e) => setWarnMaxWaitSeconds(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">SLA 목표(% &lt;)</label>
-              <input className="input sm mono" value={warnSlaPercent} onChange={(e) => setWarnSlaPercent(e.target.value)} />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-            <button className="btn xs" onClick={() => setShowMappings((v) => !v)}>
-              {showMappings ? '자동 매핑 목록 숨기기' : `센터별 StatServer 오브젝트 자동 매핑 보기 (${mappings.length}개)`}
-            </button>
-            {ssHealth?.lastError && (
-              <span style={{ fontSize: 11.5, color: 'var(--err-fg)' }}>최근 StatServer 메시지: {ssHealth.lastError}</span>
-            )}
-          </div>
-
+          {/* Expanded Full-Width StatServer Mapping Table */}
           {showMappings && (
-            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <input
-                className="input sm"
-                style={{ width: 260 }}
-                value={mapFilter}
-                onChange={(e) => setMapFilter(e.target.value)}
-                placeholder="센터명, AgentGroup, RSI 검색..."
-              />
+            <div className="card infra-span-full">
+              <div className="block-header">
+                <div className="block-title-group">
+                  <Activity size={15} />
+                  <span className="block-title">센터별 StatServer 오브젝트 자동 매핑 ({filteredMappings.length}개)</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    className="input sm"
+                    style={{ width: 240 }}
+                    value={mapFilter}
+                    onChange={(e) => setMapFilter(e.target.value)}
+                    placeholder="센터명, AgentGroup, RSI 검색..."
+                  />
+                  <button className="btn xs" onClick={() => setShowMappings(false)}>접기</button>
+                </div>
+              </div>
               <div className="table-wrap" style={{ maxHeight: 280 }}>
                 <table className="data-table">
                   <thead>
@@ -598,125 +600,126 @@ export const AdminInfraPage: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
 
-        {/* OXE Server & SSH Automation */}
-        <div className="card">
-          <div className="block-header">
-            <div className="block-title-group">
-              <span className="block-accent oxe" />
-              <Terminal size={15} />
-              <span className="block-title">Alcatel OXE 기본 파라미터 & SSH 직접 연동</span>
-              <span className={`pill ${sshEnabled && (sshUsername.trim() && (sshAuthMode === 'KEY' ? (hasSshPrivateKey || !!sshPrivateKey.trim()) : (hasSshPassword || !!sshPassword))) ? 'ok' : 'neutral'}`}>
-                {sshEnabled ? `SSH 자동연동 활성 (Node ${activeNode})` : '수동 복사 모드'}
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sshEnabled}
-              className={`prov-switch ${sshEnabled ? 'is-on' : ''}`}
-              onClick={() => setSshEnabled((v) => !v)}
-            >
-              <span className="prov-switch-track">
-                <span className="prov-switch-thumb" />
-              </span>
-              <span className="prov-switch-label">{sshEnabled ? 'SSH 자동 조회·전송 ON' : 'SSH 자동 조회·전송 OFF'}</span>
-            </button>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 10 }}>
-            <div>
-              <label className="field-label">OXE Node 번호</label>
-              <input className="input mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">기본 기준 Profile 내선</label>
-              <input className="input mono" value={profExt} onChange={(e) => setProfExt(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">기본 기준 Profile Login</label>
-              <input className="input mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">대량 생성 경고 임계치 (건)</label>
-              <input className="input mono" value={warnThreshold} onChange={(e) => setWarnThreshold(e.target.value)} />
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.2fr 0.8fr 0.7fr', gap: 10, marginBottom: 10 }}>
-            <div>
-              <label className="field-label">OXE Node A Host</label>
-              <input className="input mono" value={sshHostA} onChange={(e) => setSshHostA(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">OXE Node B Host</label>
-              <input className="input mono" value={sshHostB} onChange={(e) => setSshHostB(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">기본 실행 노드</label>
-              <select className="select" value={activeNode} onChange={(e) => setActiveNode(e.target.value === 'B' ? 'B' : 'A')}>
-                <option value="A">Node A ({sshHostA || '10.62.130.34'})</option>
-                <option value="B">Node B ({sshHostB || '10.62.130.36'})</option>
-              </select>
-            </div>
-            <div>
-              <label className="field-label">SSH Port</label>
-              <input className="input mono" value={sshPort} onChange={(e) => setSshPort(e.target.value)} />
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.9fr 1.5fr auto', gap: 10, alignItems: 'end' }}>
-            <div>
-              <label className="field-label">OXE SSH 계정</label>
-              <input
-                className="input mono"
-                placeholder="예: mtcl"
-                value={sshUsername}
-                onChange={(e) => setSshUsername(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="field-label">인증 방식</label>
-              <select
-                className="select"
-                value={sshAuthMode}
-                onChange={(e) => setSshAuthMode(e.target.value === 'KEY' ? 'KEY' : 'PASSWORD')}
+          {/* Card 3: OXE Server & SSH Automation */}
+          <div className="card">
+            <div className="block-header" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <div className="block-title-group">
+                <span className="block-accent oxe" />
+                <Terminal size={15} />
+                <span className="block-title">Alcatel OXE · SSH 직접 연동</span>
+                <span className={`pill ${sshEnabled && (sshUsername.trim() && (sshAuthMode === 'KEY' ? (hasSshPrivateKey || !!sshPrivateKey.trim()) : (hasSshPassword || !!sshPassword))) ? 'ok' : 'neutral'}`}>
+                  {sshEnabled ? `SSH 활성 (Node ${activeNode})` : '수동 모드'}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sshEnabled}
+                className={`prov-switch ${sshEnabled ? 'is-on' : ''}`}
+                onClick={() => setSshEnabled((v) => !v)}
               >
-                <option value="PASSWORD">비밀번호</option>
-                <option value="KEY">SSH 개인 키</option>
-              </select>
+                <span className="prov-switch-track">
+                  <span className="prov-switch-thumb" />
+                </span>
+                <span className="prov-switch-label">{sshEnabled ? 'SSH 연동 ON' : 'SSH 연동 OFF'}</span>
+              </button>
             </div>
-            <div>
-              {sshAuthMode === 'PASSWORD' ? (
-                <>
-                  <label className="field-label">
-                    SSH 비밀번호 {hasSshPassword && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
-                  </label>
-                  <input
-                    type="password"
-                    className="input"
-                    placeholder={hasSshPassword ? '저장된 비밀번호 유지 (변경 시 입력)' : 'OXE SSH 비밀번호 입력'}
-                    value={sshPassword}
-                    onChange={(e) => setSshPassword(e.target.value)}
-                  />
-                </>
-              ) : (
-                <>
-                  <label className="field-label">
-                    SSH 개인 키 (PEM/OpenSSH) {hasSshPrivateKey && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
-                  </label>
-                  <textarea
-                    className="textarea mono"
-                    rows={2}
-                    placeholder={hasSshPrivateKey ? '저장된 개인 키 유지 (교체 시 붙여넣기)' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
-                    value={sshPrivateKey}
-                    onChange={(e) => setSshPrivateKey(e.target.value)}
-                  />
-                </>
-              )}
+
+            <div className="infra-fields-4" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">OXE Node 번호</label>
+                <input className="input mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Profile 내선</label>
+                <input className="input mono" value={profExt} onChange={(e) => setProfExt(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">Profile Login</label>
+                <input className="input mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">대량 경고 임계</label>
+                <input className="input mono" value={warnThreshold} onChange={(e) => setWarnThreshold(e.target.value)} />
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+
+            <div className="infra-fields-4" style={{ marginBottom: 8 }}>
+              <div>
+                <label className="field-label">OXE Node A Host</label>
+                <input className="input mono" value={sshHostA} onChange={(e) => setSshHostA(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">OXE Node B Host</label>
+                <input className="input mono" value={sshHostB} onChange={(e) => setSshHostB(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">기본 실행 노드</label>
+                <select className="select" value={activeNode} onChange={(e) => setActiveNode(e.target.value === 'B' ? 'B' : 'A')}>
+                  <option value="A">Node A ({sshHostA || '10.62.130.34'})</option>
+                  <option value="B">Node B ({sshHostB || '10.62.130.36'})</option>
+                </select>
+              </div>
+              <div>
+                <label className="field-label">SSH Port</label>
+                <input className="input mono" value={sshPort} onChange={(e) => setSshPort(e.target.value)} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.9fr', gap: 8, marginBottom: 8 }}>
+              <div>
+                <label className="field-label">OXE SSH 계정</label>
+                <input
+                  className="input mono"
+                  placeholder="예: mtcl"
+                  value={sshUsername}
+                  onChange={(e) => setSshUsername(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="field-label">인증 방식</label>
+                <select
+                  className="select"
+                  value={sshAuthMode}
+                  onChange={(e) => setSshAuthMode(e.target.value === 'KEY' ? 'KEY' : 'PASSWORD')}
+                >
+                  <option value="PASSWORD">비밀번호</option>
+                  <option value="KEY">SSH 개인 키</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                {sshAuthMode === 'PASSWORD' ? (
+                  <>
+                    <label className="field-label">
+                      SSH 비밀번호 {hasSshPassword && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                    </label>
+                    <input
+                      type="password"
+                      className="input"
+                      placeholder={hasSshPassword ? '저장된 비밀번호 유지 (변경 시 입력)' : 'OXE SSH 비밀번호 입력'}
+                      value={sshPassword}
+                      onChange={(e) => setSshPassword(e.target.value)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <label className="field-label">
+                      SSH 개인 키 {hasSshPrivateKey && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                    </label>
+                    <textarea
+                      className="textarea mono"
+                      rows={2}
+                      placeholder={hasSshPrivateKey ? '저장된 개인 키 유지 (교체 시 붙여넣기)' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
+                      value={sshPrivateKey}
+                      onChange={(e) => setSshPrivateKey(e.target.value)}
+                    />
+                  </>
+                )}
+              </div>
               <button
                 type="button"
                 className="btn sm oxe"
@@ -752,22 +755,66 @@ export const AdminInfraPage: React.FC = () => {
                 <PlugZap size={13} /> {sshTestBusy ? '테스트 중...' : `Node ${activeNode} 연결 테스트`}
               </button>
             </div>
+
+            {sshTestMsg && (
+              <div
+                className="console-box"
+                style={{
+                  marginTop: 10,
+                  maxHeight: 90,
+                  borderColor: sshTestMsg.ok ? 'var(--ok-border)' : 'var(--err-border)',
+                  background: sshTestMsg.ok ? 'var(--ok-bg)' : 'var(--err-bg)',
+                  color: sshTestMsg.ok ? 'var(--ok-fg)' : 'var(--err-fg)',
+                }}
+              >
+                {sshTestMsg.text}
+              </div>
+            )}
           </div>
 
-          {sshTestMsg && (
-            <div
-              className="console-box"
-              style={{
-                marginTop: 10,
-                maxHeight: 90,
-                borderColor: sshTestMsg.ok ? 'var(--ok-border)' : 'var(--err-border)',
-                background: sshTestMsg.ok ? 'var(--ok-bg)' : 'var(--err-bg)',
-                color: sshTestMsg.ok ? 'var(--ok-fg)' : 'var(--err-fg)',
-              }}
-            >
-              {sshTestMsg.text}
+          {/* Card 4: Future External Connectors (AP / Recording DB) */}
+          <div className="card">
+            <div className="block-header">
+              <div className="block-title-group">
+                <Database size={15} />
+                <span className="block-title">확장 인프라 · 외부 DB 커넥터 (AP · 녹취)</span>
+                <span className="chip">{connectors.length}개 슬롯</span>
+              </div>
             </div>
-          )}
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
+              향후 AP DB 및 녹취 DB 등 추가 인프라 커넥터가 이 2열 영역에 순차 확장됩니다.
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {connectors.length === 0 ? (
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>등록된 외부 커넥터 정보를 불러오는 중...</div>
+              ) : (
+                connectors.map((c) => (
+                  <div
+                    key={c.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '10px 12px',
+                      borderRadius: 7,
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface-alt)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5 }}>{c.label}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{c.detail}</div>
+                    </div>
+                    <span className={`pill ${c.status === 'CONNECTED' ? 'ok' : 'neutral'}`} style={{ flexShrink: 0 }}>
+                      <span className="dot" />
+                      {c.status === 'CONNECTED' ? '연결됨' : '연동 예정'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

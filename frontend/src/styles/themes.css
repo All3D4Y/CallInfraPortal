@@ -3973,3 +3973,155 @@ td.is-dirty-cell .input {
 .data-table tbody tr.is-pending-delete-row td.user-actions-cell {
   background: rgba(148, 163, 184, 0.12);
 }
+
+/* 2-Column Infrastructure Settings Layout */
+.infra-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.infra-grid-2 > .card {
+  min-width: 0;
+}
+
+.infra-span-full {
+  grid-column: 1 / -1;
+}
+
+.infra-summary-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.infra-host-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px;
+  gap: 8px;
+}
+
+.infra-fields-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.infra-fields-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .infra-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .infra-fields-3,
+  .infra-fields-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* CCP Visualization Charts Grid */
+.ccp-charts-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.9fr 1.25fr;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ccp-chart-card {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ccp-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.ccp-trend-svg {
+  width: 100%;
+  height: 118px;
+  display: block;
+}
+
+.ccp-bar-track {
+  width: 100%;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.ccp-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+@media (max-width: 1200px) {
+  .ccp-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Dashboard Customizable Widget Grid */
+.dash-widgets-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.dash-widget-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dash-widget-card.is-full {
+  grid-column: 1 / -1;
+}
+
+.dash-widget-card.is-editing {
+  border-style: dashed;
+  border-color: var(--primary);
+}
+
+.dash-widget-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: var(--chip-bg);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+@media (max-width: 980px) {
+  .dash-widgets-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+

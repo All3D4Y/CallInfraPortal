@@ -21,6 +21,7 @@ export interface UserInfo {
   assignedCustomers?: string[];
   restrictToAssigned?: boolean;
   allowAgentGroup?: boolean;
+  permissionOverrides?: Record<string, boolean>;
   mustChangePassword?: boolean;
   deletedAt?: string;
   deleteScheduledAt?: string;
@@ -681,9 +682,30 @@ export interface DialPlanBackupMetaDto {
   id: number;
   backupName: string;
   reason: string;
+  memo?: string;
   sizeBytes: number;
   createdBy: string;
   createdAt: string;
+}
+
+export interface DialPlanCenterDiffDto {
+  centerId: string;
+  project: string;
+  changeType: 'ADDED' | 'REMOVED' | 'MODIFIED' | 'UNCHANGED' | string;
+  backupLines: number;
+  liveLines: number;
+  backupStatus: string;
+  liveStatus: string;
+}
+
+export interface DialPlanBackupPreviewResponse {
+  meta: DialPlanBackupMetaDto;
+  database: DialPlanDatabaseDto;
+  centerDiffs: DialPlanCenterDiffDto[];
+  backupCenterCount: number;
+  backupLineCount: number;
+  liveCenterCount: number;
+  liveLineCount: number;
 }
 
 export interface LookupRelationDto {

@@ -43,18 +43,6 @@ export const CenterPickerModal: React.FC<Props> = ({
     }
   }, [open, selected]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   const modalMatches = useMemo(() => {
     const q = modalQuery.trim().toLowerCase();
     if (!q) return customers;

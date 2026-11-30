@@ -17,8 +17,10 @@ import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,7 +33,7 @@ public class AuthService {
     private static final String INITIAL_PASSWORD_MARKER = "__INITIAL_PASSWORD_PENDING__";
     private static final String USER_SELECT_COLS =
             "SELECT id, username, %s AS password_hash, display_name, role, is_active, assigned_customers::text, "
-            + "restrict_to_assigned, allow_agent_group, must_change_password, deleted_at, delete_scheduled_at, deleted_by, "
+            + "restrict_to_assigned, allow_agent_group, permission_overrides::text, must_change_password, deleted_at, delete_scheduled_at, deleted_by, "
             + "CASE WHEN deleted_at IS NOT NULL AND delete_scheduled_at IS NOT NULL "
             + "THEN GREATEST(0, EXTRACT(EPOCH FROM (delete_scheduled_at - NOW()))::BIGINT) ELSE 0 END AS remaining_delete_seconds, "
             + "last_login_at, created_at FROM users ";
@@ -309,20 +311,24 @@ public class AuthService {
         boolean isStaffOrLower = "STAFF".equals(role) || "VIEWER".equals(role);
         String assignedJson = isStaffOrLower ? toJsonList(req.assignedCustomers) : "[]";
         boolean restrict = "STAFF".equals(role) || ("VIEWER".equals(role) && Boolean.TRUE.equals(req.restrictToAssigned));
-        boolean allowAg = "STAFF".equals(role) && Boolean.TRUE.equals(req.allowAgentGroup);
+        Map<String, Boolean> overrides = sanitizeOverrides(req.permissionOverrides, role);
+        boolean allowAg = "STAFF".equals(role) && (overrides.containsKey("agentgroup.manage")
+                ? Boolean.TRUE.equals(overrides.get("agentgroup.manage"))
+                : Boolean.TRUE.equals(req.allowAgentGroup));
 
         String hash = isBlank(req.password)
                 ? INITIAL_PASSWORD_MARKER
                 : passwordEncoder.encode(req.password.trim());
 
         jdbc.update(
-                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, must_change_password) "
-                + "VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, TRUE)",
-                uname, hash, dname, role, assignedJson, restrict, allowAg);
+                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, permission_overrides, must_change_password) "
+                + "VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, ?::jsonb, TRUE)",
+                uname, hash, dname, role, assignedJson, restrict, allowAg, toJsonOverrides(overrides));
         auditService.recordSimple("CREATE", "Auth", "User", uname, "", "",
                 "계정 생성 role=" + role
                         + (isStaffOrLower && req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
-                        + ("STAFF".equals(role) ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : ""));
+                        + ("STAFF".equals(role) ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : "")
+                        + (!overrides.isEmpty() ? " 개별권한=" + overrides.size() + "건" : ""));
         return getUserInfo(uname);
     }
 
@@ -353,8 +359,17 @@ public class AuthService {
                 jdbc.update(
                         "UPDATE users SET assigned_customers = '[]'::jsonb, restrict_to_assigned = FALSE, allow_agent_group = FALSE WHERE id = ?",
                         id);
+                if ("ADMIN".equals(nextRole)) {
+                    jdbc.update("UPDATE users SET permission_overrides = '{}'::jsonb WHERE id = ?", id);
+                }
             } else if ("STAFF".equals(nextRole)) {
                 jdbc.update("UPDATE users SET restrict_to_assigned = TRUE WHERE id = ?", id);
+            }
+            if (!"OPERATOR".equals(nextRole) && existing.permissionOverrides.containsKey("person.temp_grant")) {
+                Map<String, Boolean> cleaned = sanitizeOverrides(existing.permissionOverrides, effectiveRole);
+                jdbc.update("UPDATE users SET permission_overrides = ?::jsonb, updated_at = NOW() WHERE id = ?",
+                        toJsonOverrides(cleaned), id);
+                existing.permissionOverrides = cleaned;
             }
         }
         if (req.isActive != null) {
@@ -384,10 +399,29 @@ public class AuthService {
         if (req.allowAgentGroup != null) {
             boolean allowAg = "STAFF".equals(effectiveRole) && Boolean.TRUE.equals(req.allowAgentGroup);
             jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
+            if (existing.permissionOverrides.containsKey("agentgroup.manage")) {
+                Map<String, Boolean> cleaned = new LinkedHashMap<>(existing.permissionOverrides);
+                cleaned.remove("agentgroup.manage");
+                jdbc.update("UPDATE users SET permission_overrides = ?::jsonb WHERE id = ?", toJsonOverrides(cleaned), id);
+                existing.permissionOverrides = cleaned;
+            }
+        }
+        if (req.permissionOverrides != null) {
+            if ("admin".equalsIgnoreCase(uname)) {
+                throw new IllegalArgumentException("기본 admin 계정의 권한은 제한할 수 없습니다.");
+            }
+            Map<String, Boolean> cleanOverrides = sanitizeOverrides(req.permissionOverrides, effectiveRole);
+            jdbc.update("UPDATE users SET permission_overrides = ?::jsonb, updated_at = NOW() WHERE id = ?",
+                    toJsonOverrides(cleanOverrides), id);
+            if ("STAFF".equals(effectiveRole)) {
+                boolean allowAg = Boolean.TRUE.equals(cleanOverrides.get("agentgroup.manage"));
+                jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
+            }
         }
         auditService.recordSimple("UPDATE", "Auth", "User", uname, "", "",
                 "계정 정보 수정"
                         + (req.allowAgentGroup != null ? " (AgentGroup배정=" + (Boolean.TRUE.equals(req.allowAgentGroup) ? "ON" : "OFF") + ")" : "")
+                        + (req.permissionOverrides != null ? " (개별 세부권한=" + req.permissionOverrides.size() + "건)" : "")
                         + (Boolean.TRUE.equals(req.resetToInitial) || (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) ? " (비밀번호 초기화)" : ""));
         return getUserInfo(uname);
     }
@@ -485,6 +519,7 @@ public class AuthService {
         u.assignedCustomers = parseJsonList(rs.getString("assigned_customers"));
         u.restrictToAssigned = rs.getBoolean("restrict_to_assigned");
         u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+        u.permissionOverrides = parseJsonOverrides(rs.getString("permission_overrides"));
         u.mustChangePassword = rs.getBoolean("must_change_password");
         u.deletedAt = rs.getTimestamp("deleted_at");
         u.deleteScheduledAt = rs.getTimestamp("delete_scheduled_at");
@@ -493,6 +528,45 @@ public class AuthService {
         u.lastLoginAt = rs.getTimestamp("last_login_at");
         u.createdAt = rs.getTimestamp("created_at");
         return u;
+    }
+
+    private Map<String, Boolean> parseJsonOverrides(String raw) {
+        Map<String, Boolean> out = new LinkedHashMap<>();
+        if (isBlank(raw)) return out;
+        try {
+            Map<String, Object> parsed = mapper.readValue(raw, new TypeReference<LinkedHashMap<String, Object>>() {});
+            if (parsed != null) {
+                for (Map.Entry<String, Object> e : parsed.entrySet()) {
+                    if (e.getKey() != null && e.getValue() instanceof Boolean) {
+                        out.put(e.getKey(), (Boolean) e.getValue());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static Map<String, Boolean> sanitizeOverrides(Map<String, Boolean> input, String role) {
+        Map<String, Boolean> clean = new LinkedHashMap<>();
+        if (input == null || "ADMIN".equalsIgnoreCase(role)) return clean;
+        for (Map.Entry<String, Boolean> e : input.entrySet()) {
+            String key = e.getKey() != null ? e.getKey().trim() : "";
+            Boolean val = e.getValue();
+            if (key.isEmpty() || val == null || key.startsWith("admin.")) continue;
+            if ("person.temp_grant".equals(key) && !"OPERATOR".equalsIgnoreCase(role)) continue;
+            clean.put(key, val);
+        }
+        return clean;
+    }
+
+    private String toJsonOverrides(Map<String, Boolean> overrides) {
+        if (overrides == null || overrides.isEmpty()) return "{}";
+        try {
+            return mapper.writeValueAsString(overrides);
+        } catch (Exception ex) {
+            return "{}";
+        }
     }
 
     private List<String> parseJsonList(String raw) {
@@ -531,6 +605,7 @@ public class AuthService {
         d.assignedCustomers = u.assignedCustomers != null ? new ArrayList<>(u.assignedCustomers) : Collections.emptyList();
         d.restrictToAssigned = "STAFF".equalsIgnoreCase(u.role) || u.restrictToAssigned;
         d.allowAgentGroup = u.allowAgentGroup;
+        d.permissionOverrides = u.permissionOverrides != null ? new LinkedHashMap<>(u.permissionOverrides) : new LinkedHashMap<>();
         d.mustChangePassword = u.mustChangePassword;
         d.deletedAt = u.deletedAt != null ? sdf.format(u.deletedAt) : "";
         d.deleteScheduledAt = u.deleteScheduledAt != null ? sdf.format(u.deleteScheduledAt) : "";
@@ -553,6 +628,7 @@ public class AuthService {
         List<String> assignedCustomers = new ArrayList<>();
         boolean restrictToAssigned;
         boolean allowAgentGroup;
+        Map<String, Boolean> permissionOverrides = new LinkedHashMap<>();
         boolean mustChangePassword;
         Timestamp deletedAt;
         Timestamp deleteScheduledAt;

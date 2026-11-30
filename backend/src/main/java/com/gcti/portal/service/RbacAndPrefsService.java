@@ -141,6 +141,24 @@ public class RbacAndPrefsService {
     private static class UserAccessInfo {
         String role = "VIEWER";
         boolean allowAgentGroup = false;
+        Map<String, Boolean> overrides = new LinkedHashMap<>();
+    }
+
+    private Map<String, Boolean> parseOverrides(String rawJson) {
+        Map<String, Boolean> out = new LinkedHashMap<>();
+        if (rawJson == null || rawJson.trim().isEmpty()) return out;
+        try {
+            Map<String, Object> raw = mapper.readValue(rawJson, new TypeReference<LinkedHashMap<String, Object>>() {});
+            if (raw != null) {
+                for (Map.Entry<String, Object> e : raw.entrySet()) {
+                    if (e.getKey() != null && e.getValue() instanceof Boolean) {
+                        out.put(e.getKey(), (Boolean) e.getValue());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
     }
 
     private UserAccessInfo currentUserAccess() {
@@ -150,7 +168,7 @@ public class RbacAndPrefsService {
         String uname = String.valueOf(auth.getPrincipal());
         if (!uname.isEmpty() && !"anonymousUser".equals(uname)) {
             List<UserAccessInfo> found = jdbc.query(
-                    "SELECT role, allow_agent_group, is_active, deleted_at FROM users WHERE username = ?",
+                    "SELECT role, allow_agent_group, permission_overrides::text, is_active, deleted_at FROM users WHERE username = ?",
                     (rs, rn) -> {
                         UserAccessInfo u = new UserAccessInfo();
                         boolean active = rs.getBoolean("is_active");
@@ -162,6 +180,7 @@ public class RbacAndPrefsService {
                             String r = rs.getString("role");
                             u.role = r != null ? r.trim().toUpperCase(Locale.ROOT) : "VIEWER";
                             u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+                            u.overrides = parseOverrides(rs.getString("permission_overrides"));
                         }
                         return u;
                     }, uname);
@@ -230,6 +249,13 @@ public class RbacAndPrefsService {
     }
 
     private static boolean evalAccess(RbacPermissionRowDto row, UserAccessInfo access) {
+        if ("ADMIN".equalsIgnoreCase(access.role)) return true;
+        if ("DISABLED".equalsIgnoreCase(access.role)) return false;
+        if (row.key != null && row.key.startsWith("admin.")) return false;
+        if ("person.temp_grant".equals(row.key) && !"OPERATOR".equalsIgnoreCase(access.role)) return false;
+        if (access.overrides != null && access.overrides.containsKey(row.key)) {
+            return Boolean.TRUE.equals(access.overrides.get(row.key));
+        }
         if (evalRole(row, access.role)) return true;
         return "agentgroup.manage".equals(row.key)
                 && "STAFF".equalsIgnoreCase(access.role)

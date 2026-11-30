@@ -150,9 +150,34 @@ public class DialPlanDtos {
         public Long id;
         public String backupName;
         public String reason;
+        public String memo = "";
         public long sizeBytes;
         public String createdBy;
         public String createdAt;
+    }
+
+    public static class CreateDialPlanBackupRequest {
+        public String memo = "";
+    }
+
+    public static class DialPlanCenterDiffDto {
+        public String centerId = "";
+        public String project = "";
+        public String changeType = "UNCHANGED";
+        public int backupLines;
+        public int liveLines;
+        public String backupStatus = "";
+        public String liveStatus = "";
+    }
+
+    public static class DialPlanBackupPreviewResponse {
+        public DialPlanBackupMetaDto meta;
+        public DialPlanDatabaseDto database;
+        public List<DialPlanCenterDiffDto> centerDiffs = new ArrayList<>();
+        public int backupCenterCount;
+        public int backupLineCount;
+        public int liveCenterCount;
+        public int liveLineCount;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

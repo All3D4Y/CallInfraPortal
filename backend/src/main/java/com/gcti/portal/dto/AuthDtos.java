@@ -1,7 +1,9 @@
 package com.gcti.portal.dto;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class AuthDtos {
     public static class LoginRequest {
@@ -30,6 +32,7 @@ public class AuthDtos {
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
         public boolean allowAgentGroup;
+        public Map<String, Boolean> permissionOverrides = new LinkedHashMap<>();
         public boolean mustChangePassword;
         public String deletedAt;
         public String deleteScheduledAt;
@@ -63,6 +66,7 @@ public class AuthDtos {
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
         public Boolean allowAgentGroup;
+        public Map<String, Boolean> permissionOverrides;
     }
 
     public static class UpdateUserRequest {
@@ -74,5 +78,6 @@ public class AuthDtos {
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
         public Boolean allowAgentGroup;
+        public Map<String, Boolean> permissionOverrides;
     }
 }

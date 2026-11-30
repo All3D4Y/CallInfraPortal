@@ -727,8 +727,8 @@ export const DialPlanPage: React.FC<Props> = ({
               </button>
             </>
           )}
-          <button className="btn sm" onClick={onOpenBackups} title="백업 이력 / 복원">
-            <History size={12} /> {canWrite ? '백업 복원' : '백업 이력'}
+          <button className="btn sm" onClick={onOpenBackups} title="선번장 버전 저장 · 미리보기 · 내보내기 · 복원">
+            <History size={12} /> {canWrite ? '버전 관리 · 복원' : '버전 미리보기 · 내보내기'}
           </button>
         </div>
       </div>

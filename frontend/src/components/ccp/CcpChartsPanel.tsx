@@ -1,0 +1,405 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CcpCenterDetailDto,
+  CcpSummaryResponse,
+} from '../../types/portal';
+
+export interface CcpTrendPoint {
+  tsLabel: string;
+  waiting: number;
+  onCall: number;
+  sla: number;
+}
+
+interface Props {
+  selectedCenter: string;
+  summary: CcpSummaryResponse | null;
+  centerDetail: CcpCenterDetailDto | null;
+  trendPoints: CcpTrendPoint[];
+  warnWaitCount: number;
+  warnSla: number;
+  onSelectCenter?: (customerName: string) => void;
+}
+
+const DONUT_COLORS = {
+  wait: '#16a34a',
+  onCall: '#2563eb',
+  acw: '#d97706',
+  notReady: '#dc2626',
+};
+
+export const CcpChartsPanel: React.FC<Props> = ({
+  selectedCenter,
+  summary,
+  centerDetail,
+  trendPoints,
+  warnWaitCount,
+  warnSla,
+  onSelectCenter,
+}) => {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const activeCenterSummary = useMemo(() => {
+    if (!selectedCenter) return null;
+    if (centerDetail?.summary?.customerName) return centerDetail.summary;
+    return summary?.centers?.find((c) => c.customerName === selectedCenter) || null;
+  }, [selectedCenter, centerDetail, summary]);
+
+  const agentCounts = useMemo(() => {
+    if (activeCenterSummary) {
+      return {
+        loggedIn: activeCenterSummary.loggedInAgents || 0,
+        wait: activeCenterSummary.waitAgents || 0,
+        onCall: activeCenterSummary.onCallAgents || 0,
+        acw: activeCenterSummary.acwAgents || 0,
+        notReady: activeCenterSummary.notReadyAgents || 0,
+      };
+    }
+    const gt = summary?.globalTotals;
+    return {
+      loggedIn: gt?.totalLoggedInAgents || 0,
+      wait: gt?.totalWaitAgents || 0,
+      onCall: gt?.totalOnCallAgents || 0,
+      acw: gt?.totalAcwAgents || 0,
+      notReady: gt?.totalNotReadyAgents || 0,
+    };
+  }, [activeCenterSummary, summary]);
+
+  const donutSegments = useMemo(() => {
+    const items = [
+      { key: 'wait', label: '대기', value: agentCounts.wait, color: DONUT_COLORS.wait },
+      { key: 'onCall', label: '통화중', value: agentCounts.onCall, color: DONUT_COLORS.onCall },
+      { key: 'acw', label: '후처리', value: agentCounts.acw, color: DONUT_COLORS.acw },
+      { key: 'notReady', label: '이석', value: agentCounts.notReady, color: DONUT_COLORS.notReady },
+    ];
+    const total = Math.max(
+      1,
+      items.reduce((acc, s) => acc + s.value, 0)
+    );
+    const radius = 40;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+    return items.map((item) => {
+      const pct = item.value / total;
+      const len = pct * circumference;
+      const seg = {
+        ...item,
+        pct: Math.round(pct * 100),
+        dasharray: `${len} ${circumference - len}`,
+        dashoffset: -offset,
+      };
+      offset += len;
+      return seg;
+    });
+  }, [agentCounts]);
+
+  const barItems = useMemo(() => {
+    if (!selectedCenter) {
+      return (summary?.centers || [])
+        .slice()
+        .sort((a, b) => (b.waitingCalls - a.waitingCalls) || (b.loggedInAgents - a.loggedInAgents))
+        .slice(0, 7)
+        .map((c) => ({
+          id: c.customerName,
+          label: c.customerName,
+          waiting: c.waitingCalls,
+          sla: Math.round(c.slaPercent * 10) / 10,
+          subLabel: `응답률 ${Math.round(c.answerRatePercent)}% · ${c.loggedInAgents}명`,
+          clickable: Boolean(onSelectCenter),
+        }));
+    }
+    return (centerDetail?.queues || [])
+      .slice()
+      .sort((a, b) => (b.waitingCalls - a.waitingCalls) || (b.enteredCalls - a.enteredCalls))
+      .slice(0, 7)
+      .map((q) => ({
+        id: q.objectId,
+        label: q.label || q.objectId,
+        waiting: q.waitingCalls,
+        sla: Math.round(q.serviceFactorPercent * 10) / 10,
+        subLabel: `인입 ${q.enteredCalls} · 응답 ${q.answeredCalls}`,
+        clickable: false,
+      }));
+  }, [selectedCenter, summary, centerDetail, onSelectCenter]);
+
+  const maxBarWait = useMemo(
+    () => Math.max(warnWaitCount || 1, ...barItems.map((b) => b.waiting), 1),
+    [barItems, warnWaitCount]
+  );
+
+  // Trend chart SVG geometry
+  const W = 360;
+  const H = 122;
+  const padL = 28;
+  const padR = 28;
+  const padT = 12;
+  const padB = 20;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const pts = trendPoints.length > 0
+    ? trendPoints
+    : [{
+        tsLabel: new Date().toTimeString().slice(0, 8),
+        waiting: activeCenterSummary?.waitingCalls ?? summary?.globalTotals?.totalWaitingCalls ?? 0,
+        onCall: agentCounts.onCall,
+        sla: Math.round((activeCenterSummary?.slaPercent ?? summary?.globalTotals?.avgSlaPercent ?? 0) * 10) / 10,
+      }];
+
+  const maxWaitScale = Math.max(warnWaitCount + 2, ...pts.map((p) => p.waiting), 4);
+  const xFor = (i: number) => (pts.length <= 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW);
+  const yWaitFor = (v: number) => padT + plotH - (Math.min(maxWaitScale, Math.max(0, v)) / maxWaitScale) * plotH;
+  const ySlaFor = (v: number) => padT + plotH - (Math.min(100, Math.max(0, v)) / 100) * plotH;
+
+  const waitPointsAttr = pts.map((p, i) => `${xFor(i).toFixed(1)},${yWaitFor(p.waiting).toFixed(1)}`).join(' ');
+  const slaPointsAttr = pts.map((p, i) => `${xFor(i).toFixed(1)},${ySlaFor(p.sla).toFixed(1)}`).join(' ');
+  const waitAreaPath = pts.length > 1
+    ? `M ${xFor(0).toFixed(1)},${(padT + plotH).toFixed(1)} L ${pts
+        .map((p, i) => `${xFor(i).toFixed(1)},${yWaitFor(p.waiting).toFixed(1)}`)
+        .join(' L ')} L ${xFor(pts.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+    : '';
+
+  const hovered = hoverIdx !== null && pts[hoverIdx] ? pts[hoverIdx] : pts[pts.length - 1];
+
+  const reasonEntries = useMemo(() => {
+    const src = activeCenterSummary?.reasonCounts;
+    if (!src) return [];
+    return Object.entries(src)
+      .filter(([, cnt]) => cnt > 0)
+      .sort((a, b) => b[1] - a[1]);
+  }, [activeCenterSummary]);
+
+  return (
+    <div className="ccp-charts-grid">
+      {/* 1. Real-time Waiting Calls & SLA Trend Line */}
+      <div className="card ccp-chart-card">
+        <div className="ccp-chart-head">
+          <span className="block-title" style={{ fontSize: 12.5 }}>
+            실시간 대기호 · SLA 추이 ({selectedCenter || '전체'})
+          </span>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+            {hovered.tsLabel} · 대기 {hovered.waiting}콜 · SLA {hovered.sla}%
+          </span>
+        </div>
+
+        <svg viewBox={`0 0 ${W} ${H}`} className="ccp-trend-svg" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="ccpWaitGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#ef4444" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#ef4444" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          {[0, 0.5, 1].map((t) => {
+            const y = padT + plotH * (1 - t);
+            return (
+              <g key={t}>
+                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+                <text x={padL - 4} y={y + 3} textAnchor="end" fontSize="9" fill="var(--muted)">
+                  {Math.round(maxWaitScale * t)}
+                </text>
+                <text x={W - padR + 4} y={y + 3} textAnchor="start" fontSize="9" fill="var(--muted)">
+                  {Math.round(100 * t)}%
+                </text>
+              </g>
+            );
+          })}
+
+          {waitAreaPath && <path d={waitAreaPath} fill="url(#ccpWaitGrad)" />}
+          {pts.length > 1 && (
+            <polyline fill="none" stroke="#16a34a" strokeWidth="1.8" strokeDasharray="4 2" points={slaPointsAttr} />
+          )}
+          {pts.length > 1 && (
+            <polyline fill="none" stroke="#ef4444" strokeWidth="2.2" points={waitPointsAttr} />
+          )}
+
+          {pts.map((p, i) => (
+            <g
+              key={`${p.tsLabel}-${i}`}
+              onMouseEnter={() => setHoverIdx(i)}
+              onMouseLeave={() => setHoverIdx(null)}
+              style={{ cursor: 'pointer' }}
+            >
+              <rect
+                x={xFor(i) - Math.max(6, plotW / Math.max(pts.length * 2, 12))}
+                y={padT}
+                width={Math.max(12, plotW / Math.max(pts.length, 6))}
+                height={plotH}
+                fill="transparent"
+              />
+              <circle
+                cx={xFor(i)}
+                cy={yWaitFor(p.waiting)}
+                r={hoverIdx === i || i === pts.length - 1 ? 3.5 : 1.8}
+                fill="#ef4444"
+              />
+              <circle
+                cx={xFor(i)}
+                cy={ySlaFor(p.sla)}
+                r={hoverIdx === i || i === pts.length - 1 ? 3 : 1.5}
+                fill="#16a34a"
+              />
+            </g>
+          ))}
+
+          <text x={padL} y={H - 4} fontSize="9" fill="var(--muted)">
+            {pts[0].tsLabel}
+          </text>
+          <text x={W - padR} y={H - 4} textAnchor="end" fontSize="9" fill="var(--muted)">
+            {pts[pts.length - 1].tsLabel}
+          </text>
+        </svg>
+
+        <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--muted)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ width: 10, height: 3, background: '#ef4444', borderRadius: 2 }} /> 대기호(콜)
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ width: 10, height: 3, background: '#16a34a', borderRadius: 2 }} /> SLA(%)
+          </span>
+          <span style={{ marginLeft: 'auto' }} className="mono">
+            통화중 {hovered.onCall}명
+          </span>
+        </div>
+      </div>
+
+      {/* 2. Agent State Distribution Donut Chart */}
+      <div className="card ccp-chart-card">
+        <div className="ccp-chart-head">
+          <span className="block-title" style={{ fontSize: 12.5 }}>상담사 상태 분포</span>
+          <span className="chip">{agentCounts.loggedIn}명 로그인</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1 }}>
+          <svg viewBox="0 0 108 108" style={{ width: 104, height: 104, flexShrink: 0 }}>
+            <g transform="rotate(-90 54 54)">
+              <circle cx="54" cy="54" r="40" fill="none" stroke="var(--border)" strokeWidth="15" />
+              {donutSegments.map(
+                (seg) =>
+                  seg.value > 0 && (
+                    <circle
+                      key={seg.key}
+                      cx="54"
+                      cy="54"
+                      r="40"
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth="15"
+                      strokeDasharray={seg.dasharray}
+                      strokeDashoffset={seg.dashoffset}
+                    />
+                  )
+              )}
+            </g>
+            <text x="54" y="51" textAnchor="middle" fontSize="15" fontWeight="800" fill="var(--text)">
+              {agentCounts.loggedIn}
+            </text>
+            <text x="54" y="64" textAnchor="middle" fontSize="9.5" fill="var(--muted)">
+              로그인
+            </text>
+          </svg>
+
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5 }}>
+            {donutSegments.map((seg) => (
+              <div key={seg.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: seg.color }} />
+                  <span>{seg.label}</span>
+                </span>
+                <span className="mono" style={{ fontWeight: 700 }}>
+                  {seg.value}명 <span style={{ color: 'var(--muted)', fontWeight: 500 }}>({seg.pct}%)</span>
+                </span>
+              </div>
+            ))}
+            {reasonEntries.length > 0 && (
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                {reasonEntries.map(([r, cnt]) => (
+                  <span key={r} className="chip" style={{ fontSize: 10 }}>
+                    {r} {cnt}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Center / Queue Waiting & SLA Bar Comparison */}
+      <div className="card ccp-chart-card">
+        <div className="ccp-chart-head">
+          <span className="block-title" style={{ fontSize: 12.5 }}>
+            {selectedCenter ? '큐 · RoutePoint 대기 및 SLA' : '센터별 대기호 · SLA 비교 (상위 7개)'}
+          </span>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+            SLA 목표 ≥ {warnSla}%
+          </span>
+        </div>
+
+        {barItems.length === 0 ? (
+          <div style={{ padding: 20, textAlign: 'center', color: 'var(--muted)', fontSize: 12 }}>
+            표시할 실시간 지표가 없습니다.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {barItems.map((b) => {
+              const waitPct = Math.min(100, Math.round((b.waiting / maxBarWait) * 100));
+              const slaLow = b.sla > 0 && b.sla < warnSla;
+              const waitHigh = b.waiting >= warnWaitCount;
+              return (
+                <div
+                  key={b.id}
+                  onClick={() => b.clickable && onSelectCenter?.(b.id)}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '112px 1fr 94px',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 11.5,
+                    cursor: b.clickable ? 'pointer' : 'default',
+                  }}
+                  title={`${b.label} (${b.subLabel})`}
+                >
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {b.label}
+                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <div className="ccp-bar-track" style={{ height: 6 }}>
+                      <div
+                        className="ccp-bar-fill"
+                        style={{
+                          width: `${waitPct}%`,
+                          background: waitHigh ? '#ef4444' : '#f59e0b',
+                        }}
+                      />
+                    </div>
+                    <div className="ccp-bar-track" style={{ height: 5 }}>
+                      <div
+                        className="ccp-bar-fill"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, b.sla))}%`,
+                          background: slaLow ? '#d97706' : '#16a34a',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <span className="mono" style={{ textAlign: 'right', fontSize: 11 }}>
+                    <strong style={{ color: waitHigh ? '#ef4444' : undefined }}>{b.waiting}콜</strong>
+                    {' · '}
+                    <span style={{ color: slaLow ? '#d97706' : '#16a34a' }}>{b.sla}%</span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
