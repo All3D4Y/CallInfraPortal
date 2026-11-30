@@ -2982,3 +2982,109 @@ td.is-dirty-cell .input {
   color: var(--muted);
   font-size: 12.5px;
 }
+
+/* Prominent Top Bar Return-to-Center Button Across Infra Provisioning */
+.prov-center-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1.5px solid var(--primary);
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.14);
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.prov-center-back-btn:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--primary-fg);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
+}
+
+.prov-center-back-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.prov-center-back-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Eye-Catching Person Registration CTA */
+@keyframes personCtaGlow {
+  0%,
+  100% {
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.34), 0 0 0 0 rgba(79, 70, 229, 0.28);
+  }
+  50% {
+    box-shadow: 0 6px 18px rgba(79, 70, 229, 0.46), 0 0 0 5px rgba(79, 70, 229, 0);
+  }
+}
+
+.person-register-cta {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 35px;
+  padding: 0 17px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(135deg, #2563EB 0%, #4F46E5 55%, #7C3AED 100%);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  animation: personCtaGlow 2.8s ease-in-out infinite;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
+}
+
+.person-register-cta::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -65%;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.32) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  transition: left 0.45s ease;
+  pointer-events: none;
+}
+
+.person-register-cta:hover {
+  transform: translateY(-1.5px) scale(1.02);
+  filter: brightness(1.06);
+  box-shadow: 0 8px 22px rgba(79, 70, 229, 0.48), 0 0 0 3px rgba(99, 102, 241, 0.22);
+}
+
+.person-register-cta:hover::after {
+  left: 125%;
+}
+
+.person-register-cta:active {
+  transform: translateY(0) scale(0.99);
+}

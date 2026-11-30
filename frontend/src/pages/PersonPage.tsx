@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   Building2,
@@ -1188,8 +1189,30 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                   </option>
                 ))}
               </select>
+              {allowedCustomers.length > 1 && (
+                <button
+                  type="button"
+                  className="prov-center-back-btn"
+                  disabled={listBusy || manageBusy}
+                  onClick={() => setCustomerName('')}
+                  title="센터 선택 화면으로 돌아가기"
+                >
+                  <ArrowLeft size={13} /> 센터 선택으로
+                </button>
+              )}
               {listFolderPath && (
-                <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                <span
+                  className="mono"
+                  title={listFolderPath}
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--muted)',
+                    maxWidth: 230,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {listFolderPath}
                 </span>
               )}
@@ -1198,8 +1221,10 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button type="button" className="btn sm primary" onClick={openCreateModal}>
-            <UserPlus size={14} /> + Person 등록
+          <button type="button" className="person-register-cta" onClick={openCreateModal}>
+            <UserPlus size={15} strokeWidth={2.3} />
+            <span>Person 신규 등록</span>
+            <Sparkles size={13} />
           </button>
         </div>
       </div>
@@ -1333,7 +1358,7 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                   ) : filteredExisting.length === 0 ? (
                     <tr>
                       <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
-                        조회된 Person이 없습니다. 우측 상단 <strong>+ Person 등록</strong>으로 추가할 수 있습니다.
+                        조회된 Person이 없습니다. 우측 상단 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
                       </td>
                     </tr>
                   ) : (

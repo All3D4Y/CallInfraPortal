@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   Copy,
@@ -1307,6 +1308,18 @@ export const ProvisionPage: React.FC<Props> = ({
                   </option>
                 ))}
               </select>
+
+              {allowedCustomers.length > 1 && (
+                <button
+                  type="button"
+                  className="prov-center-back-btn"
+                  disabled={busy}
+                  onClick={handleReturnToCenterPicker}
+                  title="센터 선택 화면으로 돌아가기"
+                >
+                  <ArrowLeft size={13} /> 센터 선택으로
+                </button>
+              )}
 
               <div className="prov-path-anchor" ref={centerPathsRef}>
                 <button

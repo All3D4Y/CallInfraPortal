@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -282,6 +283,18 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                   </option>
                 ))}
               </select>
+
+              {allowedCustomers.length > 1 && (
+                <button
+                  type="button"
+                  className="prov-center-back-btn"
+                  disabled={loading || savingGroupDbid !== null}
+                  onClick={handleReturnToCenterPicker}
+                  title="센터 선택 화면으로 돌아가기"
+                >
+                  <ArrowLeft size={13} /> 센터 선택으로
+                </button>
+              )}
 
               {workspace && (
                 <span className="block-subtitle" style={{ marginLeft: 4 }}>
