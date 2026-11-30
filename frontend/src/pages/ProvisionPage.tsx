@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Building2,
   Check,
   CheckCircle2,
   Copy,
@@ -20,6 +19,7 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
 import {
   BatchActionItemResult,
   BatchCheckResponse,
@@ -292,7 +292,6 @@ export const ProvisionPage: React.FC<Props> = ({
   }, [customers, user]);
 
   // Step 1: Center
-  const [custSearch, setCustSearch] = useState('');
   const [selectedCustomerName, setSelectedCustomerName] = useState('');
   const [showCenterPaths, setShowCenterPaths] = useState(false);
 
@@ -381,14 +380,6 @@ export const ProvisionPage: React.FC<Props> = ({
 
   const pendingPrefillRef = useRef<ProvisionPrefill | null>(null);
 
-  const filteredCustomers = useMemo(() => {
-    const q = custSearch.trim().toLowerCase();
-    if (!q) return allowedCustomers;
-    return allowedCustomers.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.floor || '').toLowerCase().includes(q)
-    );
-  }, [allowedCustomers, custSearch]);
-
   const selectedCustomer = useMemo(
     () => allowedCustomers.find((c) => c.name === selectedCustomerName) || null,
     [allowedCustomers, selectedCustomerName]
@@ -452,7 +443,6 @@ export const ProvisionPage: React.FC<Props> = ({
   const handleReturnToCenterPicker = () => {
     setUnifiedRaw('');
     resetWorkflowState();
-    setCustSearch('');
     if (allowedCustomers.length !== 1) {
       setSelectedCustomerName('');
     }
@@ -1334,48 +1324,8 @@ export const ProvisionPage: React.FC<Props> = ({
       {/* Main Content */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCustomer ? (
-          /* STEP 1: Friendly Center Picker */
-          <div className="card prov-center-card">
-            <div className="block-header" style={{ marginBottom: 12 }}>
-              <div className="block-title-group">
-                <Building2 size={16} style={{ color: 'var(--primary)' }} />
-                <span className="block-title">센터를 선택하세요</span>
-              </div>
-              <span className="block-subtitle">{allowedCustomers.length}개 센터</span>
-            </div>
-
-            <div style={{ position: 'relative', marginBottom: 14 }}>
-              <Search size={14} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
-              <input
-                className="input"
-                style={{ paddingLeft: 32 }}
-                value={custSearch}
-                onChange={(e) => setCustSearch(e.target.value)}
-                placeholder="센터명 또는 층/위치 검색 (예: GS네트웍스, LGEIT, 25층)..."
-                autoFocus
-              />
-            </div>
-
-            {filteredCustomers.length === 0 ? (
-              <div style={{ padding: 28, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>
-                일치하는 센터가 없습니다.
-              </div>
-            ) : (
-              <div className="ag-center-picker-grid">
-                {filteredCustomers.map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    className="ag-center-pick-btn"
-                    onClick={() => setSelectedCustomerName(c.name)}
-                  >
-                    <span className="ag-center-pick-name">{c.name}</span>
-                    {c.floor && <span className="ag-center-pick-floor">{c.floor}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          /* STEP 1: Minimal Spotlight Center Picker */
+          <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCustomerName} />
         ) : (
           <div className={`prov-flow-stack${isFlowCompleted ? ' is-completed' : ''}`}>
             {/* Optional Config Path Drawer (Hidden unless requested) */}

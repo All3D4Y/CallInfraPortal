@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -19,6 +18,7 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
 import {
   AgentGroupItem,
   AgentGroupPersonItem,
@@ -44,7 +44,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   }, [customers, user]);
 
   const [selectedCenter, setSelectedCenter] = useState<string>('');
-  const [centerSearch, setCenterSearch] = useState<string>('');
   const [workspace, setWorkspace] = useState<AgentGroupWorkspaceResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -133,14 +132,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     });
     return map;
   }, [workspace]);
-
-  const filteredCenterChoices = useMemo(() => {
-    const q = centerSearch.trim().toLowerCase();
-    if (!q) return allowedCustomers;
-    return allowedCustomers.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.floor || '').toLowerCase().includes(q)
-    );
-  }, [allowedCustomers, centerSearch]);
 
   const filteredGroups = useMemo(() => {
     if (!workspace) return [];
@@ -262,7 +253,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   const anyExpanded = useMemo(() => Object.values(expandedGroups).some(Boolean), [expandedGroups]);
 
   const handleReturnToCenterPicker = () => {
-    setCenterSearch('');
     if (allowedCustomers.length !== 1) {
       setSelectedCenter('');
     }
@@ -333,48 +323,8 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       {/* Main Content */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCenter ? (
-          /* Level 1: Minimal Center Selector View */
-          <div className="card prov-center-card">
-            <div className="block-header" style={{ marginBottom: 12 }}>
-              <div className="block-title-group">
-                <Building2 size={16} style={{ color: 'var(--primary)' }} />
-                <span className="block-title">센터를 선택해 상담사를 배정하세요</span>
-              </div>
-              <span className="block-subtitle">{allowedCustomers.length}개 센터</span>
-            </div>
-
-            <div style={{ position: 'relative', marginBottom: 14 }}>
-              <Search size={14} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
-              <input
-                className="input"
-                style={{ paddingLeft: 32 }}
-                value={centerSearch}
-                onChange={(e) => setCenterSearch(e.target.value)}
-                placeholder="센터명 또는 층/위치 검색 (예: GS네트웍스, LGEIT, 25층)..."
-                autoFocus
-              />
-            </div>
-
-            {filteredCenterChoices.length === 0 ? (
-              <div style={{ padding: 28, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>
-                일치하는 센터가 없습니다.
-              </div>
-            ) : (
-              <div className="ag-center-picker-grid">
-                {filteredCenterChoices.map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    className="ag-center-pick-btn"
-                    onClick={() => setSelectedCenter(c.name)}
-                  >
-                    <span className="ag-center-pick-name">{c.name}</span>
-                    {c.floor && <span className="ag-center-pick-floor">{c.floor}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          /* Level 1: Minimal Spotlight Center Selector */
+          <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCenter} />
         ) : loading && !workspace ? (
           <div style={{ paddingTop: 32 }}>
             <div className="prov-busy-card">

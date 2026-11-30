@@ -18,12 +18,12 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
 import {
   CustomerDto,
   PersonBatchPayloadItem,
@@ -295,7 +295,6 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
   }, [customers, user]);
 
   // ==================== 1. Main Lookup State (기본 화면 = Person 조회) ====================
-  const [custSearch, setCustSearch] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [listBusy, setListBusy] = useState(false);
   const [listFolderPath, setListFolderPath] = useState('');
@@ -370,15 +369,6 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
       window.removeEventListener('pointercancel', clearDrag);
     };
   }, []);
-
-  const filteredCustomers = useMemo(() => {
-    const q = custSearch.trim().toLowerCase();
-    return q
-      ? allowedCustomers.filter(
-          (c) => c.name.toLowerCase().includes(q) || (c.floor || '').toLowerCase().includes(q)
-        )
-      : allowedCustomers;
-  }, [allowedCustomers, custSearch]);
 
   const filteredRegCustomers = useMemo(() => {
     const q = regCustSearch.trim().toLowerCase();
@@ -1217,47 +1207,7 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
       {/* Main Content Area = Person 조회 */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCustomer ? (
-          <div className="card" style={{ maxWidth: 880, margin: '18px auto', padding: 20 }}>
-            <div className="block-header" style={{ marginBottom: 12 }}>
-              <div className="block-title-group">
-                <Users size={16} style={{ color: 'var(--primary)' }} />
-                <span className="block-title">조회할 센터를 선택하세요</span>
-              </div>
-              <span className="block-subtitle">{allowedCustomers.length}개 센터</span>
-            </div>
-
-            <div style={{ position: 'relative', marginBottom: 14 }}>
-              <Search size={14} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
-              <input
-                className="input"
-                style={{ paddingLeft: 32 }}
-                value={custSearch}
-                onChange={(e) => setCustSearch(e.target.value)}
-                placeholder="센터명 또는 층/위치 검색..."
-                autoFocus
-              />
-            </div>
-
-            {filteredCustomers.length === 0 ? (
-              <div style={{ padding: 28, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>
-                일치하는 센터가 없습니다.
-              </div>
-            ) : (
-              <div className="ag-center-picker-grid">
-                {filteredCustomers.map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    className="ag-center-pick-btn"
-                    onClick={() => setCustomerName(c.name)}
-                  >
-                    <span className="ag-center-pick-name">{c.name}</span>
-                    {c.floor && <span className="ag-center-pick-floor">{c.floor}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <CenterSpotlightPicker customers={allowedCustomers} onSelect={setCustomerName} />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
             {/* Search & Inline Action Bar */}
