@@ -1755,3 +1755,23 @@ th.ccp-preview-col-off {
   background: var(--surface);
   border: 1px solid var(--primary);
 }
+
+.prov-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.prov-adv-tray {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+}
