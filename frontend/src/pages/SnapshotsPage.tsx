@@ -213,9 +213,6 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
         <div className="block-title-group">
           <span className="block-accent" />
           <span className="block-title">Config 스냅샷 · 변경 비교 · 복구</span>
-          <span className="block-subtitle">
-            기준(Left/Before) vs 비교(Right/After) 필드 단위 Side-by-Side 비교 및 선택 복원
-          </span>
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <input

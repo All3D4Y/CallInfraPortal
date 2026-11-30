@@ -1633,7 +1633,7 @@ export const ProvisionPage: React.FC<Props> = ({
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           <div className="prov-error-banner" style={{ background: 'var(--warn-bg)', borderColor: 'var(--warn-border)', color: 'var(--warn-fg)' }}>
                             <span>
-                              현재 OXE SSH 자동연동이 설정되지 않았습니다. [시스템 · 관리자 &gt; 인프라 · Config 설정]에서 OXE SSH 계정을 설정하거나, 임시로 아래 버튼으로 생성 스크립트를 복사할 수 있습니다.
+                              현재 OXE SSH 자동연동이 설정되지 않았습니다. [시스템 · 관리자 &gt; 연결 관리]에서 OXE SSH 계정을 설정하거나, 임시로 아래 버튼으로 생성 스크립트를 복사할 수 있습니다.
                             </span>
                           </div>
                           {manualOxeScript && (

@@ -81,7 +81,7 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     title: '점검 · 백업',
     items: [
-      { id: 'lookup', label: '통합 조회 · 감사', icon: SearchCheck, permKey: 'lookup' },
+      { id: 'lookup', label: '통합 조회', icon: SearchCheck, permKey: 'lookup' },
       { id: 'snapshots', label: '스냅샷 · 복구', icon: History, permKey: 'snapshots.read' },
     ],
   },
@@ -91,7 +91,7 @@ const NAV_GROUPS: NavGroupDef[] = [
       { id: 'admin-requests', label: '임시 권한 요청', icon: KeyRound, permKey: 'person.temp_grant' },
       { id: 'audit', label: '감사 로그', icon: ScrollText, permKey: 'audit' },
       { id: 'admin-users', label: '계정 · 권한 관리', icon: ShieldCheck, permKey: 'admin.users', adminOnly: true },
-      { id: 'admin-infra', label: '인프라 · Config 설정', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
+      { id: 'admin-infra', label: '연결 관리', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
     ],
   },
 ];

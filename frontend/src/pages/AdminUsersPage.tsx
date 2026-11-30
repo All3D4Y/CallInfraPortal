@@ -31,13 +31,13 @@ const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
   { key: 'agentgroup.manage', label: 'Agent Group 상담사 배정 (계정별 ON/OFF 가능)', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
   { key: 'dialplan.read', label: '선번장 조회 / Excel 내보내기', group: '센터 관리', admin: true, operator: true, staff: false, viewer: true },
   { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 백업 복원', group: '센터 관리', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'lookup', label: '통합 조회 · 센터 정합성 감사', group: '점검', admin: true, operator: true, staff: false, viewer: true },
+  { key: 'lookup', label: '통합 조회 (정합성 감사 포함)', group: '점검', admin: true, operator: true, staff: false, viewer: true },
   { key: 'snapshots.read', label: '스냅샷 조회 · Diff 비교', group: '점검', admin: true, operator: true, staff: false, viewer: false },
   { key: 'snapshots.restore', label: '스냅샷 캡처 · 삭제 · Config 실복원', group: '점검', admin: true, operator: false, staff: false, viewer: false },
   { key: 'person.temp_grant', label: '임시 수정 권한 부여 · 요청 관리 (Person First/User Name)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
   { key: 'audit', label: '운영 감사 로그 열람', group: '관리', admin: true, operator: false, staff: false, viewer: false },
   { key: 'admin.users', label: '계정 · 권한 관리 (관리자 전용)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
-  { key: 'admin.infra', label: '인프라 · Config 연결 설정 (관리자 전용)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
+  { key: 'admin.infra', label: '연결 관리 (관리자 전용)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
 ];
 
 const ROLE_CARDS: { value: 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER'; label: string; desc: string; centerScoped: boolean }[] = [

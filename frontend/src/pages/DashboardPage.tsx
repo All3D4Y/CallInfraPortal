@@ -415,9 +415,9 @@ export const DashboardPage: React.FC<Props> = ({
             {previewRole === 'ADMIN' ? (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <button type="button" className="btn" onClick={() => onNavigate('admin-users')}><Users size={14} /> 계정 · 권한 관리</button>
-                <button type="button" className="btn" onClick={() => onNavigate('admin-infra')}><ServerCog size={14} /> 인프라 · Config 설정</button>
+                <button type="button" className="btn" onClick={() => onNavigate('admin-infra')}><ServerCog size={14} /> 연결 관리</button>
                 <button type="button" className="btn" onClick={() => onNavigate('snapshots')}><History size={14} /> 스냅샷 · 복구</button>
-                <button type="button" className="btn" onClick={() => onNavigate('lookup')}><ShieldAlert size={14} /> 정합성 감사</button>
+                <button type="button" className="btn" onClick={() => onNavigate('lookup')}><ShieldAlert size={14} /> 통합 조회</button>
                 <button type="button" className="btn" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
                 <button type="button" className="btn oxe" onClick={() => onNavigate('admin-requests')}><ShieldCheck size={14} /> 임시 권한 요청</button>
               </div>
@@ -436,7 +436,7 @@ export const DashboardPage: React.FC<Props> = ({
                   <button type="button" className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 열기</button>
                 )}
                 {can('lookup') && (
-                  <button type="button" className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회 · 감사</button>
+                  <button type="button" className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회</button>
                 )}
                 {can('person.temp_grant') && (
                   <button type="button" className="btn oxe" onClick={() => onNavigate('admin-requests')}><ShieldCheck size={14} /> 임시 권한 요청</button>
@@ -662,13 +662,6 @@ export const DashboardPage: React.FC<Props> = ({
                 : previewRole === 'STAFF'
                   ? '소속 센터 운영 대시보드'
                   : '모니터링 대시보드'}
-            </span>
-            <span className="block-subtitle">
-              {showUnifiedSearch
-                ? '내선번호, Login-ID, 상담사명, 대표번호, 착신번호, Entity NO 즉시 조회'
-                : user?.assignedCustomers?.length
-                  ? `소속 센터: ${user.assignedCustomers.join(', ')}`
-                  : '허용된 실시간 현황 및 기능 바로가기 (대시보드 통합검색은 OPERATOR 이상 전용)'}
             </span>
           </div>
 

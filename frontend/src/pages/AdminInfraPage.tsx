@@ -319,11 +319,8 @@ export const AdminInfraPage: React.FC = () => {
       <div className="sub-header">
         <div className="block-title-group">
           <span className="block-accent" />
-          <span className="block-title">인프라 · Config · Stat Server 설정</span>
+          <span className="block-title">연결 관리</span>
           <span className="chip">ADMIN 전용</span>
-          <span className="block-subtitle">
-            Genesys Config Server / Stat Server(CCP) 연결 제어 및 OXE 기본 파라미터 관리
-          </span>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <button className="btn sm" disabled={loading || busy} onClick={loadAll}>

@@ -289,7 +289,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
               )}
 
               {workspace && (
-                <span className="block-subtitle" style={{ marginLeft: 4 }}>
+                <span className="chip" style={{ marginLeft: 2 }}>
                   그룹 {workspace.groups.length}개 · 상담사 {centerAgentCount}명
                 </span>
               )}

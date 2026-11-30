@@ -176,10 +176,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
       <div className="sub-header">
         <div className="block-title-group">
           <span className="block-accent" />
-          <span className="block-title">통합 조회 · 정합성 감사</span>
-          <span className="block-subtitle">
-            Genesys Config + 선번장 DB 교차 검색 및 DN↔Place / Login↔ACD 정합성 감사
-          </span>
+          <span className="block-title">통합 조회</span>
         </div>
         <div className="segmented">
           <button className={`segmented-btn ${mode === 'search' ? 'active' : ''}`} onClick={() => setMode('search')}>

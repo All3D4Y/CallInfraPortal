@@ -89,9 +89,6 @@ export const AuditLogPage: React.FC = () => {
         <div className="block-title-group">
           <span className="block-accent" />
           <span className="block-title">운영 감사 로그 (Audit Log)</span>
-          <span className="block-subtitle">
-            로그인, Config 변경, OXE 스크립트 생성, 선번장 편집·백업 복원 전체 이력
-          </span>
         </div>
         <button
           className="btn sm"

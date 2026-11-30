@@ -271,7 +271,7 @@ public class OxeSshService {
 
         if (!status.sshEnabled || !status.sshConfigured) {
             resp.ok = false;
-            resp.error = "OXE SSH 자동 연동이 활성화되지 않았습니다. [시스템 · 관리자 > 인프라 · Config 설정]에서 OXE SSH 계정과 활성 옵션을 저장하세요.";
+            resp.error = "OXE SSH 자동 연동이 활성화되지 않았습니다. [시스템 · 관리자 > 연결 관리]에서 OXE SSH 계정과 활성 옵션을 저장하세요.";
             return resp;
         }
 
@@ -408,7 +408,7 @@ public class OxeSshService {
             resp.ok = false;
             resp.sshExecuted = false;
             resp.executionMode = "MANUAL_COPY";
-            resp.message = "OXE SSH 자동 연동이 비활성화되어 있습니다. [인프라 · Config 설정]에서 OXE SSH를 활성화하거나 아래 스크립트를 수동 실행하세요.";
+            resp.message = "OXE SSH 자동 연동이 비활성화되어 있습니다. [연결 관리]에서 OXE SSH를 활성화하거나 아래 스크립트를 수동 실행하세요.";
             return resp;
         }
 

@@ -332,9 +332,6 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
           <span className={`pill ${activeItems.length > 0 ? 'ok' : 'neutral'}`}>
             활성 {activeItems.length}건
           </span>
-          <span className="block-subtitle">
-            STAFF 계정 Person First Name · User Name 임시 수정 요청 승인 및 유효시간 제어
-          </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
