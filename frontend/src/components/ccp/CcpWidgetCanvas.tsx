@@ -481,7 +481,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       if (isOn('agentsOnline')) {
         cards.push(
           <div className="kpi-card" key="agentsOnline">
-            <span className="kpi-label">로그인 / 대기</span>
+            <span className="kpi-label">로그인/대기</span>
             <span className="kpi-value mono">{loggedIn} / {waitAg}</span>
           </div>
         );
@@ -489,7 +489,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       if (isOn('agentsBreakdown')) {
         cards.push(
           <div className="kpi-card" key="agentsBreakdown">
-            <span className="kpi-label">통화 / 후처리 / 이석</span>
+            <span className="kpi-label">통화/후처리/이석</span>
             <span className="kpi-value mono">{onCall} / {acw} / {nr}</span>
           </div>
         );
@@ -497,7 +497,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       if (isOn('callsToday')) {
         cards.push(
           <div className="kpi-card" key="callsToday">
-            <span className="kpi-label">인입 / 응답 / 포기</span>
+            <span className="kpi-label">인입/응답/포기</span>
             <span className="kpi-value mono">{entered} / {answered} / {abandoned}</span>
           </div>
         );
@@ -515,14 +515,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
 
       return (
         <div className="ccp-widget-body">
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))',
-              gap: '0.25em',
-              flex: 1,
-            }}
-          >
+          <div className="ccp-kpi-flow">
             {cards.length > 0 ? cards : <div style={{ color: 'var(--muted)' }}>선택된 KPI 없음</div>}
           </div>
         </div>
@@ -812,12 +805,12 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
           ) : (
             <>
               {cards.length > 0 && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: '0.25em', flex: 1 }}>
+                <div className="ccp-kpi-flow">
                   {cards}
                 </div>
               )}
               {isOn('detailFooter') && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', color: 'var(--muted)', fontSize: '0.88em' }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', color: 'var(--muted)', fontSize: '0.88em', flexShrink: 0 }}>
                   <span>IB {cs.inboundCalls}</span>
                   <span>· OB {cs.outboundCalls}</span>
                   <span>· 통화 {formatCcpDuration(cs.inboundTalkTimeSec)}</span>
