@@ -217,9 +217,116 @@ public class CmFolderResolver {
         return null;
     }
 
+    private static final Map<String, List<String>> AGENT_GROUP_FOLDER_OVERRIDES = new HashMap<>();
+    static {
+        AGENT_GROUP_FOLDER_OVERRIDES.put("GS네트웍스", Collections.singletonList("GS네트윅스"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("GS쿠폰센터", Collections.singletonList("GS-쿠폰센터"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("LGEIT", Collections.singletonList("LGE-IT"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("LG라이프케어", Collections.singletonList("LG라이프케어포탈"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("LG통합ID", Collections.singletonList("LG라이프케어포탈"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("하이프라자_개통센터", Collections.singletonList("하이프라자개통센터"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("하이프라자_온라인몰", Collections.singletonList("하이프라자 개통실"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("하이프라자개통_개통실", Collections.singletonList("하이프라자 개통실"));
+        AGENT_GROUP_FOLDER_OVERRIDES.put("__TEST__ (테스트 폴더)", Arrays.asList("테스트", "테스트_1"));
+    }
+
     private static String normalizeFolderName(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("[_\\s\\(\\)테스트전용폴더]", "").toLowerCase(Locale.ROOT);
+        return raw.replaceAll("[_\\s\\-\\(\\)테스트전용폴더]", "").toLowerCase(Locale.ROOT);
+    }
+
+    public static String normalizeLoose(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[_\\s\\-]+", "").toLowerCase(Locale.ROOT);
+    }
+
+    public List<CfgFolder> resolveCustomerPersonsFolders(
+            FolderIndex idx,
+            CustomerRecord cust,
+            Set<String> allCustomerNamesLower) {
+        List<CfgFolder> out = new ArrayList<>();
+        if (idx == null || cust == null || cust.name == null) return out;
+
+        Set<Integer> seen = new HashSet<>();
+        ResolvedFolder primary = resolvePersonsFolder(idx, cust);
+        if (primary != null && primary.folder != null) {
+            collectFolderSubtree(idx, primary.folder, seen, out);
+        }
+
+        // Also match sibling folders under floor folders prefixed with "<custName>_" (e.g., 코카콜라_CS)
+        // when no separate customer record owns that exact folder name.
+        String cName = cust.name.trim();
+        String cLower = cName.toLowerCase(Locale.ROOT);
+        CfgFolder pRoot = idx.findBySegments(Arrays.asList("Configuration", "Environment", "Persons"));
+        if (pRoot != null) {
+            for (CfgFolder lvl1 : idx.getChildren(pRoot)) {
+                for (CfgFolder lvl2 : idx.getChildren(lvl1)) {
+                    String fn = lvl2.getName() != null ? lvl2.getName().trim() : "";
+                    if (fn.isEmpty()) continue;
+                    String fnLower = fn.toLowerCase(Locale.ROOT);
+                    if (fnLower.startsWith(cLower + "_") || fnLower.startsWith(cLower + " ")) {
+                        if (allCustomerNamesLower == null || !allCustomerNamesLower.contains(fnLower)) {
+                            collectFolderSubtree(idx, lvl2, seen, out);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public List<CfgFolder> resolveCustomerAgentGroupFolders(FolderIndex idx, CustomerRecord cust) {
+        List<CfgFolder> out = new ArrayList<>();
+        if (idx == null || cust == null || cust.name == null) return out;
+
+        List<String> baseSegs = Arrays.asList("Configuration", "Environment", "Agent Groups");
+        CfgFolder agRoot = idx.findBySegments(baseSegs);
+        if (agRoot == null) return out;
+
+        String cName = cust.name.trim();
+        Set<Integer> seen = new HashSet<>();
+
+        List<String> exactCandidates = new ArrayList<>();
+        exactCandidates.add(cName);
+        if (AGENT_GROUP_FOLDER_OVERRIDES.containsKey(cName)) {
+            exactCandidates.addAll(AGENT_GROUP_FOLDER_OVERRIDES.get(cName));
+        }
+        if (cust.place != null && !cust.place.isEmpty()) {
+            exactCandidates.add(cust.place.get(cust.place.size() - 1));
+        }
+        if (cust.agentLogin != null && !cust.agentLogin.isEmpty()) {
+            exactCandidates.add(cust.agentLogin.get(cust.agentLogin.size() - 1));
+        }
+
+        for (String cand : exactCandidates) {
+            if (cand == null || cand.trim().isEmpty()) continue;
+            CfgFolder hit = idx.findChild(agRoot, cand.trim());
+            if (hit != null) {
+                collectFolderSubtree(idx, hit, seen, out);
+            }
+        }
+
+        String normCust = normalizeLoose(cName);
+        if (!normCust.isEmpty()) {
+            for (CfgFolder child : idx.getChildren(agRoot)) {
+                String fn = child.getName() != null ? child.getName().trim() : "";
+                if (!fn.isEmpty() && normalizeLoose(fn).equals(normCust)) {
+                    collectFolderSubtree(idx, child, seen, out);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void collectFolderSubtree(
+            FolderIndex idx, CfgFolder folder, Set<Integer> seen, List<CfgFolder> out) {
+        if (idx == null || folder == null || folder.getDBID() == null) return;
+        if (seen.add(folder.getDBID())) {
+            out.add(folder);
+        }
+        for (CfgFolder child : idx.getChildren(folder)) {
+            collectFolderSubtree(idx, child, seen, out);
+        }
     }
 
     public static String toDisplayPath(String backslashPath) {
@@ -245,7 +352,6 @@ public class CmFolderResolver {
         List<String> baseRsi = Arrays.asList("Configuration", "Environment", "Switches", sw, "DNs", "RSI");
         List<String> basePlace = Arrays.asList("Configuration", "Environment", "Places", "AGENT");
         List<String> baseVQueue = Arrays.asList("Configuration", "Environment", "Switches", sw, "DNs", "VQueue");
-        List<String> baseAgentGrp = Arrays.asList("Configuration", "Environment", "Agent Groups");
         List<String> baseDnGrp = Arrays.asList("Configuration", "Environment", "DN Groups");
         List<String> baseScripts = Arrays.asList("Configuration", "Environment", "Scripts", "유세스파트너스");
 
@@ -262,7 +368,9 @@ public class CmFolderResolver {
             if (pf != null) assignFolderSubtree(idx, pf.folder, cName, map);
 
             assignFolderSubtree(idx, idx.findBySegments(makePath(baseVQueue, Collections.singletonList(cName))), cName, map);
-            assignFolderSubtree(idx, idx.findBySegments(makePath(baseAgentGrp, Collections.singletonList(cName))), cName, map);
+            for (CfgFolder agFolder : resolveCustomerAgentGroupFolders(idx, c)) {
+                assignFolderSubtree(idx, agFolder, cName, map);
+            }
             assignFolderSubtree(idx, idx.findBySegments(makePath(baseDnGrp, Collections.singletonList(cName))), cName, map);
             assignFolderSubtree(idx, idx.findBySegments(makePath(baseScripts, Collections.singletonList(cName))), cName, map);
         }

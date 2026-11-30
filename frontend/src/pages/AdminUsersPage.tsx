@@ -11,6 +11,7 @@ const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
   { key: 'provision.read', label: '내선 · CTI 조회 / OXE 스크립트 생성', group: '프로비저닝', admin: true, operator: true, viewer: false },
   { key: 'provision.write', label: '내선 · CTI Config 생성 / 삭제 실행', group: '프로비저닝', admin: true, operator: true, viewer: false },
   { key: 'person.manage', label: 'Person 등록 / 수정 / 삭제', group: '프로비저닝', admin: true, operator: true, viewer: false },
+  { key: 'agentgroup.manage', label: 'Agent Group 상담사 배정 (Shortcut)', group: '프로비저닝', admin: true, operator: true, viewer: false },
   { key: 'dialplan.read', label: '선번장 조회 / Excel 내보내기', group: '센터 관리', admin: true, operator: true, viewer: true },
   { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 백업 복원', group: '센터 관리', admin: true, operator: true, viewer: false },
   { key: 'lookup', label: '통합 조회 · 센터 정합성 감사', group: '점검', admin: true, operator: true, viewer: true },

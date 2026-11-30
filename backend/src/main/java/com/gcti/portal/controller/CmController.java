@@ -1,5 +1,9 @@
 package com.gcti.portal.controller;
 
+import com.gcti.portal.dto.AgentGroupDtos.AgentGroupAssignRequest;
+import com.gcti.portal.dto.AgentGroupDtos.AgentGroupAssignResponse;
+import com.gcti.portal.dto.AgentGroupDtos.AgentGroupWorkspaceRequest;
+import com.gcti.portal.dto.AgentGroupDtos.AgentGroupWorkspaceResponse;
 import com.gcti.portal.dto.BatchDtos.BatchActionResponse;
 import com.gcti.portal.dto.BatchDtos.BatchCheckResponse;
 import com.gcti.portal.dto.BatchDtos.BatchRequest;
@@ -36,6 +40,7 @@ import com.gcti.portal.dto.Phase3Dtos.SnapshotListResponse;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreResponse;
 import com.gcti.portal.psdk.GenesysSessionManager;
+import com.gcti.portal.service.AgentGroupProvisionService;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.BatchProvisionService;
 import com.gcti.portal.service.CenterProvisionService;
@@ -62,6 +67,7 @@ public class CmController {
     private final BatchProvisionService batchService;
     private final CenterProvisionService centerService;
     private final PersonProvisionService personService;
+    private final AgentGroupProvisionService agentGroupService;
     private final LookupService lookupService;
     private final SnapshotService snapshotService;
     private final AuditService auditService;
@@ -74,6 +80,7 @@ public class CmController {
             BatchProvisionService batchService,
             CenterProvisionService centerService,
             PersonProvisionService personService,
+            AgentGroupProvisionService agentGroupService,
             LookupService lookupService,
             SnapshotService snapshotService,
             AuditService auditService,
@@ -84,6 +91,7 @@ public class CmController {
         this.batchService = batchService;
         this.centerService = centerService;
         this.personService = personService;
+        this.agentGroupService = agentGroupService;
         this.lookupService = lookupService;
         this.snapshotService = snapshotService;
         this.auditService = auditService;
@@ -196,6 +204,18 @@ public class CmController {
     public PersonDeleteSummary deletePersons(@RequestBody PersonManageActionRequest req) throws Exception {
         rbac.requirePermission("person.manage");
         return personService.deletePersons(req);
+    }
+
+    @PostMapping("/agent-groups/workspace")
+    public AgentGroupWorkspaceResponse agentGroupWorkspace(@RequestBody AgentGroupWorkspaceRequest req) throws Exception {
+        rbac.requirePermission("agentgroup.manage");
+        return agentGroupService.getWorkspace(req);
+    }
+
+    @PostMapping("/agent-groups/assign")
+    public AgentGroupAssignResponse assignAgentGroupMembers(@RequestBody AgentGroupAssignRequest req) throws Exception {
+        rbac.requirePermission("agentgroup.manage");
+        return agentGroupService.assignMembers(req);
     }
 
     @PostMapping("/lookup/search")

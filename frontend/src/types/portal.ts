@@ -3,6 +3,7 @@ export type NavTabId =
   | 'ccp'
   | 'provision'
   | 'person'
+  | 'agent-groups'
   | 'dialplan'
   | 'lookup'
   | 'snapshots'
@@ -368,6 +369,70 @@ export interface PersonDeleteSummary {
   skipped: { originalUserName: string; employeeId: string; userName: string; reason: string }[];
   failed: { originalUserName: string; employeeId: string; userName: string; reason: string }[];
   logs: string[];
+}
+
+export interface AgentGroupPersonItem {
+  dbid: number;
+  employeeId: string;
+  userName: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  isAgent: boolean;
+  enabled: boolean;
+  agentLogin: string;
+  folderPath: string;
+  customerName: string;
+  crossCenter: boolean;
+  groupCount: number;
+}
+
+export interface AgentGroupItem {
+  dbid: number;
+  name: string;
+  folderPath: string;
+  shortFolder: string;
+  state: string;
+  virtualGroup: boolean;
+  virtualReason: string;
+  memberCount: number;
+  memberPersonDbids: number[];
+}
+
+export interface AgentGroupWorkspaceResponse {
+  customer: string;
+  restrictedToAssigned: boolean;
+  canIncludeOtherCenters: boolean;
+  includedOtherCenters: boolean;
+  agentGroupFolders: string[];
+  personFolders: string[];
+  groups: AgentGroupItem[];
+  centerPersons: AgentGroupPersonItem[];
+  extraMembers: AgentGroupPersonItem[];
+  otherCenterAgents: AgentGroupPersonItem[];
+  elapsedSeconds: number;
+}
+
+export interface AgentGroupAssignRequest {
+  customerName: string;
+  groupDbid: number;
+  addPersonDbids: number[];
+  removePersonDbids: number[];
+}
+
+export interface AgentGroupAssignResponse {
+  ok: boolean;
+  customer: string;
+  groupDbid: number;
+  groupName: string;
+  addedCount: number;
+  removedCount: number;
+  totalMemberCount: number;
+  memberPersonDbids: number[];
+  addedLabels: string[];
+  removedLabels: string[];
+  message: string;
+  elapsedSeconds: number;
 }
 
 export interface DialPlanLineDto {

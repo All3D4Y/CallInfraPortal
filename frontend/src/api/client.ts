@@ -35,6 +35,9 @@ import {
   PersonLoginPoolResponse,
   PersonManageListResponse,
   PersonUpdateSummary,
+  AgentGroupAssignRequest,
+  AgentGroupAssignResponse,
+  AgentGroupWorkspaceResponse,
   PortalSettingsResponse,
   RbacPermissionRowDto,
   SnapshotCaptureResponse,
@@ -261,6 +264,18 @@ export const api = {
     requestJson<PersonDeleteSummary>('/api/person/delete', {
       method: 'POST',
       body: JSON.stringify({ customerName, manageItems }),
+    }),
+
+  // Agent Group Provisioning
+  getAgentGroupWorkspace: (customerName: string, includeOtherCenters = false, refresh = false) =>
+    requestJson<AgentGroupWorkspaceResponse>('/api/agent-groups/workspace', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, includeOtherCenters, refresh }),
+    }),
+  assignAgentGroupMembers: (req: AgentGroupAssignRequest) =>
+    requestJson<AgentGroupAssignResponse>('/api/agent-groups/assign', {
+      method: 'POST',
+      body: JSON.stringify(req),
     }),
 
   // Dial-Plan

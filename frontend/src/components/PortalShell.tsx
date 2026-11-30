@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Sun,
   Table2,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -29,6 +30,7 @@ import { DashboardPage, LookupSearchBridge } from '../pages/DashboardPage';
 import { CcpPage } from '../pages/CcpPage';
 import { ProvisionPage, ProvisionPrefill } from '../pages/ProvisionPage';
 import { PersonPage } from '../pages/PersonPage';
+import { AgentGroupPage } from '../pages/AgentGroupPage';
 import { DialPlanPage } from '../pages/DialPlanPage';
 import { LookupPage } from '../pages/LookupPage';
 import { SnapshotsPage } from '../pages/SnapshotsPage';
@@ -67,6 +69,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     items: [
       { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
       { id: 'person', label: 'Person 관리', icon: Users, permKey: 'person.manage' },
+      { id: 'agent-groups', label: 'Agent Group 배정', icon: UserCheck, permKey: 'agentgroup.manage' },
     ],
   },
   {
@@ -100,6 +103,7 @@ function fallbackPermsForRole(role?: string): Record<string, boolean> {
     'provision.read': isOp,
     'provision.write': isOp,
     'person.manage': isOp,
+    'agentgroup.manage': isOp,
     'dialplan.read': true,
     'dialplan.write': isOp,
     lookup: true,
@@ -156,6 +160,7 @@ export const PortalShell: React.FC = () => {
     ccp: initialTab === 'ccp',
     provision: initialTab === 'provision',
     person: initialTab === 'person',
+    'agent-groups': initialTab === 'agent-groups',
     dialplan: initialTab === 'dialplan',
     lookup: initialTab === 'lookup',
     snapshots: initialTab === 'snapshots',
@@ -484,6 +489,12 @@ export const PortalShell: React.FC = () => {
           {visitedTabs.person && hasPerm('person.manage') && (
             <div style={{ display: activeTab === 'person' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <PersonPage customers={customers} />
+            </div>
+          )}
+
+          {visitedTabs['agent-groups'] && hasPerm('agentgroup.manage') && (
+            <div style={{ display: activeTab === 'agent-groups' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <AgentGroupPage customers={customers} />
             </div>
           )}
 

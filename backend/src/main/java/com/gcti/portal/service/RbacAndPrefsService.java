@@ -41,6 +41,7 @@ public class RbacAndPrefsService {
             new RbacPermissionRowDto("provision.read", "내선 · CTI 조회 / OXE 스크립트 생성", "프로비저닝", true, true, false),
             new RbacPermissionRowDto("provision.write", "내선 · CTI Config 생성 / 삭제 실행", "프로비저닝", true, true, false),
             new RbacPermissionRowDto("person.manage", "Person 등록 / 수정 / 삭제", "프로비저닝", true, true, false),
+            new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정 (Shortcut)", "프로비저닝", true, true, false),
             new RbacPermissionRowDto("dialplan.read", "선번장 조회 / Excel 내보내기", "센터 관리", true, true, true),
             new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 백업 복원", "센터 관리", true, true, false),
             new RbacPermissionRowDto("lookup", "통합 조회 · 센터 정합성 감사", "점검", true, true, true),

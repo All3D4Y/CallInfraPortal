@@ -367,6 +367,9 @@ export const DashboardPage: React.FC<Props> = ({
               {can('person.manage') && (
                 <button className="btn" onClick={() => onNavigate('person')}><Users size={14} /> Person 일괄 관리</button>
               )}
+              {can('agentgroup.manage') && (
+                <button className="btn" onClick={() => onNavigate('agent-groups')}><Users size={14} /> Agent Group 배정</button>
+              )}
               {can('dialplan.read') && (
                 <button className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 열기</button>
               )}
