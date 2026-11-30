@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
@@ -326,7 +327,15 @@ interface PropertyModalState {
   const [manageFilter, setManageFilter] = useState('');
   const [viewMode, setViewMode] = useState<PersonViewMode>('icon');
   const [propertyModal, setPropertyModal] = useState<PropertyModalState | null>(null);
-  const [propertySaving, setPropertySaving] = useState(false);
+  const viewFrameRef = useRef<HTMLDivElement | null>(null);
+  const marqueeCleanupRef = useRef<(() => void) | null>(null);
+  const lastMarqueeEndedAtRef = useRef<number>(0);
+  const [marqueeRect, setMarqueeRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [manageBusy, setManageBusy] = useState(false);
@@ -393,6 +402,7 @@ interface PropertyModalState {
     return () => {
       window.removeEventListener('pointerup', clearDrag);
       window.removeEventListener('pointercancel', clearDrag);
+      marqueeCleanupRef.current?.();
     };
   }, []);
 
@@ -552,10 +562,11 @@ interface PropertyModalState {
     }
   };
 
-  const dirtyCount = useMemo(
-    () => existingList.filter((p) => isExistingRowDirty(p)).length,
+  const dirtyRows = useMemo(
+    () => existingList.filter((p) => isExistingRowDirty(p)),
     [existingList]
   );
+  const dirtyCount = dirtyRows.length;
 
   const updateExistingRow = (rowKey: string, patch: Partial<EditablePersonRow>) => {
     const cur = existingList.find((x) => x._rowKey === rowKey);
@@ -581,10 +592,11 @@ interface PropertyModalState {
   }, [customerName]);
 
   const handleUpdateExisting = async () => {
-    if (!customerName || selectedExistingRows.length === 0) return;
+    const targets = dirtyRows.length > 0 ? dirtyRows : selectedExistingRows;
+    if (!customerName || targets.length === 0) return;
     setManageBusy(true);
     try {
-      const payload = selectedExistingRows.map((p) => ({
+      const payload = targets.map((p) => ({
         originalUserName: p._origUserName,
         originalEmployeeId: p._origEmployeeId,
         userName: p.userName,
@@ -598,7 +610,7 @@ interface PropertyModalState {
       }));
       const res = await api.updatePersons(customerName, payload);
       notify(
-        `Person 수정 완료 (${res.updatedItems.length}건${res.failed.length > 0 ? `, 실패 ${res.failed.length}건` : ''})`,
+        `Person 저장 완료 (${res.updatedItems.length}건${res.failed.length > 0 ? `, 실패 ${res.failed.length}건` : ''})`,
         res.failed.length === 0 ? 'ok' : 'warn'
       );
       await loadPersons(customerName);
@@ -609,7 +621,29 @@ interface PropertyModalState {
     }
   };
 
-  // ==================== CM Properties Modal Helpers ====================
+  const handleDiscardDirtyChanges = () => {
+    if (dirtyCount === 0) return;
+    setExistingList((list) =>
+      list.map((p) => ({
+        ...p,
+        userName: p._origUserName,
+        firstName: p._origFirstName,
+        lastName: p._origLastName,
+        employeeId: p._origEmployeeId,
+        agentLogin: p._origAgentLogin,
+      }))
+    );
+    setSelectedRowKeys((prev) => {
+      const next = { ...prev };
+      existingList.forEach((p) => {
+        if (isExistingRowDirty(p)) delete next[p._rowKey];
+      });
+      return next;
+    });
+    notify('미저장 변경 사항을 원래대로 되돌렸습니다.', 'info');
+  };
+
+  // ==================== CM Properties Modal Helpers (Local Preview Only) ====================
   const openPropertyModal = (p: EditablePersonRow) => {
     setPropertyModal({
       rowKey: p._rowKey,
@@ -647,72 +681,135 @@ interface PropertyModalState {
     return { ok: true, message: '' };
   }, [propertyModal]);
 
-  const handleSavePropertyModal = async (closeAfter: boolean) => {
-    if (!customerName || !propertyModal) return;
-    if (!propertyModalDirty) {
-      if (closeAfter) setPropertyModal(null);
-      return;
-    }
+  const handleConfirmPropertyModal = () => {
+    if (!propertyModal) return;
     if (!propertyModalValidation.ok) {
       notify(propertyModalValidation.message, 'warn');
       return;
     }
-    setPropertySaving(true);
-    try {
-      const trimmed = {
-        firstName: propertyModal.firstName.trim(),
-        lastName: propertyModal.lastName.trim(),
-        employeeId: propertyModal.employeeId.trim(),
-        userName: propertyModal.userName.trim(),
-        agentLogin: propertyModal.isAgent ? propertyModal.agentLogin.trim() : '',
-      };
-      const res = await api.updatePersons(customerName, [
-        {
-          originalUserName: propertyModal.originalUserName,
-          originalEmployeeId: propertyModal.originalEmployeeId,
-          userName: trimmed.userName,
-          firstName: trimmed.firstName,
-          lastName: trimmed.lastName,
-          employeeId: trimmed.employeeId,
-          isAgent: propertyModal.isAgent,
-          agentLogin: trimmed.agentLogin,
-          updateGeneral: true,
-          updateAgentLogin: propertyModal.isAgent,
-        },
-      ]);
-      if (res.failed.length > 0) {
-        const errMsg = res.failed[0]?.reason || '저장 중 오류가 발생했습니다.';
-        notify(`Person 수정 실패: ${errMsg}`, 'err');
-        return;
-      }
-      notify(`${trimmed.userName} 정보가 저장되었습니다.`, 'ok');
-      const reloaded = await loadPersons(customerName);
-      if (closeAfter) {
-        setPropertyModal(null);
-      } else {
-        const matched =
-          reloaded.find((r) => r._origUserName === trimmed.userName && r._origEmployeeId === trimmed.employeeId) ||
-          reloaded.find((r) => r._origUserName === trimmed.userName);
-        setPropertyModal((prev) =>
-          prev
-            ? {
-                ...prev,
-                rowKey: matched?._rowKey || prev.rowKey,
-                originalUserName: trimmed.userName,
-                originalEmployeeId: trimmed.employeeId,
-                origFirstName: trimmed.firstName,
-                origLastName: trimmed.lastName,
-                origAgentLogin: trimmed.agentLogin,
-                ...trimmed,
-              }
-            : null
-        );
-      }
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setPropertySaving(false);
+    const trimmed = {
+      firstName: propertyModal.firstName.trim(),
+      lastName: propertyModal.lastName.trim(),
+      employeeId: propertyModal.employeeId.trim(),
+      userName: propertyModal.userName.trim(),
+      agentLogin: propertyModal.isAgent ? propertyModal.agentLogin.trim() : '',
+    };
+    const rowBefore = existingList.find((r) => r._rowKey === propertyModal.rowKey);
+    const nextDirty =
+      trimmed.firstName !== propertyModal.origFirstName ||
+      trimmed.lastName !== propertyModal.origLastName ||
+      trimmed.employeeId !== propertyModal.originalEmployeeId ||
+      trimmed.userName !== propertyModal.originalUserName ||
+      trimmed.agentLogin !== propertyModal.origAgentLogin;
+    const changedFromCurrentRow =
+      !rowBefore ||
+      rowBefore.firstName !== trimmed.firstName ||
+      rowBefore.lastName !== trimmed.lastName ||
+      rowBefore.employeeId !== trimmed.employeeId ||
+      rowBefore.userName !== trimmed.userName ||
+      rowBefore.agentLogin !== trimmed.agentLogin;
+
+    updateExistingRow(propertyModal.rowKey, trimmed);
+    setPropertyModal(null);
+
+    if (changedFromCurrentRow) {
+      notify(
+        nextDirty
+          ? `${trimmed.userName} 변경 사항을 미리보기에 반영했습니다. 상단 저장 버튼을 눌러 적용하세요.`
+          : `${trimmed.userName} 변경 사항이 원래대로 복원되었습니다.`,
+        nextDirty ? 'info' : 'ok'
+      );
     }
+  };
+
+  const handleResetPropertyModal = () => {
+    setPropertyModal((prev) =>
+      prev
+        ? {
+            ...prev,
+            firstName: prev.origFirstName,
+            lastName: prev.origLastName,
+            employeeId: prev.originalEmployeeId,
+            userName: prev.originalUserName,
+            agentLogin: prev.origAgentLogin,
+          }
+        : null
+    );
+  };
+
+  const handleViewFramePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || listBusy || filteredExisting.length === 0) return;
+    const targetEl = e.target as HTMLElement;
+    if (targetEl.closest('input, button, label, a')) return;
+    const frameEl = viewFrameRef.current;
+    if (!frameEl) return;
+
+    const frameRect = frameEl.getBoundingClientRect();
+    const toContentPos = (clientX: number, clientY: number) => ({
+      x: Math.max(0, Math.min(frameEl.scrollWidth, clientX - frameRect.left + frameEl.scrollLeft)),
+      y: Math.max(0, Math.min(frameEl.scrollHeight, clientY - frameRect.top + frameEl.scrollTop)),
+    });
+
+    const start = toContentPos(e.clientX, e.clientY);
+    const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+    const baseSel = additive ? { ...selectedRowKeys } : {};
+    let active = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const cur = toContentPos(ev.clientX, ev.clientY);
+      const dx = cur.x - start.x;
+      const dy = cur.y - start.y;
+      if (!active && Math.hypot(dx, dy) < 6) return;
+      active = true;
+
+      const box = {
+        left: Math.min(start.x, cur.x),
+        top: Math.min(start.y, cur.y),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      };
+      setMarqueeRect(box);
+
+      const boxRight = box.left + box.width;
+      const boxBottom = box.top + box.height;
+      const nextSel: Record<string, boolean> = { ...baseSel };
+
+      const curFrameRect = frameEl.getBoundingClientRect();
+      frameEl.querySelectorAll<HTMLElement>('[data-person-rowkey]').forEach((itemEl) => {
+        const rowKey = itemEl.dataset.personRowkey;
+        if (!rowKey) return;
+        const ir = itemEl.getBoundingClientRect();
+        const itemLeft = ir.left - curFrameRect.left + frameEl.scrollLeft;
+        const itemTop = ir.top - curFrameRect.top + frameEl.scrollTop;
+        const itemRight = itemLeft + ir.width;
+        const itemBottom = itemTop + ir.height;
+        const intersects = !(
+          itemRight < box.left ||
+          itemLeft > boxRight ||
+          itemBottom < box.top ||
+          itemTop > boxBottom
+        );
+        if (intersects) nextSel[rowKey] = true;
+      });
+      setSelectedRowKeys(nextSel);
+    };
+
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      marqueeCleanupRef.current = null;
+      if (active) {
+        lastMarqueeEndedAtRef.current = performance.now();
+      }
+      setMarqueeRect(null);
+    };
+
+    marqueeCleanupRef.current?.();
+    marqueeCleanupRef.current = finish;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   };
 
   const handleConfirmDeleteExisting = async () => {
@@ -1228,7 +1325,7 @@ interface PropertyModalState {
       setLoginPickerContext(null);
       notify(
         changedCount > 0
-          ? `Agent Login ${changedCount}명 변경 반영 대기 (상단 '선택 수정 반영' 클릭 시 저장)`
+          ? `Agent Login ${changedCount}명 변경 미리보기 반영 (상단 '변경사항 저장' 클릭 시 적용)`
           : '변경된 Agent Login이 없습니다.',
         changedCount > 0 ? 'ok' : 'info'
       );
@@ -1418,41 +1515,59 @@ interface PropertyModalState {
                     ? `총 ${existingList.length}명`
                     : `${filteredExisting.length} / ${existingList.length}명`}
                 </span>
-                {dirtyCount > 0 && <span className="pill warn">변경 {dirtyCount}명</span>}
+                {dirtyCount > 0 && <span className="pill warn">미저장 변경 {dirtyCount}명</span>}
               </div>
 
-              {selectedExistingRows.length > 0 && (
+              {(dirtyCount > 0 || selectedExistingRows.length > 0) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span className="pill ok">{selectedExistingRows.length}명 선택</span>
-                  {selectedExistingAgentRows.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn sm oxe"
-                      disabled={manageBusy}
-                      onClick={() => openLookupLoginPickerPopup(selectedExistingAgentRows)}
-                    >
-                      <Grid size={12} /> Agent Login 분배·수정 ({selectedExistingAgentRows.length})
-                    </button>
+                  {dirtyCount > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        disabled={manageBusy}
+                        onClick={handleUpdateExisting}
+                      >
+                        {manageBusy ? <Loader2 size={12} className="spin" /> : <Save size={12} />}
+                        변경사항 저장 ({dirtyCount}명)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        disabled={manageBusy}
+                        onClick={handleDiscardDirtyChanges}
+                        title="미저장 변경 사항을 원래대로 되돌리기"
+                      >
+                        <RotateCcw size={12} /> 변경 취소
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    disabled={manageBusy}
-                    onClick={handleUpdateExisting}
-                  >
-                    <Save size={12} /> 선택 수정 반영
-                  </button>
-                  <button
-                    type="button"
-                    className="btn sm danger"
-                    disabled={manageBusy}
-                    onClick={() => {
-                      setDeleteConfirmText('');
-                      setDeleteModalOpen(true);
-                    }}
-                  >
-                    <Trash2 size={12} /> 선택 삭제
-                  </button>
+                  {selectedExistingRows.length > 0 && (
+                    <>
+                      <span className="pill ok">{selectedExistingRows.length}명 선택</span>
+                      {selectedExistingAgentRows.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn sm oxe"
+                          disabled={manageBusy}
+                          onClick={() => openLookupLoginPickerPopup(selectedExistingAgentRows)}
+                        >
+                          <Grid size={12} /> Agent Login 분배·수정 ({selectedExistingAgentRows.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm danger"
+                        disabled={manageBusy}
+                        onClick={() => {
+                          setDeleteConfirmText('');
+                          setDeleteModalOpen(true);
+                        }}
+                      >
+                        <Trash2 size={12} /> 선택 삭제
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1498,7 +1613,10 @@ interface PropertyModalState {
                     );
                   })}
 
-                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      드래그: 다중 선택 · 클릭: 상세 편집
+                    </span>
                     <label
                       style={{
                         display: 'inline-flex',
@@ -1531,93 +1649,54 @@ interface PropertyModalState {
                   </div>
                 </div>
 
-                <div className="person-view-frame" style={{ flex: 1 }}>
-                  {listBusy ? (
-                    <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', fontSize: 13 }}>
-                      <Loader2 size={16} className="spin" style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                      Person 목록 조회 중...
-                    </div>
-                  ) : filteredExisting.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', fontSize: 13 }}>
-                      조회된 Person이 없습니다. 우측 상단 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
-                    </div>
-                  ) : viewMode === 'icon' ? (
-                    <div className="person-icon-grid">
-                      {filteredExisting.map((p) => {
-                        const isSelected = Boolean(selectedRowKeys[p._rowKey]);
-                        const dirty = isExistingRowDirty(p);
-                        return (
-                          <div
-                            key={p._rowKey}
-                            role="button"
-                            tabIndex={0}
-                            className={`person-icon-tile${isSelected ? ' is-selected' : ''}${dirty ? ' is-dirty' : ''}`}
-                            onClick={() => openPropertyModal(p)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
+                <div
+                  ref={viewFrameRef}
+                  className={`person-view-frame${marqueeRect ? ' is-marquee-dragging' : ''}`}
+                  style={{ flex: 1 }}
+                  onPointerDown={handleViewFramePointerDown}
+                >
+                  <div className="person-view-inner">
+                    {marqueeRect && <div className="person-marquee-box" style={marqueeRect} />}
+                    {listBusy ? (
+                      <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', fontSize: 13 }}>
+                        <Loader2 size={16} className="spin" style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                        Person 목록 조회 중...
+                      </div>
+                    ) : filteredExisting.length === 0 ? (
+                      <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', fontSize: 13 }}>
+                        조회된 Person이 없습니다. 상단 중앙 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                      </div>
+                    ) : viewMode === 'icon' ? (
+                      <div className="person-icon-grid">
+                        {filteredExisting.map((p) => {
+                          const isSelected = Boolean(selectedRowKeys[p._rowKey]);
+                          const dirty = isExistingRowDirty(p);
+                          const userDirty = p.userName !== p._origUserName;
+                          const firstDirty = p.firstName !== p._origFirstName;
+                          const empDirty = p.employeeId !== p._origEmployeeId;
+                          const loginDirty = p.agentLogin !== p._origAgentLogin;
+                          return (
+                            <div
+                              key={p._rowKey}
+                              data-person-rowkey={p._rowKey}
+                              role="button"
+                              tabIndex={0}
+                              className={`person-icon-tile${isSelected ? ' is-selected' : ''}${dirty ? ' is-dirty' : ''}`}
+                              onClick={() => {
+                                if (performance.now() - lastMarqueeEndedAtRef.current < 160) return;
                                 openPropertyModal(p);
-                              }
-                            }}
-                            title="클릭하여 상세 정보(Properties) 보기 · 편집"
-                          >
-                            <label
-                              className="person-tile-check"
-                              onClick={(e) => e.stopPropagation()}
-                              title="다중 선택"
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  openPropertyModal(p);
+                                }
+                              }}
+                              title="클릭: 상세 편집 · 드래그: 다중 선택"
                             >
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
-                              />
-                            </label>
-                            {dirty && <span className="person-tile-dirty-dot" title="미저장 변경 사항 있음" />}
-
-                            <div className={`person-cm-avatar is-lg ${p.isAgent ? 'is-agent' : 'is-general'}`}>
-                              {p.isAgent ? <Headphones size={22} /> : <User size={22} />}
-                            </div>
-
-                            <div className="person-icon-title">{p.userName || p.employeeId}</div>
-                            <div className="person-icon-sub">
-                              {p.firstName || '-'} · {p.employeeId || '-'}
-                            </div>
-
-                            {p.isAgent ? (
-                              <span className={`person-login-badge ${p.agentLogin ? 'has-login' : 'is-empty'}`}>
-                                <Headphones size={10} />
-                                {p.agentLogin || '미지정'}
-                              </span>
-                            ) : (
-                              <span className="person-login-badge is-empty">비상담원</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="person-profile-grid">
-                      {filteredExisting.map((p) => {
-                        const isSelected = Boolean(selectedRowKeys[p._rowKey]);
-                        const dirty = isExistingRowDirty(p);
-                        return (
-                          <div
-                            key={p._rowKey}
-                            role="button"
-                            tabIndex={0}
-                            className={`person-profile-card${isSelected ? ' is-selected' : ''}${dirty ? ' is-dirty' : ''}`}
-                            onClick={() => openPropertyModal(p)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                openPropertyModal(p);
-                              }
-                            }}
-                            title="클릭하여 상세 정보(Properties) 보기 · 편집"
-                          >
-                            <div className="person-profile-head">
                               <label
-                                style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
+                                className="person-tile-check"
+                                onPointerDown={(e) => e.stopPropagation()}
                                 onClick={(e) => e.stopPropagation()}
                                 title="다중 선택"
                               >
@@ -1627,65 +1706,157 @@ interface PropertyModalState {
                                   onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
                                 />
                               </label>
-                              <div className={`person-cm-avatar ${p.isAgent ? 'is-agent' : 'is-general'}`}>
-                                {p.isAgent ? <Headphones size={19} /> : <User size={19} />}
-                              </div>
-                              <div className="person-profile-meta">
-                                <div className="person-profile-name">{p.userName || '-'}</div>
-                                <div className="person-profile-eid">ID: {p.employeeId || '-'}</div>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                {dirty && (
-                                  <span className="pill warn" style={{ fontSize: 10, padding: '1px 6px' }}>
-                                    변경
-                                  </span>
-                                )}
-                                <span
-                                  className={`pill ${p.isAgent ? 'ok' : 'neutral'}`}
-                                  style={{ fontSize: 10.5, padding: '2px 7px' }}
-                                >
-                                  {p.isAgent ? 'Agent' : '일반'}
-                                </span>
-                              </div>
-                            </div>
+                              {dirty && <span className="person-tile-dirty-pill" title="미저장 변경 사항 있음">변경</span>}
 
-                            <div className="person-profile-specs">
-                              <div className="person-profile-spec-item">
-                                <span className="k">First Name</span>
-                                <span className="v">{p.firstName || '-'}</span>
+                              <div className={`person-cm-avatar is-lg ${p.isAgent ? 'is-agent' : 'is-general'}`}>
+                                {p.isAgent ? <Headphones size={22} /> : <User size={22} />}
                               </div>
-                              <div className="person-profile-spec-item">
-                                <span className="k">Last Name</span>
-                                <span className="v">{p.lastName || '-'}</span>
-                              </div>
-                              <div className="person-profile-spec-item">
-                                <span className="k">Employee ID</span>
-                                <span className="v mono">{p.employeeId || '-'}</span>
-                              </div>
-                              <div className="person-profile-spec-item">
-                                <span className="k">User Name</span>
-                                <span className="v mono">{p.userName || '-'}</span>
-                              </div>
-                            </div>
 
-                            <div className="person-profile-foot">
+                              <div
+                                className={`person-icon-title${userDirty ? ' is-dirty-field' : ''}`}
+                                title={userDirty ? `변경 전: ${p._origUserName || '-'}` : p.userName || p.employeeId}
+                              >
+                                {p.userName || p.employeeId}
+                              </div>
+                              <div
+                                className={`person-icon-sub${firstDirty || empDirty ? ' is-dirty-field' : ''}`}
+                                title={
+                                  firstDirty || empDirty
+                                    ? `변경 전: ${p._origFirstName || '-'} · ${p._origEmployeeId || '-'}`
+                                    : `${p.firstName || '-'} · ${p.employeeId || '-'}`
+                                }
+                              >
+                                {p.firstName || '-'} · {p.employeeId || '-'}
+                              </div>
+
                               {p.isAgent ? (
-                                <span className={`person-login-badge ${p.agentLogin ? 'has-login' : 'is-empty'}`}>
+                                <span
+                                  className={`person-login-badge ${p.agentLogin ? 'has-login' : 'is-empty'}${loginDirty ? ' is-dirty-field' : ''}`}
+                                  title={loginDirty ? `변경 전: ${p._origAgentLogin || '미지정'}` : p.agentLogin || '미지정'}
+                                >
                                   <Headphones size={10} />
-                                  {p.agentLogin ? `Login: ${p.agentLogin}` : 'Login 미지정'}
+                                  {p.agentLogin || (loginDirty ? '해제 예정' : '미지정')}
                                 </span>
                               ) : (
-                                <span className="person-login-badge is-empty">Agent Login 미사용</span>
+                                <span className="person-login-badge is-empty">비상담원</span>
                               )}
-                              <span style={{ fontSize: 11.5, color: 'var(--primary)', fontWeight: 600 }}>
-                                상세 편집 →
-                              </span>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="person-profile-grid">
+                        {filteredExisting.map((p) => {
+                          const isSelected = Boolean(selectedRowKeys[p._rowKey]);
+                          const dirty = isExistingRowDirty(p);
+                          const userDirty = p.userName !== p._origUserName;
+                          const firstDirty = p.firstName !== p._origFirstName;
+                          const lastDirty = p.lastName !== p._origLastName;
+                          const empDirty = p.employeeId !== p._origEmployeeId;
+                          const loginDirty = p.agentLogin !== p._origAgentLogin;
+                          return (
+                            <div
+                              key={p._rowKey}
+                              data-person-rowkey={p._rowKey}
+                              role="button"
+                              tabIndex={0}
+                              className={`person-profile-card${isSelected ? ' is-selected' : ''}${dirty ? ' is-dirty' : ''}`}
+                              onClick={() => {
+                                if (performance.now() - lastMarqueeEndedAtRef.current < 160) return;
+                                openPropertyModal(p);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  openPropertyModal(p);
+                                }
+                              }}
+                              title="클릭: 상세 편집 · 드래그: 다중 선택"
+                            >
+                              <div className="person-profile-head">
+                                <label
+                                  style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => e.stopPropagation()}
+                                  title="다중 선택"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
+                                  />
+                                </label>
+                                <div className={`person-cm-avatar ${p.isAgent ? 'is-agent' : 'is-general'}`}>
+                                  {p.isAgent ? <Headphones size={19} /> : <User size={19} />}
+                                </div>
+                                <div className="person-profile-meta">
+                                  <div className="person-profile-name">{p.userName || '-'}</div>
+                                  <div className="person-profile-eid">ID: {p.employeeId || '-'}</div>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  {dirty && (
+                                    <span className="pill warn" style={{ fontSize: 10, padding: '1px 6px' }}>
+                                      변경됨
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`pill ${p.isAgent ? 'ok' : 'neutral'}`}
+                                    style={{ fontSize: 10.5, padding: '2px 7px' }}
+                                  >
+                                    {p.isAgent ? 'Agent' : '일반'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="person-profile-specs">
+                                <div className={`person-profile-spec-item${firstDirty ? ' is-dirty-field' : ''}`}>
+                                  <span className="k">First Name</span>
+                                  <span className="v">{p.firstName || '-'}</span>
+                                  {firstDirty && <span className="orig">기존: {p._origFirstName || '-'}</span>}
+                                </div>
+                                <div className={`person-profile-spec-item${lastDirty ? ' is-dirty-field' : ''}`}>
+                                  <span className="k">Last Name</span>
+                                  <span className="v">{p.lastName || '-'}</span>
+                                  {lastDirty && <span className="orig">기존: {p._origLastName || '-'}</span>}
+                                </div>
+                                <div className={`person-profile-spec-item${empDirty ? ' is-dirty-field' : ''}`}>
+                                  <span className="k">Employee ID</span>
+                                  <span className="v mono">{p.employeeId || '-'}</span>
+                                  {empDirty && <span className="orig mono">기존: {p._origEmployeeId || '-'}</span>}
+                                </div>
+                                <div className={`person-profile-spec-item${userDirty ? ' is-dirty-field' : ''}`}>
+                                  <span className="k">User Name</span>
+                                  <span className="v mono">{p.userName || '-'}</span>
+                                  {userDirty && <span className="orig mono">기존: {p._origUserName || '-'}</span>}
+                                </div>
+                              </div>
+
+                              <div className="person-profile-foot">
+                                {p.isAgent ? (
+                                  <span
+                                    className={`person-login-badge ${p.agentLogin ? 'has-login' : 'is-empty'}${loginDirty ? ' is-dirty-field' : ''}`}
+                                    title={loginDirty ? `기존: ${p._origAgentLogin || '미지정'}` : undefined}
+                                  >
+                                    <Headphones size={10} />
+                                    {p.agentLogin
+                                      ? `Login: ${p.agentLogin}`
+                                      : loginDirty
+                                        ? 'Login 해제 예정'
+                                        : 'Login 미지정'}
+                                  </span>
+                                ) : (
+                                  <span className="person-login-badge is-empty">Agent Login 미사용</span>
+                                )}
+                                <span style={{ fontSize: 11.5, color: dirty ? 'var(--warn-fg, #b45309)' : 'var(--primary)', fontWeight: 600 }}>
+                                  {dirty ? '미저장 미리보기 →' : '상세 편집 →'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </>
             ) : (
@@ -2526,225 +2697,256 @@ interface PropertyModalState {
 
       {/* ==================== MODAL 3: Agent Login 선택 · 분배 / 일괄·개별 변경 서브 팝업 ==================== */}
       {/* ==================== MODAL 2.5: CM Properties Style Detail Editor ==================== */}
-      {propertyModal && (
-        <div
-          className="modal-backdrop"
-          onClick={() => {
-            if (!propertySaving) setPropertyModal(null);
-          }}
-        >
-          <div
-            className="modal-card person-prop-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <div className="person-prop-header-wrap">
-                <div className={`person-cm-avatar ${propertyModal.isAgent ? 'is-agent' : 'is-general'}`}>
-                  {propertyModal.isAgent ? <Headphones size={20} /> : <User size={20} />}
-                </div>
-                <div className="person-prop-header-text">
-                  <div className="person-prop-title">
-                    {propertyModal.firstName || propertyModal.userName}{' '}
-                    {propertyModal.lastName ? `${propertyModal.lastName} ` : ''}
-                    ({propertyModal.userName || '-'}) Properties
+      {propertyModal && (() => {
+        const firstDirty = propertyModal.firstName !== propertyModal.origFirstName;
+        const lastDirty = propertyModal.lastName !== propertyModal.origLastName;
+        const empDirty = propertyModal.employeeId !== propertyModal.originalEmployeeId;
+        const userDirty = propertyModal.userName !== propertyModal.originalUserName;
+        const loginDirty = propertyModal.agentLogin !== propertyModal.origAgentLogin;
+        return (
+          <div className="modal-backdrop" onClick={() => setPropertyModal(null)}>
+            <div className="modal-card person-prop-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <div className="person-prop-header-wrap">
+                  <div className={`person-cm-avatar ${propertyModal.isAgent ? 'is-agent' : 'is-general'}`}>
+                    {propertyModal.isAgent ? <Headphones size={20} /> : <User size={20} />}
                   </div>
-                  <div className="person-prop-subtitle">
-                    {customerName} · {propertyModal.isAgent ? 'Agent 계정' : '일반 Person 계정'}
-                    {propertyModalDirty && ' · 수정됨'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn xs"
-                disabled={propertySaving}
-                onClick={() => setPropertyModal(null)}
-              >
-                <X size={12} /> 닫기
-              </button>
-            </div>
-
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="person-prop-fieldset">
-                <span className="person-prop-legend">기본 정보 (General)</span>
-                <div className="person-prop-grid">
-                  <label className="person-prop-row">
-                    <span className="person-prop-label">First:</span>
-                    <input
-                      className="person-prop-input"
-                      value={propertyModal.firstName}
-                      disabled={propertySaving}
-                      onChange={(e) =>
-                        setPropertyModal((prev) => (prev ? { ...prev, firstName: e.target.value } : null))
-                      }
-                      placeholder="First Name"
-                    />
-                  </label>
-                  <label className="person-prop-row">
-                    <span className="person-prop-label">Last:</span>
-                    <input
-                      className="person-prop-input"
-                      value={propertyModal.lastName}
-                      disabled={propertySaving}
-                      onChange={(e) =>
-                        setPropertyModal((prev) => (prev ? { ...prev, lastName: e.target.value } : null))
-                      }
-                      placeholder="Last Name"
-                    />
-                  </label>
-                  <label className="person-prop-row">
-                    <span className="person-prop-label">Employee ID:</span>
-                    <input
-                      className="person-prop-input mono"
-                      value={propertyModal.employeeId}
-                      disabled={propertySaving}
-                      onChange={(e) =>
-                        setPropertyModal((prev) => (prev ? { ...prev, employeeId: e.target.value } : null))
-                      }
-                      placeholder="Employee ID"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="person-prop-fieldset">
-                <span className="person-prop-legend">인증 정보 (Authentication)</span>
-                <div className="person-prop-grid">
-                  <label className="person-prop-row">
-                    <span className="person-prop-label">User Name:</span>
-                    <input
-                      className="person-prop-input mono"
-                      value={propertyModal.userName}
-                      disabled={propertySaving}
-                      onChange={(e) =>
-                        setPropertyModal((prev) => (prev ? { ...prev, userName: e.target.value } : null))
-                      }
-                      placeholder="User Name"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="person-prop-fieldset">
-                <span className="person-prop-legend">Agent 설정</span>
-                <div className="person-prop-agent-bar">
-                  <label
-                    className="person-prop-readonly-check"
-                    title="Agent 여부는 생성 시 결정되며 기존 계정에서 변경할 수 없습니다."
-                  >
-                    <input type="checkbox" checked={propertyModal.isAgent} disabled readOnly />
-                    <span>Is Agent</span>
-                    <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.78 }}>(변경 불가)</span>
-                  </label>
-
-                  {propertyModal.isAgent ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span
-                        className={`person-login-badge ${propertyModal.agentLogin ? 'has-login' : 'is-empty'}`}
-                      >
-                        <Headphones size={11} />
-                        {propertyModal.agentLogin || '미지정'}
+                  <div className="person-prop-header-text">
+                    <div className="person-prop-title">
+                      {propertyModal.firstName || propertyModal.userName}{' '}
+                      {propertyModal.lastName ? `${propertyModal.lastName} ` : ''}
+                      ({propertyModal.userName || '-'}) Properties
+                    </div>
+                    <div className="person-prop-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>
+                        {customerName} · {propertyModal.isAgent ? 'Agent 계정' : '일반 Person 계정'}
                       </span>
-                      <button
-                        type="button"
-                        className="btn xs oxe"
-                        disabled={propertySaving}
-                        onClick={() => {
-                          const baseRow =
-                            existingList.find((r) => r._rowKey === propertyModal.rowKey) ||
-                            existingList.find((r) => r._origUserName === propertyModal.originalUserName);
-                          const draftRow: EditablePersonRow = baseRow
-                            ? {
-                                ...baseRow,
-                                employeeId: propertyModal.employeeId,
-                                userName: propertyModal.userName,
-                                firstName: propertyModal.firstName,
-                                lastName: propertyModal.lastName,
-                                agentLogin: propertyModal.agentLogin,
-                              }
-                            : {
-                                employeeId: propertyModal.employeeId,
-                                userName: propertyModal.userName,
-                                firstName: propertyModal.firstName,
-                                lastName: propertyModal.lastName,
-                                isAgent: propertyModal.isAgent,
-                                agentLogin: propertyModal.agentLogin,
-                                agentLogins: propertyModal.agentLogin ? [propertyModal.agentLogin] : [],
-                                _rowKey: propertyModal.rowKey,
-                                _origUserName: propertyModal.originalUserName,
-                                _origFirstName: propertyModal.origFirstName,
-                                _origLastName: propertyModal.origLastName,
-                                _origEmployeeId: propertyModal.originalEmployeeId,
-                                _origAgentLogin: propertyModal.origAgentLogin,
-                              };
-                          openLookupLoginPickerPopup([draftRow], true);
-                        }}
-                      >
-                        <Grid size={11} /> {propertyModal.agentLogin ? '변경' : 'Login 선택'}
-                      </button>
-                      {propertyModal.agentLogin && (
-                        <button
-                          type="button"
-                          className="btn xs danger"
-                          disabled={propertySaving}
-                          onClick={() =>
-                            setPropertyModal((prev) => (prev ? { ...prev, agentLogin: '' } : null))
-                          }
-                        >
-                          해제
-                        </button>
+                      {propertyModalDirty && (
+                        <span className="pill warn" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                          변경 미리보기
+                        </span>
                       )}
                     </div>
-                  ) : (
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      비상담원 계정 (Agent Login 미사용)
-                    </span>
-                  )}
+                  </div>
                 </div>
-              </div>
-
-              {!propertyModalValidation.ok && (
-                <div className="prov-error-banner" style={{ marginTop: 8 }}>
-                  <span>{propertyModalValidation.message}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="modal-footer">
-              <div style={{ fontSize: 11.5, color: propertyModalDirty ? 'var(--warn-fg, #b45309)' : 'var(--muted)' }}>
-                {propertyModalDirty ? '변경 사항 있음 · 확인/적용 시 저장' : '변경 사항 없음'}
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
-                  className="btn sm primary"
-                  disabled={propertySaving || !propertyModalValidation.ok}
-                  onClick={() => handleSavePropertyModal(true)}
-                >
-                  {propertySaving ? <Loader2 size={12} className="spin" /> : null}
-                  확인
-                </button>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={propertySaving}
+                  className="btn xs"
                   onClick={() => setPropertyModal(null)}
                 >
-                  취소
+                  <X size={12} /> 닫기
                 </button>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={propertySaving || !propertyModalDirty || !propertyModalValidation.ok}
-                  onClick={() => handleSavePropertyModal(false)}
-                >
-                  적용
-                </button>
+              </div>
+
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="person-prop-fieldset">
+                  <span className="person-prop-legend">기본 정보 (General)</span>
+                  <div className="person-prop-grid">
+                    <label className="person-prop-row">
+                      <span className="person-prop-label">First:</span>
+                      <div className="person-prop-field-wrap">
+                        <input
+                          className={`person-prop-input${firstDirty ? ' is-dirty' : ''}`}
+                          value={propertyModal.firstName}
+                          onChange={(e) =>
+                            setPropertyModal((prev) => (prev ? { ...prev, firstName: e.target.value } : null))
+                          }
+                          placeholder="First Name"
+                        />
+                        {firstDirty && (
+                          <span className="person-prop-diff">변경 전: {propertyModal.origFirstName || '(없음)'}</span>
+                        )}
+                      </div>
+                    </label>
+                    <label className="person-prop-row">
+                      <span className="person-prop-label">Last:</span>
+                      <div className="person-prop-field-wrap">
+                        <input
+                          className={`person-prop-input${lastDirty ? ' is-dirty' : ''}`}
+                          value={propertyModal.lastName}
+                          onChange={(e) =>
+                            setPropertyModal((prev) => (prev ? { ...prev, lastName: e.target.value } : null))
+                          }
+                          placeholder="Last Name"
+                        />
+                        {lastDirty && (
+                          <span className="person-prop-diff">변경 전: {propertyModal.origLastName || '(없음)'}</span>
+                        )}
+                      </div>
+                    </label>
+                    <label className="person-prop-row">
+                      <span className="person-prop-label">Employee ID:</span>
+                      <div className="person-prop-field-wrap">
+                        <input
+                          className={`person-prop-input mono${empDirty ? ' is-dirty' : ''}`}
+                          value={propertyModal.employeeId}
+                          onChange={(e) =>
+                            setPropertyModal((prev) => (prev ? { ...prev, employeeId: e.target.value } : null))
+                          }
+                          placeholder="Employee ID"
+                        />
+                        {empDirty && (
+                          <span className="person-prop-diff mono">
+                            변경 전: {propertyModal.originalEmployeeId || '(없음)'}
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="person-prop-fieldset">
+                  <span className="person-prop-legend">인증 정보 (Authentication)</span>
+                  <div className="person-prop-grid">
+                    <label className="person-prop-row">
+                      <span className="person-prop-label">User Name:</span>
+                      <div className="person-prop-field-wrap">
+                        <input
+                          className={`person-prop-input mono${userDirty ? ' is-dirty' : ''}`}
+                          value={propertyModal.userName}
+                          onChange={(e) =>
+                            setPropertyModal((prev) => (prev ? { ...prev, userName: e.target.value } : null))
+                          }
+                          placeholder="User Name"
+                        />
+                        {userDirty && (
+                          <span className="person-prop-diff mono">
+                            변경 전: {propertyModal.originalUserName || '(없음)'}
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="person-prop-fieldset">
+                  <span className="person-prop-legend">Agent 설정</span>
+                  <div className="person-prop-agent-bar">
+                    <label
+                      className="person-prop-readonly-check"
+                      title="Agent 여부는 생성 시 결정되며 기존 계정에서 변경할 수 없습니다."
+                    >
+                      <input type="checkbox" checked={propertyModal.isAgent} disabled readOnly />
+                      <span>Is Agent</span>
+                      <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.78 }}>(변경 불가)</span>
+                    </label>
+
+                    {propertyModal.isAgent ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span
+                            className={`person-login-badge ${propertyModal.agentLogin ? 'has-login' : 'is-empty'}${loginDirty ? ' is-dirty-field' : ''}`}
+                          >
+                            <Headphones size={11} />
+                            {propertyModal.agentLogin || (loginDirty ? '해제 예정' : '미지정')}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn xs oxe"
+                            onClick={() => {
+                              const baseRow =
+                                existingList.find((r) => r._rowKey === propertyModal.rowKey) ||
+                                existingList.find((r) => r._origUserName === propertyModal.originalUserName);
+                              const draftRow: EditablePersonRow = baseRow
+                                ? {
+                                    ...baseRow,
+                                    employeeId: propertyModal.employeeId,
+                                    userName: propertyModal.userName,
+                                    firstName: propertyModal.firstName,
+                                    lastName: propertyModal.lastName,
+                                    agentLogin: propertyModal.agentLogin,
+                                  }
+                                : {
+                                    employeeId: propertyModal.employeeId,
+                                    userName: propertyModal.userName,
+                                    firstName: propertyModal.firstName,
+                                    lastName: propertyModal.lastName,
+                                    isAgent: propertyModal.isAgent,
+                                    agentLogin: propertyModal.agentLogin,
+                                    agentLogins: propertyModal.agentLogin ? [propertyModal.agentLogin] : [],
+                                    _rowKey: propertyModal.rowKey,
+                                    _origUserName: propertyModal.originalUserName,
+                                    _origFirstName: propertyModal.origFirstName,
+                                    _origLastName: propertyModal.origLastName,
+                                    _origEmployeeId: propertyModal.originalEmployeeId,
+                                    _origAgentLogin: propertyModal.origAgentLogin,
+                                  };
+                              openLookupLoginPickerPopup([draftRow], true);
+                            }}
+                          >
+                            <Grid size={11} /> {propertyModal.agentLogin ? '변경' : 'Login 선택'}
+                          </button>
+                          {propertyModal.agentLogin && (
+                            <button
+                              type="button"
+                              className="btn xs danger"
+                              onClick={() =>
+                                setPropertyModal((prev) => (prev ? { ...prev, agentLogin: '' } : null))
+                              }
+                            >
+                              해제
+                            </button>
+                          )}
+                        </div>
+                        {loginDirty && (
+                          <span className="person-prop-diff mono">
+                            변경 전: {propertyModal.origAgentLogin || '미지정'}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        비상담원 계정 (Agent Login 미사용)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {!propertyModalValidation.ok && (
+                  <div className="prov-error-banner" style={{ marginTop: 8 }}>
+                    <span>{propertyModalValidation.message}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer">
+                <div style={{ fontSize: 11.5, color: propertyModalDirty ? 'var(--warn-fg, #b45309)' : 'var(--muted)' }}>
+                  {propertyModalDirty
+                    ? "확인 시 미리보기에 반영 · 상단 '변경사항 저장'으로 적용"
+                    : '변경 사항 없음'}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {propertyModalDirty && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={handleResetPropertyModal}
+                      title="원본 서버 값으로 복원"
+                    >
+                      <RotateCcw size={12} /> 원래대로
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    disabled={!propertyModalValidation.ok}
+                    onClick={handleConfirmPropertyModal}
+                  >
+                    확인
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => setPropertyModal(null)}
+                  >
+                    취소
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {loginPickerContext && (
         <div className="modal-backdrop sub" onClick={() => setLoginPickerContext(null)}>
