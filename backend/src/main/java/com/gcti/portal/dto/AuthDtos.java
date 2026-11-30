@@ -9,6 +9,18 @@ public class AuthDtos {
         public String password;
     }
 
+    public static class CheckUsernameRequest {
+        public String username;
+    }
+
+    public static class CheckUsernameResponse {
+        public String username;
+        public String displayName;
+        public String role;
+        public boolean requirePasswordSetup;
+        public String setupToken;
+    }
+
     public static class UserInfoDto {
         public Long id;
         public String username;
@@ -19,6 +31,10 @@ public class AuthDtos {
         public boolean restrictToAssigned;
         public boolean allowAgentGroup;
         public boolean mustChangePassword;
+        public String deletedAt;
+        public String deleteScheduledAt;
+        public String deletedBy;
+        public long remainingDeleteSeconds;
         public String lastLoginAt;
         public String createdAt;
     }

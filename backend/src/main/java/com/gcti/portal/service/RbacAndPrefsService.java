@@ -150,12 +150,19 @@ public class RbacAndPrefsService {
         String uname = String.valueOf(auth.getPrincipal());
         if (!uname.isEmpty() && !"anonymousUser".equals(uname)) {
             List<UserAccessInfo> found = jdbc.query(
-                    "SELECT role, allow_agent_group FROM users WHERE username = ?",
+                    "SELECT role, allow_agent_group, is_active, deleted_at FROM users WHERE username = ?",
                     (rs, rn) -> {
                         UserAccessInfo u = new UserAccessInfo();
-                        String r = rs.getString("role");
-                        u.role = r != null ? r.trim().toUpperCase(Locale.ROOT) : "VIEWER";
-                        u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+                        boolean active = rs.getBoolean("is_active");
+                        java.sql.Timestamp deletedAt = rs.getTimestamp("deleted_at");
+                        if (!active || deletedAt != null) {
+                            u.role = "DISABLED";
+                            u.allowAgentGroup = false;
+                        } else {
+                            String r = rs.getString("role");
+                            u.role = r != null ? r.trim().toUpperCase(Locale.ROOT) : "VIEWER";
+                            u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+                        }
                         return u;
                     }, uname);
             if (!found.isEmpty()) return found.get(0);

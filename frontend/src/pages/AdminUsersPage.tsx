@@ -7,6 +7,7 @@ import {
   KeyRound,
   Lock,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -84,9 +85,12 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [pwResetTemp, setPwResetTemp] = useState('');
   const [pwResetBusy, setPwResetBusy] = useState(false);
 
-  // Delete confirmation modal
-  const [deleteTargetUser, setDeleteTargetUser] = useState<UserInfo | null>(null);
+  // Delete / Restore confirmation modals
+  const [deleteTargetState, setDeleteTargetState] = useState<{ user: UserInfo; permanent: boolean } | null>(null);
+  const [restoreTargetUser, setRestoreTargetUser] = useState<UserInfo | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [usersLoadedAtMs, setUsersLoadedAtMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Role matrix (PostgreSQL persisted)
   const [matrix, setMatrix] = useState<RbacPermissionRowDto[]>(DEFAULT_MATRIX);
@@ -101,6 +105,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         api.listCustomers().catch(() => []),
       ]);
       setUsers(list);
+      setUsersLoadedAtMs(Date.now());
+      setNowMs(Date.now());
       setCustomers(Array.isArray(custList) ? custList : []);
       if (Array.isArray(mat) && mat.length > 0) setMatrix(mat);
     } catch (e: any) {
@@ -109,6 +115,11 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     if (user?.role === 'ADMIN') loadUsers();
@@ -273,14 +284,46 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     }
   };
 
+  const formatGraceRemaining = (u: UserInfo) => {
+    const elapsed = Math.floor((nowMs - usersLoadedAtMs) / 1000);
+    const rem = Math.max(0, (u.remainingDeleteSeconds || 0) - elapsed);
+    const h = Math.floor(rem / 3600);
+    const m = Math.floor((rem % 3600) / 60);
+    if (h > 0) return `${h}시간 ${m}분 남음`;
+    return `${Math.max(1, m)}분 남음`;
+  };
+
   const handleConfirmDeleteUser = async () => {
-    if (!deleteTargetUser) return;
+    if (!deleteTargetState) return;
+    const { user: target, permanent } = deleteTargetState;
     setDeleteBusy(true);
     try {
-      await api.deleteUser(deleteTargetUser.id);
-      setUsers((prev) => prev.filter((x) => x.id !== deleteTargetUser.id));
-      notify(`계정 '${deleteTargetUser.username}' 삭제 완료`, 'ok');
-      setDeleteTargetUser(null);
+      const res = await api.deleteUser(target.id, permanent);
+      if (res.permanent || !res.user) {
+        setUsers((prev) => prev.filter((x) => x.id !== target.id));
+        notify(`계정 '${target.username}' 영구 삭제 완료`, 'ok');
+      } else {
+        setUsers((prev) => prev.map((x) => (x.id === target.id ? res.user! : x)));
+        setUsersLoadedAtMs(Date.now());
+        setNowMs(Date.now());
+        notify(`계정 '${target.username}' 비활성화 처리됨 (24시간 후 영구 삭제)`, 'warn');
+      }
+      setDeleteTargetState(null);
+    } catch (err: any) {
+      notify(err.message, 'err');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleConfirmRestoreUser = async () => {
+    if (!restoreTargetUser) return;
+    setDeleteBusy(true);
+    try {
+      const restored = await api.restoreUser(restoreTargetUser.id);
+      setUsers((prev) => prev.map((x) => (x.id === restored.id ? restored : x)));
+      notify(`계정 '${restored.username}' 복구 및 활성화 완료`, 'ok');
+      setRestoreTargetUser(null);
     } catch (err: any) {
       notify(err.message, 'err');
     } finally {
@@ -376,13 +419,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           </div>
         </div>
 
-        <div className="person-sub-header-right">
-          {subTab === 'users' && (
-            <button type="button" className="btn sm primary" onClick={openCreateWizard}>
-              <UserPlus size={13} /> 계정 추가
-            </button>
-          )}
-        </div>
+        <div className="person-sub-header-right" aria-hidden="true" />
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -393,9 +430,14 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 <span className="block-accent" />
                 <span className="block-title">등록된 사용자 목록</span>
               </div>
-              <button type="button" className="btn sm" disabled={loading} onClick={loadUsers}>
-                <RefreshCw size={12} className={loading ? 'spin' : undefined} /> 새로고침
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button type="button" className="btn sm" disabled={loading} onClick={loadUsers}>
+                  <RefreshCw size={12} className={loading ? 'spin' : undefined} /> 새로고침
+                </button>
+                <button type="button" className="btn sm primary" onClick={openCreateWizard}>
+                  <UserPlus size={13} /> 계정 추가
+                </button>
+              </div>
             </div>
             <div className="table-wrap" style={{ flex: 1 }}>
               <table className="data-table">
@@ -416,14 +458,15 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 <tbody>
                   {users.map((u) => {
                     const scopedRole = isStaffOrLowerRole(u.role);
+                    const isPendingDelete = Boolean(u.deletedAt);
                     return (
-                      <tr key={u.id}>
+                      <tr key={u.id} className={isPendingDelete ? 'is-pending-delete-row' : undefined}>
                         <td className="mono">{u.id}</td>
                         <td className="mono" style={{ fontWeight: 700 }}>{u.username}</td>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                             <span>{u.displayName}</span>
-                            {u.mustChangePassword && (
+                            {!isPendingDelete && u.mustChangePassword && (
                               <span className="pill warn" style={{ fontSize: 10 }} title="최초 로그인 시 비밀번호 설정 대기 중">
                                 PW 설정 대기
                               </span>
@@ -434,7 +477,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           <select
                             className="select sm"
                             style={{ width: 124 }}
-                            disabled={u.username === 'admin'}
+                            disabled={u.username === 'admin' || isPendingDelete}
                             value={u.role}
                             onChange={(e) => handleChangeRole(u, e.target.value)}
                           >
@@ -445,9 +488,18 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           </select>
                         </td>
                         <td>
-                          <span className={`pill ${u.isActive ? 'ok' : 'err'}`}>
-                            {u.isActive ? '활성' : '중지'}
-                          </span>
+                          {isPendingDelete ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span className="pill err">삭제 대기</span>
+                              <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                                {formatGraceRemaining(u)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className={`pill ${u.isActive ? 'ok' : 'err'}`}>
+                              {u.isActive ? '활성' : '중지'}
+                            </span>
+                          )}
                         </td>
                         <td>
                           {!scopedRole ? (
@@ -476,6 +528,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           {u.role === 'STAFF' ? (
                             <button
                               type="button"
+                              disabled={isPendingDelete}
                               className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
                               onClick={() => handleToggleAllowAgentGroup(u)}
                               title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
@@ -488,43 +541,66 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                         </td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.createdAt || '-'}</td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.lastLoginAt || '-'}</td>
-                        <td>
+                        <td className="user-actions-cell">
                           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                            {scopedRole && (
-                              <button
-                                type="button"
-                                className="btn xs"
-                                onClick={() => openScopeModal(u)}
-                                title="담당 센터 지정 및 접근 제한 설정 (STAFF · VIEWER)"
-                              >
-                                <Building2 size={11} /> 담당 센터
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="btn xs"
-                              onClick={() => openPwResetModal(u)}
-                            >
-                              PW 초기화
-                            </button>
-                            {u.username !== 'admin' && (
-                              <button
-                                type="button"
-                                className={`btn xs ${u.isActive ? 'warn' : 'primary'}`}
-                                onClick={() => handleToggleActive(u)}
-                              >
-                                {u.isActive ? '계정 중지' : '활성화'}
-                              </button>
-                            )}
-                            {u.username !== 'admin' && u.username !== user?.username && (
-                              <button
-                                type="button"
-                                className="btn xs danger"
-                                onClick={() => setDeleteTargetUser(u)}
-                                title="계정 삭제"
-                              >
-                                <Trash2 size={11} /> 삭제
-                              </button>
+                            {isPendingDelete ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn xs primary"
+                                  onClick={() => setRestoreTargetUser(u)}
+                                  title="삭제 대기 계정을 복구하여 다시 활성화"
+                                >
+                                  <RotateCcw size={11} /> 복구
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn xs danger"
+                                  onClick={() => setDeleteTargetState({ user: u, permanent: true })}
+                                  title="유예기간 종료 전 즉시 영구 삭제"
+                                >
+                                  <Trash2 size={11} /> 삭제 확정
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {scopedRole && (
+                                  <button
+                                    type="button"
+                                    className="btn xs"
+                                    onClick={() => openScopeModal(u)}
+                                    title="담당 센터 지정 및 접근 제한 설정 (STAFF · VIEWER)"
+                                  >
+                                    <Building2 size={11} /> 담당 센터
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn xs"
+                                  onClick={() => openPwResetModal(u)}
+                                >
+                                  PW 초기화
+                                </button>
+                                {u.username !== 'admin' && (
+                                  <button
+                                    type="button"
+                                    className={`btn xs ${u.isActive ? 'warn' : 'primary'}`}
+                                    onClick={() => handleToggleActive(u)}
+                                  >
+                                    {u.isActive ? '계정 중지' : '활성화'}
+                                  </button>
+                                )}
+                                {u.username !== 'admin' && u.username !== user?.username && (
+                                  <button
+                                    type="button"
+                                    className="btn xs danger"
+                                    onClick={() => setDeleteTargetState({ user: u, permanent: false })}
+                                    title="계정 삭제 (24시간 복구 유예)"
+                                  >
+                                    <Trash2 size={11} /> 삭제
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         </td>
@@ -1150,22 +1226,26 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         </div>
       )}
 
-      {/* Modal 4: User Delete Confirmation Modal */}
-      {deleteTargetUser && (
-        <div className="modal-backdrop" onClick={() => !deleteBusy && setDeleteTargetUser(null)}>
-          <div className="modal-card" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
+      {/* Modal 4: User Delete / Permanent Confirm Modal */}
+      {deleteTargetState && (
+        <div className="modal-backdrop" onClick={() => !deleteBusy && setDeleteTargetState(null)}>
+          <div className="modal-card" style={{ width: 450 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--err-fg)' }}>
                 <AlertTriangle size={16} />
-                <span style={{ fontWeight: 700, fontSize: 13.5 }}>계정 삭제 확인</span>
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                  {deleteTargetState.permanent ? '계정 삭제 확정' : '계정 삭제 확인 (24시간 유예)'}
+                </span>
               </div>
-              <button type="button" className="btn xs" disabled={deleteBusy} onClick={() => setDeleteTargetUser(null)}>
+              <button type="button" className="btn xs" disabled={deleteBusy} onClick={() => setDeleteTargetState(null)}>
                 <X size={13} /> 닫기
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 13, lineHeight: 1.55 }}>
-                다음 계정을 삭제하시겠습니까?
+                {deleteTargetState.permanent
+                  ? '유예기간 종료 전에 다음 계정을 즉시 영구 삭제하시겠습니까?'
+                  : '다음 계정을 삭제 처리하시겠습니까?'}
               </div>
               <div
                 style={{
@@ -1179,18 +1259,20 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   gap: 4,
                 }}
               >
-                <div><strong>아이디:</strong> <span className="mono">{deleteTargetUser.username}</span></div>
-                <div><strong>표시 이름:</strong> {deleteTargetUser.displayName}</div>
-                <div><strong>권한 등급:</strong> {deleteTargetUser.role}</div>
+                <div><strong>아이디:</strong> <span className="mono">{deleteTargetState.user.username}</span></div>
+                <div><strong>표시 이름:</strong> {deleteTargetState.user.displayName}</div>
+                <div><strong>권한 등급:</strong> {deleteTargetState.user.role}</div>
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--err-fg)' }}>
-                삭제된 계정은 복구할 수 없으며, 활성화된 임시 수정 권한도 즉시 회수됩니다.
+              <div style={{ fontSize: 11.5, color: deleteTargetState.permanent ? 'var(--err-fg)' : 'var(--muted)', lineHeight: 1.5 }}>
+                {deleteTargetState.permanent
+                  ? '영구 삭제 시 계정 정보는 즉시 제거되며 다시 복구할 수 없습니다.'
+                  : '삭제 시 계정은 즉시 비활성화되고 목록에 회색으로 표시되며, 24시간 이내에 언제든지 복구할 수 있습니다. 24시간이 지나면 자동으로 영구 삭제됩니다.'}
               </div>
             </div>
             <div className="modal-footer">
               <span />
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn sm" disabled={deleteBusy} onClick={() => setDeleteTargetUser(null)}>
+                <button type="button" className="btn sm" disabled={deleteBusy} onClick={() => setDeleteTargetState(null)}>
                   취소
                 </button>
                 <button
@@ -1199,7 +1281,69 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   disabled={deleteBusy}
                   onClick={handleConfirmDeleteUser}
                 >
-                  <Trash2 size={12} /> {deleteBusy ? '삭제 중...' : '삭제 실행'}
+                  <Trash2 size={12} />{' '}
+                  {deleteBusy
+                    ? '처리 중...'
+                    : deleteTargetState.permanent
+                      ? '삭제 확정'
+                      : '삭제 (24시간 유예)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 5: User Restore Confirmation Modal */}
+      {restoreTargetUser && (
+        <div className="modal-backdrop" onClick={() => !deleteBusy && setRestoreTargetUser(null)}>
+          <div className="modal-card" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--primary)' }}>
+                <RotateCcw size={16} />
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>계정 복구 확인</span>
+              </div>
+              <button type="button" className="btn xs" disabled={deleteBusy} onClick={() => setRestoreTargetUser(null)}>
+                <X size={13} /> 닫기
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 13, lineHeight: 1.55 }}>
+                삭제 대기 중인 다음 계정을 복구하시겠습니까?
+              </div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-alt)',
+                  fontSize: 12.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div><strong>아이디:</strong> <span className="mono">{restoreTargetUser.username}</span></div>
+                <div><strong>표시 이름:</strong> {restoreTargetUser.displayName}</div>
+                <div><strong>권한 등급:</strong> {restoreTargetUser.role}</div>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                복구 즉시 계정이 다시 활성화되어 로그인할 수 있습니다.
+              </div>
+            </div>
+            <div className="modal-footer">
+              <span />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn sm" disabled={deleteBusy} onClick={() => setRestoreTargetUser(null)}>
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="btn sm primary"
+                  disabled={deleteBusy}
+                  onClick={handleConfirmRestoreUser}
+                >
+                  <RotateCcw size={12} /> {deleteBusy ? '복구 중...' : '복구 실행'}
                 </button>
               </div>
             </div>

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gcti.portal.config.JwtTokenProvider;
 import com.gcti.portal.dto.AuthDtos.ChangePasswordRequest;
+import com.gcti.portal.dto.AuthDtos.CheckUsernameResponse;
 import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
@@ -19,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +30,11 @@ public class AuthService {
 
     private static final String INITIAL_PASSWORD_MARKER = "__INITIAL_PASSWORD_PENDING__";
     private static final String USER_SELECT_COLS =
-            "SELECT id, username, %s AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, must_change_password, last_login_at, created_at FROM users ";
+            "SELECT id, username, %s AS password_hash, display_name, role, is_active, assigned_customers::text, "
+            + "restrict_to_assigned, allow_agent_group, must_change_password, deleted_at, delete_scheduled_at, deleted_by, "
+            + "CASE WHEN deleted_at IS NOT NULL AND delete_scheduled_at IS NOT NULL "
+            + "THEN GREATEST(0, EXTRACT(EPOCH FROM (delete_scheduled_at - NOW()))::BIGINT) ELSE 0 END AS remaining_delete_seconds, "
+            + "last_login_at, created_at FROM users ";
 
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwordEncoder;
@@ -73,7 +79,52 @@ public class AuthService {
         this.auditService = auditService;
     }
 
+    @Scheduled(fixedDelay = 300_000)
+    @Transactional
+    public void purgeExpiredDeletedUsers() {
+        List<UserRow> expired = jdbc.query(
+                String.format(USER_SELECT_COLS, "''")
+                + "WHERE deleted_at IS NOT NULL AND delete_scheduled_at IS NOT NULL AND delete_scheduled_at <= NOW()",
+                this::mapUserRow);
+        for (UserRow u : expired) {
+            if ("admin".equalsIgnoreCase(u.username)) continue;
+            permanentlyEraseRow(u, "system", "24시간 유예기간 만료로 계정 영구 삭제");
+        }
+    }
+
+    public CheckUsernameResponse checkUsername(String username) {
+        purgeExpiredDeletedUsers();
+        if (isBlank(username)) {
+            throw new IllegalArgumentException("아이디를 입력하세요.");
+        }
+        String uname = username.trim();
+        List<UserRow> found = jdbc.query(
+                String.format(USER_SELECT_COLS, "password_hash") + "WHERE username = ?",
+                this::mapUserRow,
+                uname);
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("존재하지 않는 계정입니다.");
+        }
+        UserRow user = found.get(0);
+        if (user.deletedAt != null) {
+            throw new IllegalStateException("삭제 대기 중인 계정입니다. 관리자에게 복구를 요청하세요.");
+        }
+        if (!user.isActive) {
+            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
+        }
+        CheckUsernameResponse resp = new CheckUsernameResponse();
+        resp.username = user.username;
+        resp.displayName = user.displayName;
+        resp.role = user.role;
+        if (INITIAL_PASSWORD_MARKER.equals(user.passwordHash)) {
+            resp.requirePasswordSetup = true;
+            resp.setupToken = jwtProvider.generatePasswordSetupToken(user.username, user.role, user.displayName);
+        }
+        return resp;
+    }
+
     public LoginResponse login(LoginRequest req) {
+        purgeExpiredDeletedUsers();
         if (req == null || isBlank(req.username)) {
             throw new IllegalArgumentException("아이디를 입력하세요.");
         }
@@ -88,6 +139,10 @@ public class AuthService {
             throw new IllegalArgumentException("아이디 또는 비밀번호가 올바르지 않습니다.");
         }
         UserRow user = found.get(0);
+        if (user.deletedAt != null) {
+            auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "", "삭제 대기 중인 계정", null);
+            throw new IllegalStateException("삭제 대기 중인 계정입니다. 관리자에게 복구를 요청하세요.");
+        }
         if (!user.isActive) {
             auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "", "비활성화된 계정", null);
             throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
@@ -194,6 +249,13 @@ public class AuthService {
             return sc;
         }
         UserRow row = found.get(0);
+        if (!row.isActive || row.deletedAt != null) {
+            sc.role = "VIEWER";
+            sc.assignedCustomers = Collections.emptyList();
+            sc.restrictToAssigned = true;
+            sc.allowAgentGroup = false;
+            return sc;
+        }
         sc.role = row.role != null ? row.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
         sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
         sc.allowAgentGroup = row.allowAgentGroup;
@@ -219,13 +281,15 @@ public class AuthService {
     }
 
     public List<UserInfoDto> listUsers() {
+        purgeExpiredDeletedUsers();
         return jdbc.query(
-                String.format(USER_SELECT_COLS, "''") + "ORDER BY id",
+                String.format(USER_SELECT_COLS, "''") + "ORDER BY CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END, id",
                 (rs, rn) -> toDto(mapUserRow(rs, rn)));
     }
 
     @Transactional
     public UserInfoDto createUser(CreateUserRequest req) {
+        purgeExpiredDeletedUsers();
         if (req == null || isBlank(req.username)) {
             throw new IllegalArgumentException("아이디를 입력하세요.");
         }
@@ -269,6 +333,9 @@ public class AuthService {
                 this::mapUserRow, id);
         if (rows.isEmpty()) throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
         UserRow existing = rows.get(0);
+        if (existing.deletedAt != null) {
+            throw new IllegalStateException("삭제 대기 중인 계정은 먼저 복구한 뒤 수정하세요.");
+        }
         String uname = existing.username;
         String effectiveRole = existing.role != null ? existing.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
 
@@ -326,7 +393,8 @@ public class AuthService {
     }
 
     @Transactional
-    public void deleteUser(long id, String actorUsername) {
+    public UserInfoDto deleteUser(long id, String actorUsername, boolean permanent) {
+        purgeExpiredDeletedUsers();
         List<UserRow> rows = jdbc.query(
                 String.format(USER_SELECT_COLS, "''") + "WHERE id = ?",
                 this::mapUserRow, id);
@@ -341,16 +409,61 @@ public class AuthService {
             throw new IllegalArgumentException("현재 로그인 중인 본인 계정은 삭제할 수 없습니다.");
         }
 
+        if (!permanent && target.deletedAt == null) {
+            String actor = actorUsername != null ? actorUsername.trim() : "";
+            jdbc.update(
+                    "UPDATE users SET is_active = FALSE, deleted_at = NOW(), "
+                    + "delete_scheduled_at = NOW() + INTERVAL '24 hours', deleted_by = ?, updated_at = NOW() WHERE id = ?",
+                    actor, id);
+            jdbc.update(
+                    "UPDATE person_edit_requests SET status = 'REVOKED', revoked_at = NOW(), "
+                    + "review_note = '계정 삭제 유예로 인한 자동 회수', updated_at = NOW() "
+                    + "WHERE LOWER(requester_user) = LOWER(?) AND status IN ('PENDING', 'ACTIVE')",
+                    target.username);
+            auditService.recordSimple("DELETE", "Auth", "User", target.username, "", "",
+                    "계정 삭제 유예 시작 (24시간 후 영구 삭제 예정, role=" + target.role + ")");
+            return getUserInfo(target.username);
+        }
+
+        permanentlyEraseRow(target, actorUsername,
+                "계정 영구 삭제 확정 (role=" + target.role + ", displayName=" + target.displayName + ")");
+        return null;
+    }
+
+    @Transactional
+    public UserInfoDto restoreUser(long id) {
+        purgeExpiredDeletedUsers();
+        List<UserRow> rows = jdbc.query(
+                String.format(USER_SELECT_COLS, "''") + "WHERE id = ?",
+                this::mapUserRow, id);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("복구할 사용자를 찾을 수 없습니다.");
+        }
+        UserRow target = rows.get(0);
+        if (target.deletedAt == null) {
+            throw new IllegalStateException("삭제 대기 상태가 아닌 계정입니다.");
+        }
+        jdbc.update(
+                "UPDATE users SET is_active = TRUE, deleted_at = NULL, delete_scheduled_at = NULL, deleted_by = '', updated_at = NOW() WHERE id = ?",
+                id);
+        auditService.recordSimple("RESTORE", "Auth", "User", target.username, "", "",
+                "삭제 대기 계정 복구 (role=" + target.role + ")");
+        return getUserInfo(target.username);
+    }
+
+    private void permanentlyEraseRow(UserRow target, String operator, String auditDetail) {
         jdbc.update(
                 "UPDATE person_edit_requests SET status = 'REVOKED', revoked_at = NOW(), "
-                + "review_note = '계정 삭제로 인한 자동 회수', updated_at = NOW() "
+                + "review_note = '계정 영구 삭제로 인한 자동 회수', updated_at = NOW() "
                 + "WHERE LOWER(requester_user) = LOWER(?) AND status IN ('PENDING', 'ACTIVE')",
                 target.username);
         jdbc.update("DELETE FROM user_preferences WHERE LOWER(username) = LOWER(?)", target.username);
-        jdbc.update("DELETE FROM users WHERE id = ?", id);
-
-        auditService.recordSimple("DELETE", "Auth", "User", target.username, "", "",
-                "계정 삭제 (role=" + target.role + ", displayName=" + target.displayName + ")");
+        jdbc.update("DELETE FROM users WHERE id = ?", target.id);
+        if (operator != null && !operator.isEmpty() && !"system".equals(operator)) {
+            auditService.recordSimple("DELETE", "Auth", "User", target.username, "", "", auditDetail);
+        } else {
+            auditService.recordWithOperator("system", "DELETE", "Auth", "User", target.username, "", "", auditDetail, null);
+        }
     }
 
     private static String normalizeRole(String raw) {
@@ -373,6 +486,10 @@ public class AuthService {
         u.restrictToAssigned = rs.getBoolean("restrict_to_assigned");
         u.allowAgentGroup = rs.getBoolean("allow_agent_group");
         u.mustChangePassword = rs.getBoolean("must_change_password");
+        u.deletedAt = rs.getTimestamp("deleted_at");
+        u.deleteScheduledAt = rs.getTimestamp("delete_scheduled_at");
+        u.deletedBy = rs.getString("deleted_by");
+        u.remainingDeleteSeconds = Math.max(0L, rs.getLong("remaining_delete_seconds"));
         u.lastLoginAt = rs.getTimestamp("last_login_at");
         u.createdAt = rs.getTimestamp("created_at");
         return u;
@@ -415,6 +532,10 @@ public class AuthService {
         d.restrictToAssigned = "STAFF".equalsIgnoreCase(u.role) || u.restrictToAssigned;
         d.allowAgentGroup = u.allowAgentGroup;
         d.mustChangePassword = u.mustChangePassword;
+        d.deletedAt = u.deletedAt != null ? sdf.format(u.deletedAt) : "";
+        d.deleteScheduledAt = u.deleteScheduledAt != null ? sdf.format(u.deleteScheduledAt) : "";
+        d.deletedBy = u.deletedBy != null ? u.deletedBy : "";
+        d.remainingDeleteSeconds = u.remainingDeleteSeconds;
         d.lastLoginAt = u.lastLoginAt != null ? sdf.format(u.lastLoginAt) : "";
         d.createdAt = u.createdAt != null ? sdf.format(u.createdAt) : "";
         return d;
@@ -433,6 +554,10 @@ public class AuthService {
         boolean restrictToAssigned;
         boolean allowAgentGroup;
         boolean mustChangePassword;
+        Timestamp deletedAt;
+        Timestamp deleteScheduledAt;
+        String deletedBy;
+        long remainingDeleteSeconds;
         Timestamp lastLoginAt;
         Timestamp createdAt;
     }

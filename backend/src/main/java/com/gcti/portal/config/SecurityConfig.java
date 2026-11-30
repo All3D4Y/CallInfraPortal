@@ -38,7 +38,7 @@ public class SecurityConfig {
             .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             .and()
             .authorizeRequests()
-                .antMatchers("/api/auth/login", "/api/health").permitAll()
+                .antMatchers("/api/auth/login", "/api/auth/check-username", "/api/health").permitAll()
                 .antMatchers("/api/users/**", "/api/admin/**").hasRole("ADMIN")
                 .antMatchers("/api/**").authenticated()
                 .anyRequest().permitAll()

@@ -3963,3 +3963,13 @@ td.is-dirty-cell .input {
   border: 1px solid var(--border);
   background: var(--surface-alt);
 }
+
+.data-table tbody tr.is-pending-delete-row td:not(.user-actions-cell) {
+  opacity: 0.52;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+}
+
+.data-table tbody tr.is-pending-delete-row td.user-actions-cell {
+  background: rgba(148, 163, 184, 0.12);
+}

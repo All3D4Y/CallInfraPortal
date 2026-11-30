@@ -22,8 +22,20 @@ export interface UserInfo {
   restrictToAssigned?: boolean;
   allowAgentGroup?: boolean;
   mustChangePassword?: boolean;
+  deletedAt?: string;
+  deleteScheduledAt?: string;
+  deletedBy?: string;
+  remainingDeleteSeconds?: number;
   lastLoginAt?: string;
   createdAt?: string;
+}
+
+export interface CheckUsernameResponse {
+  username: string;
+  displayName: string;
+  role: string;
+  requirePasswordSetup: boolean;
+  setupToken?: string | null;
 }
 
 export interface LoginResponse {

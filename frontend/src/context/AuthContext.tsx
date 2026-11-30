@@ -13,6 +13,7 @@ interface AuthContextValue {
   user: UserInfo | null;
   loading: boolean;
   pendingPasswordSetup: PendingPasswordSetup | null;
+  checkUsername: (username: string) => Promise<{ next: 'password' | 'setup'; username: string; displayName: string; role: string }>;
   login: (username: string, password: string) => Promise<void>;
   completePasswordSetup: (newPassword: string) => Promise<void>;
   cancelPasswordSetup: () => void;
@@ -24,6 +25,7 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
   pendingPasswordSetup: null,
+  checkUsername: async () => ({ next: 'password', username: '', displayName: '', role: '' }),
   login: async () => {},
   completePasswordSetup: async () => {},
   cancelPasswordSetup: () => {},
@@ -67,6 +69,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
+
+  const checkUsername = async (username: string) => {
+    const resp = await api.checkUsername(username);
+    if (resp.requirePasswordSetup && resp.setupToken) {
+      setPendingPasswordSetup({
+        username: resp.username,
+        displayName: resp.displayName,
+        role: resp.role,
+        setupToken: resp.setupToken,
+      });
+      return {
+        next: 'setup' as const,
+        username: resp.username,
+        displayName: resp.displayName,
+        role: resp.role,
+      };
+    }
+    setPendingPasswordSetup(null);
+    return {
+      next: 'password' as const,
+      username: resp.username,
+      displayName: resp.displayName,
+      role: resp.role,
+    };
+  };
 
   const login = async (username: string, password: string) => {
     const resp = await api.login(username, password);
@@ -121,6 +148,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         loading,
         pendingPasswordSetup,
+        checkUsername,
         login,
         completePasswordSetup,
         cancelPasswordSetup,

@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2, KeyRound, Lock, Moon, Sun, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Lock, Moon, Sun, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
 export const LoginPage: React.FC = () => {
-  const { login, pendingPasswordSetup, completePasswordSetup, cancelPasswordSetup } = useAuth();
+  const { checkUsername, login, pendingPasswordSetup, completePasswordSetup, cancelPasswordSetup } = useAuth();
   const { isDark, toggleLightDark } = useTheme();
-  const [username, setUsername] = useState(() => localStorage.getItem('last_portal_username') || 'admin');
+  const [username, setUsername] = useState(() => localStorage.getItem('last_portal_username') || '');
+  const [checkedAccount, setCheckedAccount] = useState<{
+    username: string;
+    displayName: string;
+    role: string;
+  } | null>(null);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -16,10 +21,41 @@ export const LoginPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [setupError, setSetupError] = useState('');
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleUsernameNext = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim()) {
+    const uname = username.trim();
+    if (!uname) {
       setError('아이디를 입력하세요.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setSetupError('');
+    setPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    try {
+      const res = await checkUsername(uname);
+      localStorage.setItem('last_portal_username', res.username);
+      if (res.next === 'password') {
+        setCheckedAccount({
+          username: res.username,
+          displayName: res.displayName,
+          role: res.role,
+        });
+      }
+    } catch (err: any) {
+      setError(err.message || '계정 확인에 실패했습니다.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkedAccount) return;
+    if (!password) {
+      setError('비밀번호를 입력하세요.');
       return;
     }
     setBusy(true);
@@ -28,8 +64,8 @@ export const LoginPage: React.FC = () => {
     setNewPassword('');
     setConfirmPassword('');
     try {
-      await login(username.trim(), password);
-      localStorage.setItem('last_portal_username', username.trim());
+      await login(checkedAccount.username, password);
+      localStorage.setItem('last_portal_username', checkedAccount.username);
     } catch (err: any) {
       setError(err.message || '로그인에 실패했습니다.');
     } finally {
@@ -58,6 +94,14 @@ export const LoginPage: React.FC = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleBackToUsername = () => {
+    setCheckedAccount(null);
+    setPassword('');
+    setError('');
+    setSetupError('');
+    cancelPasswordSetup();
   };
 
   return (
@@ -117,79 +161,9 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        {!pendingPasswordSetup ? (
-          <form onSubmit={handleSubmit} style={{ marginTop: 18 }}>
-            <div style={{ marginBottom: 12 }}>
-              <label className="field-label">운영자 아이디</label>
-              <div style={{ position: 'relative' }}>
-                <User
-                  size={14}
-                  style={{
-                    position: 'absolute',
-                    left: 10,
-                    top: 9,
-                    color: 'var(--muted)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  className="input"
-                  style={{ paddingLeft: 32 }}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="아이디 입력"
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            <div style={{ marginBottom: 14 }}>
-              <label className="field-label">비밀번호</label>
-              <div style={{ position: 'relative' }}>
-                <Lock
-                  size={14}
-                  style={{
-                    position: 'absolute',
-                    left: 10,
-                    top: 9,
-                    color: 'var(--muted)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  type="password"
-                  className="input"
-                  style={{ paddingLeft: 32 }}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="비밀번호 입력 (신규 계정은 비워두고 로그인)"
-                />
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 5 }}>
-                최초 로그인 계정은 아이디만 입력 후 로그인하면 비밀번호 설정 창으로 이동합니다.
-              </div>
-            </div>
-
-            {error && (
-              <div
-                className="pill err"
-                style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 10px', marginBottom: 14 }}
-              >
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="btn primary"
-              disabled={busy}
-              style={{ width: '100%', height: 38, fontSize: 13.5 }}
-            >
-              {busy ? '인증 확인 중...' : '포탈 로그인'}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleCompleteSetup} style={{ marginTop: 16 }}>
+        {pendingPasswordSetup ? (
+          /* Step 3: Initial / Reset Password Setup */
+          <form onSubmit={handleCompleteSetup} style={{ marginTop: 18 }}>
             <div
               style={{
                 display: 'flex',
@@ -258,17 +232,148 @@ export const LoginPage: React.FC = () => {
                 type="button"
                 className="btn sm"
                 disabled={busy}
-                onClick={() => {
-                  setPassword('');
-                  setSetupError('');
-                  cancelPasswordSetup();
-                }}
+                onClick={handleBackToUsername}
                 style={{ width: '100%', height: 32 }}
               >
                 <ArrowLeft size={13} />
                 <span>다른 계정으로 돌아가기</span>
               </button>
             </div>
+          </form>
+        ) : !checkedAccount ? (
+          /* Step 1: ID Only */
+          <form onSubmit={handleUsernameNext} style={{ marginTop: 20 }}>
+            <div style={{ marginBottom: 14 }}>
+              <label className="field-label">아이디</label>
+              <div style={{ position: 'relative' }}>
+                <User
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    top: 10,
+                    color: 'var(--muted)',
+                    pointerEvents: 'none',
+                  }}
+                />
+                <input
+                  className="input"
+                  style={{ paddingLeft: 32, height: 38, fontSize: 13.5 }}
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="아이디 입력 후 Enter"
+                  autoFocus
+                />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
+                아이디 확인 후 비밀번호 입력 또는 최초 비밀번호 설정으로 진행합니다.
+              </div>
+            </div>
+
+            {error && (
+              <div
+                className="pill err"
+                style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 10px', marginBottom: 14 }}
+              >
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={busy}
+              style={{ width: '100%', height: 38, fontSize: 13.5 }}
+            >
+              <span>{busy ? '계정 확인 중...' : '다음'}</span>
+              {!busy && <ArrowRight size={14} />}
+            </button>
+          </form>
+        ) : (
+          /* Step 2: Password Input for Existing Account */
+          <form onSubmit={handlePasswordSubmit} style={{ marginTop: 18 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--surface-alt)',
+                border: '1px solid var(--border)',
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <User size={14} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {checkedAccount.displayName || checkedAccount.username}
+                  </div>
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    {checkedAccount.username} · {checkedAccount.role}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn xs"
+                disabled={busy}
+                onClick={handleBackToUsername}
+              >
+                <ArrowLeft size={11} /> 변경
+              </button>
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              <label className="field-label">비밀번호</label>
+              <div style={{ position: 'relative' }}>
+                <Lock
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    top: 10,
+                    color: 'var(--muted)',
+                    pointerEvents: 'none',
+                  }}
+                />
+                <input
+                  type="password"
+                  className="input"
+                  style={{ paddingLeft: 32, height: 38, fontSize: 13.5 }}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="비밀번호 입력"
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div
+                className="pill err"
+                style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 10px', marginBottom: 14 }}
+              >
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={busy}
+              style={{ width: '100%', height: 38, fontSize: 13.5 }}
+            >
+              {busy ? '인증 확인 중...' : '포탈 로그인'}
+            </button>
           </form>
         )}
       </div>

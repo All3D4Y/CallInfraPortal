@@ -10,6 +10,7 @@ import {
   CenterAuditResponse,
   CenterMappingDto,
   CenterRequest,
+  CheckUsernameResponse,
   CmCenterApplyResponse,
   CmCenterCheckResponse,
   CmCenterCreateResponse,
@@ -145,6 +146,12 @@ async function downloadFile(url: string, fallbackName: string) {
 
 export const api = {
   // Auth & Users
+  checkUsername: (username: string) =>
+    requestJson<CheckUsernameResponse>(
+      '/api/auth/check-username',
+      { method: 'POST', body: JSON.stringify({ username }) },
+      true
+    ),
   login: (username: string, password: string) =>
     requestJson<LoginResponse>(
       '/api/auth/login',
@@ -191,8 +198,13 @@ export const api = {
       allowAgentGroup?: boolean;
     }
   ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
-  deleteUser: (id: number) =>
-    requestJson<{ deleted: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
+  deleteUser: (id: number, permanent = false) =>
+    requestJson<{ deleted: boolean; permanent: boolean; user?: UserInfo }>(
+      `/api/users/${id}?permanent=${permanent}`,
+      { method: 'DELETE' }
+    ),
+  restoreUser: (id: number) =>
+    requestJson<UserInfo>(`/api/users/${id}/restore`, { method: 'POST' }),
 
   // Health & Connection
   health: () => requestJson<HealthResponse>('/api/health', {}, true),

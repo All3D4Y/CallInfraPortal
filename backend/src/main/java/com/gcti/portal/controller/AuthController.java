@@ -1,6 +1,8 @@
 package com.gcti.portal.controller;
 
 import com.gcti.portal.dto.AuthDtos.ChangePasswordRequest;
+import com.gcti.portal.dto.AuthDtos.CheckUsernameRequest;
+import com.gcti.portal.dto.AuthDtos.CheckUsernameResponse;
 import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
@@ -10,6 +12,7 @@ import com.gcti.portal.dto.AuthDtos.UserInfoDto;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.AuthService;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.security.core.Authentication;
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -32,6 +36,11 @@ public class AuthController {
     public AuthController(AuthService authService, AuditService auditService) {
         this.authService = authService;
         this.auditService = auditService;
+    }
+
+    @PostMapping("/auth/check-username")
+    public CheckUsernameResponse checkUsername(@RequestBody CheckUsernameRequest req) {
+        return authService.checkUsername(req != null ? req.username : "");
     }
 
     @PostMapping("/auth/login")
@@ -83,8 +92,22 @@ public class AuthController {
     }
 
     @DeleteMapping("/users/{id}")
-    public Map<String, Object> deleteUser(Authentication auth, @PathVariable long id) {
-        authService.deleteUser(id, auth != null ? String.valueOf(auth.getPrincipal()) : "");
-        return Collections.singletonMap("deleted", Boolean.TRUE);
+    public Map<String, Object> deleteUser(
+            Authentication auth,
+            @PathVariable long id,
+            @RequestParam(defaultValue = "false") boolean permanent) {
+        UserInfoDto updated = authService.deleteUser(id, auth != null ? String.valueOf(auth.getPrincipal()) : "", permanent);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("deleted", Boolean.TRUE);
+        resp.put("permanent", permanent || updated == null);
+        if (updated != null) {
+            resp.put("user", updated);
+        }
+        return resp;
+    }
+
+    @PostMapping("/users/{id}/restore")
+    public UserInfoDto restoreUser(@PathVariable long id) {
+        return authService.restoreUser(id);
     }
 }
