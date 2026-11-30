@@ -244,25 +244,29 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
           <span className="block-accent" />
           <span className="block-title">Agent Group 배정</span>
 
-          <select
-            className="select sm"
-            style={{ width: 220 }}
-            value={selectedCenter}
-            onChange={(e) => setSelectedCenter(e.target.value)}
-            disabled={allowedCustomers.length <= 1 && Boolean(selectedCenter)}
-          >
-            {allowedCustomers.length !== 1 && <option value="">-- 센터 선택 --</option>}
-            {allowedCustomers.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.name} {c.floor ? `(${c.floor})` : ''}
-              </option>
-            ))}
-          </select>
+          {selectedCenter && (
+            <>
+              <select
+                className="select sm"
+                style={{ width: 220 }}
+                value={selectedCenter}
+                onChange={(e) => setSelectedCenter(e.target.value)}
+                disabled={allowedCustomers.length <= 1 && Boolean(selectedCenter)}
+              >
+                {allowedCustomers.length !== 1 && <option value="">-- 센터 선택 --</option>}
+                {allowedCustomers.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} {c.floor ? `(${c.floor})` : ''}
+                  </option>
+                ))}
+              </select>
 
-          {workspace && (
-            <span className="block-subtitle" style={{ marginLeft: 4 }}>
-              그룹 {workspace.groups.length}개 · 상담사 {centerAgentCount}명
-            </span>
+              {workspace && (
+                <span className="block-subtitle" style={{ marginLeft: 4 }}>
+                  그룹 {workspace.groups.length}개 · 상담사 {centerAgentCount}명
+                </span>
+              )}
+            </>
           )}
         </div>
 

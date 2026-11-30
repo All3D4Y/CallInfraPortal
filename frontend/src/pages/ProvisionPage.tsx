@@ -855,6 +855,17 @@ export const ProvisionPage: React.FC<Props> = ({
     return selectedCustomer?.oxePresets?.[idx] || selectedCustomer?.oxePresets?.[0] || null;
   }, [selectedCustomer, presetIdx]);
 
+  const isFlowCompleted =
+    (flow === 'create' && Boolean(pbxDoneSummary && cmDoneSummary)) ||
+    (flow === 'delete' && Boolean(delCmDoneSummary && delPbxDoneSummary));
+
+  const renderFlowConnector = () => (
+    <div className="prov-flow-connector" aria-hidden="true">
+      <span className="prov-flow-connector-line" />
+      <span className="prov-flow-connector-head" />
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       {/* Clean Top Sub-Header */}
@@ -960,7 +971,7 @@ export const ProvisionPage: React.FC<Props> = ({
             )}
           </div>
         ) : (
-          <div className="prov-flow-stack">
+          <div className={`prov-flow-stack${isFlowCompleted ? ' is-completed' : ''}`}>
             {/* Optional Config Path Drawer (Hidden unless requested) */}
             {showCenterPaths && (
               <div className="card" style={{ background: 'var(--surface-alt)', padding: 12 }}>
@@ -1074,31 +1085,36 @@ export const ProvisionPage: React.FC<Props> = ({
               </div>
             ) : (
               /* Compact Numbers-Only Read-Only Strip when flow > 'input' */
-              <div className="prov-frozen-bar">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span className={`pill ${flow === 'delete' ? 'err' : flow === 'create' ? 'oxe' : 'neutral'}`}>
-                    {flow === 'lookup' ? '조회' : flow === 'create' ? '생성' : '삭제'}
-                  </span>
-                  {parsed.dnList.length > 0 && (
-                    <span className="mono" style={{ fontSize: 12.5 }}>
-                      <strong>내선({parsed.dnList.length}):</strong> {summarizeNumbers(parsed.dnList)}
+              <>
+                <div className="prov-frozen-bar">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span className={`pill ${flow === 'delete' ? 'err' : flow === 'create' ? 'oxe' : 'neutral'}`}>
+                      {flow === 'lookup' ? '조회' : flow === 'create' ? '생성' : '삭제'}
                     </span>
-                  )}
-                  {parsed.ctiList.length > 0 && (
-                    <span className="mono" style={{ fontSize: 12.5 }}>
-                      <strong>CTI({parsed.ctiList.length}):</strong> {summarizeNumbers(parsed.ctiList)}
-                    </span>
+                    {parsed.dnList.length > 0 && (
+                      <span className="mono" style={{ fontSize: 12.5 }}>
+                        <strong>내선({parsed.dnList.length}):</strong> {summarizeNumbers(parsed.dnList)}
+                      </span>
+                    )}
+                    {parsed.ctiList.length > 0 && (
+                      <span className="mono" style={{ fontSize: 12.5 }}>
+                        <strong>CTI({parsed.ctiList.length}):</strong> {summarizeNumbers(parsed.ctiList)}
+                      </span>
+                    )}
+                  </div>
+                  {!isFlowCompleted && (
+                    <button
+                      type="button"
+                      className="btn xs"
+                      disabled={busy}
+                      onClick={resetWorkflowState}
+                    >
+                      <RotateCcw size={11} /> 번호 수정
+                    </button>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="btn xs"
-                  disabled={busy}
-                  onClick={resetWorkflowState}
-                >
-                  <RotateCcw size={11} /> 번호 수정
-                </button>
-              </div>
+                {isFlowCompleted && renderFlowConnector()}
+              </>
             )}
 
             {/* Global Inline Spinner Bar */}
@@ -1349,6 +1365,8 @@ export const ProvisionPage: React.FC<Props> = ({
                   )
                 )}
 
+                {isFlowCompleted && renderFlowConnector()}
+
                 {/* STEP B3: Genesys Config Create UI (ONLY shown after PBX completed!) */}
                 {pbxDoneSummary &&
                   (cmDoneSummary ? (
@@ -1358,16 +1376,6 @@ export const ProvisionPage: React.FC<Props> = ({
                         <span>Genesys Config ---생성됨</span>
                         <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({cmDoneSummary})</span>
                       </div>
-                      <button
-                        type="button"
-                        className="btn xs"
-                        onClick={() => {
-                          setUnifiedRaw('');
-                          resetWorkflowState();
-                        }}
-                      >
-                        새 번호 작업하기
-                      </button>
                     </div>
                   ) : (
                     !busy && (
@@ -1441,6 +1449,8 @@ export const ProvisionPage: React.FC<Props> = ({
                   </div>
                 ) : null}
 
+                {isFlowCompleted && renderFlowConnector()}
+
                 {delPbxDoneSummary ? (
                   <div className="prov-trail-done del">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
@@ -1448,16 +1458,6 @@ export const ProvisionPage: React.FC<Props> = ({
                       <span>PBX (OXE) ---삭제됨</span>
                       <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delPbxDoneSummary})</span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn xs"
-                      onClick={() => {
-                        setUnifiedRaw('');
-                        resetWorkflowState();
-                      }}
-                    >
-                      새 번호 작업하기
-                    </button>
                   </div>
                 ) : null}
 
@@ -1591,6 +1591,21 @@ export const ProvisionPage: React.FC<Props> = ({
                   </div>
                 )}
               </>
+            )}
+
+            {isFlowCompleted && !busy && (
+              <div className="prov-home-action-row">
+                <button
+                  type="button"
+                  className="btn primary prov-home-btn"
+                  onClick={() => {
+                    setUnifiedRaw('');
+                    resetWorkflowState();
+                  }}
+                >
+                  <RotateCcw size={13} /> 처음으로
+                </button>
+              </div>
             )}
 
             {/* Compact Config Execution Failures Table if any failure happened */}
