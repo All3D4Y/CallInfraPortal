@@ -1,11 +1,11 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, GitCompare, Pin, RefreshCw } from 'lucide-react';
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { CcpBlockId, CcpCenterDetailDto, CcpSummaryResponse } from '../types/portal';
-import { getVisibleBlockIds } from '../utils/ccpGridLayout';
+import { createPortalFixedWorkspace } from '../utils/ccpGridLayout';
 import { UserPreferences } from '../utils/userPrefs';
 import { CcpWidgetCanvas } from '../components/ccp/CcpWidgetCanvas';
 import { CcpDetachedWidgetView } from '../components/ccp/CcpDetachedWidgetView';
@@ -70,7 +70,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
   // Always-on-Top Document Picture-in-Picture React Portal state
   const [pipTarget, setPipTarget] = useState<PipTarget | null>(null);
 
-  const ws = prefs.ccpWorkspace;
+  const portalWorkspace = useMemo(() => createPortalFixedWorkspace(), []);
 
   useEffect(() => {
     api
@@ -201,13 +201,10 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
   const warnWaitSec = prefs.ccpWarnWaitSec || summary?.thresholds?.warnMaxWaitSeconds || 30;
   const warnSla = prefs.ccpWarnSla || summary?.thresholds?.warnSlaPercent || 85;
 
-  // Main CCP tab displays a clean locked dashboard view
+  // Main CCP tab displays a clean fixed portal dashboard view, independent of widget settings
   const pageBlocks: CcpBlockId[] = !selectedCenter
     ? ['kpi', 'centers']
-    : (() => {
-        const centerActive = getVisibleBlockIds(ws.blocks).filter((id) => id !== 'centers');
-        return centerActive.length > 0 ? centerActive : ['kpi', 'queues', 'agents'];
-      })();
+    : ['kpi', 'queues', 'agents', 'calls', 'sla'];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -292,7 +289,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
         )}
 
         <CcpWidgetCanvas
-          workspace={ws}
+          workspace={portalWorkspace}
           selectedCenter={selectedCenter}
           summary={summary}
           centerDetail={centerDetail}
@@ -301,6 +298,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
           warnWaitCount={warnWaitCount}
           warnWaitSec={warnWaitSec}
           warnSla={warnSla}
+          layoutMode="portal-grid"
           locked
           allowCenterRowClick={!selectedCenter}
           blockIdsOverride={pageBlocks}

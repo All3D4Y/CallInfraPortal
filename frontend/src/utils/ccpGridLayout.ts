@@ -1,10 +1,25 @@
 import { CcpBlockConfig, CcpBlockId, CcpWorkspaceConfig } from '../types/portal';
 
-export const CCP_GRID_COLS = 12;
-export const CCP_MIN_W = 2;
-export const CCP_MAX_W = 12;
-export const CCP_MIN_H = 2;
-export const CCP_MAX_H = 16;
+export const CCP_CANVAS_DEFAULT_W = 708;
+export const CCP_CANVAS_DEFAULT_H = 420;
+export const CCP_GAP = 6;
+export const CCP_MIN_W = 120;
+export const CCP_MIN_H = 54;
+export const CCP_SNAP_TOL = 12;
+
+export type ResizeHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+export interface PixelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SnapResult extends PixelRect {
+  guideX: number | null;
+  guideY: number | null;
+}
 
 export interface CcpOptionMeta {
   key: string;
@@ -158,8 +173,8 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         visible: true,
         x: 0,
         y: 0,
-        w: 12,
-        h: 2,
+        w: 708,
+        h: 72,
         hideTitleBar: false,
         columns: defaultColumnsFor('kpi'),
         rowFilter: 'ALL',
@@ -168,9 +183,9 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         id: 'centers',
         visible: false,
         x: 0,
-        y: 2,
-        w: 12,
-        h: 6,
+        y: 78,
+        w: 708,
+        h: 342,
         hideTitleBar: false,
         columns: defaultColumnsFor('centers'),
         rowFilter: 'LOGGED_IN',
@@ -179,9 +194,9 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         id: 'queues',
         visible: true,
         x: 0,
-        y: 2,
-        w: 6,
-        h: 6,
+        y: 78,
+        w: 351,
+        h: 342,
         hideTitleBar: false,
         columns: defaultColumnsFor('queues'),
         rowFilter: 'ALL',
@@ -189,10 +204,10 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
       agents: {
         id: 'agents',
         visible: true,
-        x: 6,
-        y: 2,
-        w: 6,
-        h: 6,
+        x: 357,
+        y: 78,
+        w: 351,
+        h: 342,
         hideTitleBar: false,
         columns: defaultColumnsFor('agents'),
         rowFilter: 'ACTIVE',
@@ -201,9 +216,9 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
         id: 'calls',
         visible: false,
         x: 0,
-        y: 8,
-        w: 6,
-        h: 3,
+        y: 252,
+        w: 351,
+        h: 168,
         hideTitleBar: false,
         columns: defaultColumnsFor('calls'),
         rowFilter: 'ALL',
@@ -211,10 +226,10 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
       sla: {
         id: 'sla',
         visible: false,
-        x: 6,
-        y: 8,
-        w: 6,
-        h: 3,
+        x: 357,
+        y: 252,
+        w: 351,
+        h: 168,
         hideTitleBar: false,
         columns: defaultColumnsFor('sla'),
         rowFilter: 'ALL',
@@ -223,140 +238,259 @@ export function createDefaultCcpWorkspace(): CcpWorkspaceConfig {
   };
 }
 
+export function createPortalFixedWorkspace(): CcpWorkspaceConfig {
+  const ws = createDefaultCcpWorkspace();
+  ws.fontSizePx = 12;
+  ws.compactMode = false;
+  ws.layoutLocked = true;
+  ws.blocks.calls.visible = true;
+  ws.blocks.sla.visible = true;
+  ws.blocks.queues.h = 190;
+  ws.blocks.agents.h = 190;
+  ws.blocks.calls.y = 274;
+  ws.blocks.calls.h = 146;
+  ws.blocks.sla.y = 274;
+  ws.blocks.sla.h = 146;
+  return ws;
+}
+
 export function clampNum(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
-export function clampBlockRect<T extends { x: number; y: number; w: number; h: number }>(b: T): T {
-  const w = clampNum(b.w, CCP_MIN_W, CCP_MAX_W);
-  const h = clampNum(b.h, CCP_MIN_H, CCP_MAX_H);
-  const x = clampNum(b.x, 0, CCP_GRID_COLS - w);
-  const y = Math.max(0, Math.round(b.y));
+export function clampPixelRect<T extends PixelRect>(b: T): T {
+  const w = Math.max(CCP_MIN_W, Math.round(b.w || CCP_MIN_W));
+  const h = Math.max(CCP_MIN_H, Math.round(b.h || CCP_MIN_H));
+  const x = Math.max(0, Math.round(b.x || 0));
+  const y = Math.max(0, Math.round(b.y || 0));
   return { ...b, x, y, w, h };
 }
 
-export function rectsOverlap(
-  a: { x: number; y: number; w: number; h: number },
-  b: { x: number; y: number; w: number; h: number }
-): boolean {
-  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+export function rectsOverlap(a: PixelRect, b: PixelRect, pad = 0): boolean {
+  return (
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y
+  );
 }
 
-export function compactVertical<T extends { id: string; x: number; y: number; w: number; h: number }>(list: T[]): T[] {
-  const sorted = [...list].map(clampBlockRect).sort((a, b) => a.y - b.y || a.x - b.x);
-  const placed: T[] = [];
-  for (const item of sorted) {
-    let nextY = item.y;
-    while (nextY > 0) {
-      const candidate = { ...item, y: nextY - 1 };
-      if (placed.some((p) => rectsOverlap(candidate, p))) break;
-      nextY -= 1;
+interface SnapCandidate {
+  pos: number;
+  guide: number;
+}
+
+function collectXGuides(others: PixelRect[], canvasW: number, edgePad: number): { left: SnapCandidate[]; right: SnapCandidate[] } {
+  const left: SnapCandidate[] = [{ pos: 0, guide: 0 }];
+  const right: SnapCandidate[] = [{ pos: canvasW, guide: canvasW }];
+  for (const o of others) {
+    left.push({ pos: o.x, guide: o.x });
+    left.push({ pos: o.x + o.w + edgePad, guide: o.x + o.w });
+    right.push({ pos: o.x + o.w, guide: o.x + o.w });
+    right.push({ pos: o.x - edgePad, guide: o.x });
+  }
+  return { left, right };
+}
+
+function collectYGuides(others: PixelRect[], canvasH: number, edgePad: number): { top: SnapCandidate[]; bottom: SnapCandidate[] } {
+  const top: SnapCandidate[] = [{ pos: 0, guide: 0 }];
+  const bottom: SnapCandidate[] = [{ pos: canvasH, guide: canvasH }];
+  for (const o of others) {
+    top.push({ pos: o.y, guide: o.y });
+    top.push({ pos: o.y + o.h + edgePad, guide: o.y + o.h });
+    bottom.push({ pos: o.y + o.h, guide: o.y + o.h });
+    bottom.push({ pos: o.y - edgePad, guide: o.y });
+  }
+  return { top, bottom };
+}
+
+export function snapMoveRect(
+  rawX: number,
+  rawY: number,
+  w: number,
+  h: number,
+  others: PixelRect[],
+  canvasW: number,
+  canvasH: number
+): SnapResult {
+  const maxX = Math.max(0, canvasW - w);
+  const clampedX = Math.max(0, Math.min(maxX, Math.round(rawX)));
+  const clampedY = Math.max(0, Math.round(rawY));
+
+  const xGuides = collectXGuides(others, canvasW, CCP_GAP);
+  let bestDx = CCP_SNAP_TOL + 1;
+  let finalX = clampedX;
+  let guideX: number | null = null;
+
+  for (const cand of xGuides.left) {
+    const d = Math.abs(clampedX - cand.pos);
+    if (d < bestDx && cand.pos >= 0 && cand.pos <= maxX) {
+      bestDx = d;
+      finalX = cand.pos;
+      guideX = cand.guide;
     }
-    placed.push({ ...item, y: nextY });
   }
-  return placed;
+  for (const cand of xGuides.right) {
+    const targetLeft = cand.pos - w;
+    const d = Math.abs(clampedX + w - cand.pos);
+    if (d < bestDx && targetLeft >= 0 && targetLeft <= maxX) {
+      bestDx = d;
+      finalX = targetLeft;
+      guideX = cand.guide;
+    }
+  }
+
+  const yGuides = collectYGuides(others, canvasH, CCP_GAP);
+  let bestDy = CCP_SNAP_TOL + 1;
+  let finalY = clampedY;
+  let guideY: number | null = null;
+
+  for (const cand of yGuides.top) {
+    const d = Math.abs(clampedY - cand.pos);
+    if (d < bestDy && cand.pos >= 0) {
+      bestDy = d;
+      finalY = cand.pos;
+      guideY = cand.guide;
+    }
+  }
+  for (const cand of yGuides.bottom) {
+    const targetTop = cand.pos - h;
+    const d = Math.abs(clampedY + h - cand.pos);
+    if (d < bestDy && targetTop >= 0) {
+      bestDy = d;
+      finalY = targetTop;
+      guideY = cand.guide;
+    }
+  }
+
+  return { x: Math.round(finalX), y: Math.round(finalY), w, h, guideX, guideY };
 }
 
-export function resolveCollisions<T extends { id: string; x: number; y: number; w: number; h: number }>(
-  list: T[],
-  priorityId?: string
-): T[] {
-  const normalized = list.map(clampBlockRect);
-  const placed: T[] = [];
+export function snapResizeRect(
+  handle: ResizeHandle,
+  orig: PixelRect,
+  dx: number,
+  dy: number,
+  others: PixelRect[],
+  canvasW: number,
+  canvasH: number
+): SnapResult {
+  let x = orig.x;
+  let y = orig.y;
+  let right = orig.x + orig.w;
+  let bottom = orig.y + orig.h;
+  let guideX: number | null = null;
+  let guideY: number | null = null;
 
-  if (priorityId) {
-    const prio = normalized.find((b) => b.id === priorityId);
-    if (prio) placed.push({ ...prio });
+  const xGuides = collectXGuides(others, canvasW, CCP_GAP);
+  const yGuides = collectYGuides(others, canvasH, CCP_GAP);
+
+  if (handle.includes('w')) {
+    const rawL = Math.max(0, Math.min(right - CCP_MIN_W, Math.round(orig.x + dx)));
+    let best = CCP_SNAP_TOL + 1;
+    x = rawL;
+    for (const c of xGuides.left) {
+      const d = Math.abs(rawL - c.pos);
+      if (d < best && c.pos >= 0 && right - c.pos >= CCP_MIN_W) {
+        best = d;
+        x = c.pos;
+        guideX = c.guide;
+      }
+    }
   }
 
-  const rest = normalized
-    .filter((b) => b.id !== priorityId)
+  if (handle.includes('e')) {
+    const rawR = Math.max(x + CCP_MIN_W, Math.min(canvasW, Math.round(right + dx)));
+    let best = CCP_SNAP_TOL + 1;
+    right = rawR;
+    for (const c of xGuides.right) {
+      const d = Math.abs(rawR - c.pos);
+      if (d < best && c.pos <= canvasW && c.pos - x >= CCP_MIN_W) {
+        best = d;
+        right = c.pos;
+        guideX = c.guide;
+      }
+    }
+  }
+
+  if (handle.includes('n')) {
+    const rawT = Math.max(0, Math.min(bottom - CCP_MIN_H, Math.round(orig.y + dy)));
+    let best = CCP_SNAP_TOL + 1;
+    y = rawT;
+    for (const c of yGuides.top) {
+      const d = Math.abs(rawT - c.pos);
+      if (d < best && c.pos >= 0 && bottom - c.pos >= CCP_MIN_H) {
+        best = d;
+        y = c.pos;
+        guideY = c.guide;
+      }
+    }
+  }
+
+  if (handle.includes('s')) {
+    const maxB = Math.max(canvasH, y + CCP_MIN_H);
+    const rawB = Math.max(y + CCP_MIN_H, Math.min(maxB, Math.round(bottom + dy)));
+    let best = CCP_SNAP_TOL + 1;
+    bottom = rawB;
+    for (const c of yGuides.bottom) {
+      const d = Math.abs(rawB - c.pos);
+      if (d < best && c.pos - y >= CCP_MIN_H && c.pos <= maxB) {
+        best = d;
+        bottom = c.pos;
+        guideY = c.guide;
+      }
+    }
+  }
+
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Math.max(CCP_MIN_W, Math.round(right - x)),
+    h: Math.max(CCP_MIN_H, Math.round(bottom - y)),
+    guideX,
+    guideY,
+  };
+}
+
+export function resolvePixelOverlaps(
+  blocks: Record<CcpBlockId, CcpBlockConfig>,
+  priorityId?: CcpBlockId,
+  canvasW = CCP_CANVAS_DEFAULT_W
+): Record<CcpBlockId, CcpBlockConfig> {
+  const activeIds = getVisibleBlockIds(blocks);
+  const placed: CcpBlockConfig[] = [];
+
+  if (priorityId && blocks[priorityId]?.visible) {
+    placed.push(clampPixelRect(blocks[priorityId]));
+  }
+
+  const rest = activeIds
+    .filter((id) => id !== priorityId)
+    .map((id) => clampPixelRect(blocks[id]))
     .sort((a, b) => a.y - b.y || a.x - b.x);
 
   for (const item of rest) {
     let cur = { ...item };
     let guard = 0;
-    while (guard < 200) {
-      const hit = placed.find((p) => rectsOverlap(cur, p));
+    while (guard < 80) {
+      const hit = placed.find((p) => rectsOverlap(cur, p, 2));
       if (!hit) break;
-      cur = { ...cur, y: hit.y + hit.h };
+      const rightCandidate = { ...cur, x: hit.x + hit.w + CCP_GAP };
+      if (rightCandidate.x + rightCandidate.w <= Math.max(canvasW, hit.x + hit.w + CCP_GAP + cur.w) &&
+          rightCandidate.x + rightCandidate.w <= canvasW &&
+          !placed.some((p) => rectsOverlap(rightCandidate, p, 2))) {
+        cur = rightCandidate;
+        break;
+      }
+      cur = { ...cur, y: hit.y + hit.h + CCP_GAP };
       guard += 1;
     }
-    placed.push(cur);
+    placed.push(clampPixelRect(cur));
   }
 
-  if (!priorityId) return compactVertical(placed);
-
-  const prioBlock = placed.find((b) => b.id === priorityId);
-  const prioY = prioBlock?.y ?? 0;
-  const compacted = compactVertical(placed);
-  const movedPrio = compacted.find((b) => b.id === priorityId);
-  if (movedPrio && movedPrio.y <= prioY) return compacted;
-  return placed;
-}
-
-export function moveBlockInMap(
-  blocks: Record<CcpBlockId, CcpBlockConfig>,
-  activeIds: CcpBlockId[],
-  moveId: CcpBlockId,
-  targetX: number,
-  targetY: number
-): Record<CcpBlockId, CcpBlockConfig> {
-  const activeSet = new Set(activeIds);
-  const moving = blocks[moveId];
-  if (!moving) return blocks;
-
-  const oldRect = { ...moving };
-  const clampedTarget = clampBlockRect({ ...moving, x: targetX, y: targetY });
-  const activeList = activeIds.map((id) => blocks[id]);
-  const overlapping = activeList.filter((b) => b.id !== moveId && rectsOverlap(clampedTarget, b));
-
-  if (overlapping.length === 1) {
-    const other = overlapping[0];
-    const swappedOther = clampBlockRect({ ...other, x: oldRect.x, y: oldRect.y });
-    const otherHits = activeList.some(
-      (b) => b.id !== moveId && b.id !== other.id && rectsOverlap(swappedOther, b)
-    );
-    if (!otherHits && swappedOther.w <= CCP_GRID_COLS - swappedOther.x) {
-      const next = { ...blocks };
-      next[moveId] = { ...moving, x: clampedTarget.x, y: clampedTarget.y };
-      next[other.id] = swappedOther;
-      const resolved = resolveCollisions(activeIds.map((id) => next[id]), moveId);
-      for (const r of resolved) next[r.id] = r;
-      return next;
-    }
-  }
-
-  const nextActive = activeList.map((b) =>
-    b.id === moveId ? { ...b, x: clampedTarget.x, y: clampedTarget.y } : b
-  );
-  const resolved = resolveCollisions(nextActive, moveId);
   const out = { ...blocks };
-  for (const r of resolved) {
-    if (activeSet.has(r.id)) out[r.id] = r;
-  }
-  return out;
-}
-
-export function resizeBlockInMap(
-  blocks: Record<CcpBlockId, CcpBlockConfig>,
-  activeIds: CcpBlockId[],
-  resizeId: CcpBlockId,
-  newW: number,
-  newH: number
-): Record<CcpBlockId, CcpBlockConfig> {
-  const target = blocks[resizeId];
-  if (!target) return blocks;
-  const clampedW = clampNum(newW, CCP_MIN_W, CCP_GRID_COLS - target.x);
-  const clampedH = clampNum(newH, CCP_MIN_H, CCP_MAX_H);
-
-  const nextActive = activeIds.map((id) =>
-    id === resizeId ? { ...blocks[id], w: clampedW, h: clampedH } : blocks[id]
-  );
-  const resolved = resolveCollisions(nextActive, resizeId);
-  const out = { ...blocks };
-  for (const r of resolved) out[r.id] = r;
+  for (const p of placed) out[p.id] = p;
   return out;
 }
 
@@ -364,32 +498,36 @@ export function addBlockToWorkspace(
   blocks: Record<CcpBlockId, CcpBlockConfig>,
   addId: CcpBlockId,
   dropX?: number,
-  dropY?: number
+  dropY?: number,
+  canvasW = CCP_CANVAS_DEFAULT_W,
+  canvasH = CCP_CANVAS_DEFAULT_H
 ): Record<CcpBlockId, CcpBlockConfig> {
-  const existingVisible = CCP_BLOCK_ORDER.filter((id) => blocks[id].visible && id !== addId).map(
-    (id) => blocks[id]
-  );
+  const existing = getVisibleBlockIds(blocks)
+    .filter((id) => id !== addId)
+    .map((id) => blocks[id]);
   const target = blocks[addId];
-  const defW = addId === 'kpi' ? 12 : existingVisible.length === 0 ? 12 : clampNum(target.w || 6, 4, 12);
-  const defH = addId === 'kpi' ? 2 : clampNum(target.h || 5, 3, 10);
+
+  const effW = Math.max(CCP_MIN_W, Math.min(canvasW, addId === 'kpi' ? canvasW : existing.length === 0 ? canvasW : Math.min(target.w || 350, Math.floor(canvasW / 2))));
+  const effH = Math.max(CCP_MIN_H, addId === 'kpi' ? 72 : Math.min(target.h || 220, Math.max(160, Math.floor(canvasH * 0.55))));
 
   let chosenX = 0;
   let chosenY = 0;
 
   if (typeof dropX === 'number' && typeof dropY === 'number') {
-    chosenX = clampNum(dropX, 0, CCP_GRID_COLS - defW);
-    chosenY = Math.max(0, Math.round(dropY));
+    const snapped = snapMoveRect(dropX, dropY, effW, effH, existing, canvasW, canvasH);
+    chosenX = snapped.x;
+    chosenY = snapped.y;
   } else {
-    // Auto-place into earliest non-overlapping slot across rows so blocks fill rectangle tightly
-    let maxY = 0;
-    for (const b of existingVisible) {
-      if (b.y + b.h > maxY) maxY = b.y + b.h;
-    }
+    // Auto-place cleanly into first non-overlapping spot (scan left/right/down)
+    const maxY = existing.reduce((m, b) => Math.max(m, b.y + b.h + CCP_GAP), 0);
+    const stepX = Math.max(24, Math.floor((canvasW - effW) / 4));
     let placed = false;
-    for (let y = 0; y <= maxY && !placed; y++) {
-      for (let x = 0; x <= CCP_GRID_COLS - defW; x += 2) {
-        const cand = { x, y, w: defW, h: defH };
-        if (!existingVisible.some((b) => rectsOverlap(cand, b))) {
+    for (let y = 0; y <= maxY && !placed; y += 24) {
+      const xs = Array.from(new Set([0, ...existing.map((b) => b.x + b.w + CCP_GAP), stepX, Math.max(0, canvasW - effW)])).sort((a, b) => a - b);
+      for (const x of xs) {
+        if (x + effW > canvasW) continue;
+        const cand = { x, y, w: effW, h: effH };
+        if (!existing.some((b) => rectsOverlap(cand, b, CCP_GAP - 1))) {
           chosenX = x;
           chosenY = y;
           placed = true;
@@ -403,53 +541,79 @@ export function addBlockToWorkspace(
     }
   }
 
-  const nextBlock: CcpBlockConfig = clampBlockRect({
-    ...target,
-    visible: true,
-    x: chosenX,
-    y: chosenY,
-    w: defW,
-    h: defH,
-  });
-
-  const allNext = [...existingVisible, nextBlock];
-  const resolved = resolveCollisions(allNext, addId);
-  const out = { ...blocks };
-  for (const r of resolved) out[r.id] = r;
-  return out;
+  const next = {
+    ...blocks,
+    [addId]: clampPixelRect({
+      ...target,
+      visible: true,
+      x: chosenX,
+      y: chosenY,
+      w: effW,
+      h: effH,
+    }),
+  };
+  return resolvePixelOverlaps(next, addId, canvasW);
 }
 
 export function removeBlockFromWorkspace(
   blocks: Record<CcpBlockId, CcpBlockConfig>,
   removeId: CcpBlockId
 ): Record<CcpBlockId, CcpBlockConfig> {
-  const out = {
+  return {
     ...blocks,
     [removeId]: { ...blocks[removeId], visible: false },
   };
-  const remaining = CCP_BLOCK_ORDER.filter((id) => out[id].visible).map((id) => out[id]);
-  const compacted = compactVertical(remaining);
-  for (const r of compacted) out[r.id] = r;
-  return out;
+}
+
+export function fitBlocksToCanvas(
+  blocks: Record<CcpBlockId, CcpBlockConfig>,
+  canvasW: number,
+  canvasH: number
+): Record<CcpBlockId, CcpBlockConfig> {
+  const visIds = getVisibleBlockIds(blocks);
+  if (visIds.length === 0 || canvasW < 150 || canvasH < 80) return blocks;
+  const list = visIds.map((id) => blocks[id]);
+  const maxRight = Math.max(...list.map((b) => b.x + b.w));
+  const maxBottom = Math.max(...list.map((b) => b.y + b.h));
+  if (maxRight <= 0 || maxBottom <= 0) return blocks;
+
+  const rx = canvasW / maxRight;
+  const ry = canvasH / maxBottom;
+  const next = { ...blocks };
+  for (const b of list) {
+    const nx = Math.round(b.x * rx);
+    const ny = Math.round(b.y * ry);
+    const nr = b.x + b.w >= maxRight - 4 ? canvasW : Math.round((b.x + b.w) * rx);
+    const nb = b.y + b.h >= maxBottom - 4 ? canvasH : Math.round((b.y + b.h) * ry);
+    next[b.id] = clampPixelRect({
+      ...b,
+      x: nx,
+      y: ny,
+      w: Math.max(CCP_MIN_W, nr - nx),
+      h: Math.max(CCP_MIN_H, nb - ny),
+    });
+  }
+  return resolvePixelOverlaps(next, undefined, canvasW);
 }
 
 export function getVisibleBlockIds(blocks: Record<CcpBlockId, CcpBlockConfig>): CcpBlockId[] {
   return CCP_BLOCK_ORDER.filter((id) => blocks[id]?.visible);
 }
 
-export function computeVisualLayout(
+export function computeWhitespacePreservingScale(
   blocks: Record<CcpBlockId, CcpBlockConfig>,
-  activeIds: CcpBlockId[]
-): { rects: Map<CcpBlockId, { x: number; y: number; w: number; h: number }>; maxRow: number } {
-  const activeList = activeIds.map((id) => blocks[id]);
-  const compacted = compactVertical(resolveCollisions(activeList));
-  const rects = new Map<CcpBlockId, { x: number; y: number; w: number; h: number }>();
-  let maxRow = 2;
-  for (const b of compacted) {
-    rects.set(b.id, { x: b.x, y: b.y, w: b.w, h: b.h });
-    if (b.y + b.h > maxRow) maxRow = b.y + b.h;
+  activeIds: CcpBlockId[],
+  viewportW: number,
+  viewportH: number
+): { scaleX: number; scaleY: number; usedW: number; usedH: number } {
+  if (activeIds.length === 0) {
+    return { scaleX: 1, scaleY: 1, usedW: 0, usedH: 0 };
   }
-  return { rects, maxRow };
+  const usedW = Math.max(...activeIds.map((id) => blocks[id].x + blocks[id].w));
+  const usedH = Math.max(...activeIds.map((id) => blocks[id].y + blocks[id].h));
+  const scaleX = viewportW > 40 && usedW > viewportW ? viewportW / usedW : 1;
+  const scaleY = viewportH > 40 && usedH > viewportH ? viewportH / usedH : 1;
+  return { scaleX, scaleY, usedW, usedH };
 }
 
 export function mergeCcpWorkspace(
@@ -474,10 +638,30 @@ export function mergeCcpWorkspace(
     const rb = (rawBlocks as Record<string, Partial<CcpBlockConfig>>)[id];
     const db = def.blocks[id];
     if (rb && typeof rb === 'object') {
-      outBlocks[id] = clampBlockRect({
+      // Seamless migration if stored values were 12-column grid units (w <= 24 && h <= 24)
+      const isOldGrid =
+        typeof rb.w === 'number' &&
+        typeof rb.h === 'number' &&
+        rb.w <= 24 &&
+        rb.h <= 24;
+
+      const x = isOldGrid ? Math.round(((rb.x || 0) / 12) * CCP_CANVAS_DEFAULT_W) : (rb.x ?? db.x);
+      const y = isOldGrid ? Math.round(((rb.y || 0) / 10) * CCP_CANVAS_DEFAULT_H) : (rb.y ?? db.y);
+      const w = isOldGrid
+        ? Math.max(CCP_MIN_W, Math.round(((rb.w || 6) / 12) * CCP_CANVAS_DEFAULT_W) - 4)
+        : (rb.w ?? db.w);
+      const h = isOldGrid
+        ? Math.max(CCP_MIN_H, Math.round(((rb.h || 5) / 10) * CCP_CANVAS_DEFAULT_H) - 4)
+        : (rb.h ?? db.h);
+
+      outBlocks[id] = clampPixelRect({
         ...db,
         ...rb,
         id,
+        x,
+        y,
+        w,
+        h,
         hideTitleBar: Boolean(rb.hideTitleBar),
         columns: {
           ...db.columns,

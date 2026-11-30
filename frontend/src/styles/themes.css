@@ -411,15 +411,15 @@ body,
 }
 
 .portal-header {
-  height: 50px;
+  height: 42px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  padding: 0 12px;
   background: var(--header-bg);
   border-bottom: 1px solid var(--border);
-  gap: 12px;
+  gap: 10px;
 }
 
 .portal-main-row {
@@ -926,18 +926,28 @@ body,
 }
 
 /* Custom Resizable / Draggable CCP Widget Workspace */
-.ccp-widget-grid {
+.ccp-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.ccp-portal-grid {
   position: relative;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   flex: 1;
   min-height: 0;
   width: 100%;
+  gap: 10px;
   overflow: auto;
 }
 
 .ccp-widget-card {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -954,6 +964,7 @@ body,
 
 .ccp-widget-card.is-editable {
   cursor: pointer;
+  padding: 6px;
 }
 
 .ccp-widget-card.is-editable:hover {
@@ -961,9 +972,10 @@ body,
 }
 
 .ccp-widget-card.is-dragging {
-  opacity: 0.72;
+  opacity: 0.85;
   outline: 2px solid var(--primary);
-  z-index: 20;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  z-index: 30 !important;
 }
 
 .ccp-widget-titlebar {
@@ -1117,35 +1129,79 @@ body,
   line-height: 1.1;
 }
 
-.ccp-resize-e {
+/* 8-Way Resize Handles (outside scrollable inner table frame) */
+.ccp-rh-n {
   position: absolute;
-  top: 20px;
-  right: 0;
-  bottom: 10px;
-  width: 6px;
-  cursor: ew-resize;
-  z-index: 5;
-}
-
-.ccp-resize-s {
-  position: absolute;
-  left: 6px;
-  right: 10px;
-  bottom: 0;
+  top: 0;
+  left: 11px;
+  right: 11px;
   height: 6px;
   cursor: ns-resize;
-  z-index: 5;
+  z-index: 8;
 }
-
-.ccp-resize-se {
+.ccp-rh-s {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
-  width: 13px;
-  height: 13px;
+  bottom: 0;
+  left: 11px;
+  right: 11px;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 8;
+}
+.ccp-rh-w {
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 8;
+}
+.ccp-rh-e {
+  position: absolute;
+  right: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 8;
+}
+.ccp-rh-nw {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
   cursor: nwse-resize;
-  z-index: 6;
-  opacity: 0.65;
+  z-index: 9;
+}
+.ccp-rh-ne {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nesw-resize;
+  z-index: 9;
+}
+.ccp-rh-sw {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nesw-resize;
+  z-index: 9;
+}
+.ccp-rh-se {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+  z-index: 9;
+  opacity: 0.7;
   background: linear-gradient(
     135deg,
     transparent 45%,
@@ -1160,17 +1216,41 @@ body,
   border-bottom-right-radius: 5px;
 }
 
-.ccp-widget-card:hover .ccp-resize-se {
-  opacity: 1;
+.ccp-rh-n:hover,
+.ccp-rh-s:hover,
+.ccp-rh-w:hover,
+.ccp-rh-e:hover,
+.ccp-rh-nw:hover,
+.ccp-rh-ne:hover,
+.ccp-rh-sw:hover {
+  background: var(--primary);
+  opacity: 0.32;
 }
 
-.ccp-resize-e:hover,
-.ccp-resize-s:hover {
+.ccp-snap-guide-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
   background: var(--primary);
-  opacity: 0.35;
+  box-shadow: 0 0 6px var(--primary);
+  pointer-events: none;
+  z-index: 45;
+}
+
+.ccp-snap-guide-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  background: var(--primary);
+  box-shadow: 0 0 6px var(--primary);
+  pointer-events: none;
+  z-index: 45;
 }
 
 .ccp-drop-ghost {
+  position: absolute;
   border: 2px dashed var(--primary);
   background: var(--chip-bg);
   opacity: 0.58;

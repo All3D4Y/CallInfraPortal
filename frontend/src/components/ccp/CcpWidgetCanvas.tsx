@@ -10,16 +10,16 @@ import {
 } from '../../types/portal';
 import {
   CCP_BLOCK_META,
-  CCP_GRID_COLS,
-  CCP_MAX_H,
-  CCP_MIN_H,
-  CCP_MIN_W,
-  clampNum,
-  computeVisualLayout,
+  CCP_CANVAS_DEFAULT_H,
+  CCP_CANVAS_DEFAULT_W,
+  PixelRect,
+  ResizeHandle,
+  computeWhitespacePreservingScale,
   getVisibleBlockIds,
-  moveBlockInMap,
   removeBlockFromWorkspace,
-  resizeBlockInMap,
+  resolvePixelOverlaps,
+  snapMoveRect,
+  snapResizeRect,
 } from '../../utils/ccpGridLayout';
 
 export function formatCcpDuration(secInput: number): string {
@@ -51,36 +51,35 @@ interface Props {
   warnWaitCount: number;
   warnWaitSec: number;
   warnSla: number;
+  layoutMode?: 'free' | 'portal-grid';
   locked?: boolean;
   allowCenterRowClick?: boolean;
   blockIdsOverride?: CcpBlockId[];
   gridContainerRef?: React.MutableRefObject<HTMLDivElement | null>;
   externalDropPreview?: { x: number; y: number; w: number; h: number } | null;
+  onStageResize?: (size: { w: number; h: number }) => void;
   onSelectCenter?: (customerName: string) => void;
   onUpdateWorkspace: (next: CcpWorkspaceConfig) => void;
   onBlockActivate?: (blockId: CcpBlockId) => void;
 }
 
-type DragMode = 'move' | 'resize-e' | 'resize-s' | 'resize-se';
-
-interface DragState {
-  mode: DragMode;
+interface InteractionState {
+  kind: 'move' | ResizeHandle;
   id: CcpBlockId;
   startClientX: number;
   startClientY: number;
   moved: boolean;
-  origX: number;
-  origY: number;
-  origW: number;
-  origH: number;
-  targetX: number;
-  targetY: number;
-  targetW: number;
-  targetH: number;
-  colPx: number;
-  rowPx: number;
+  orig: PixelRect;
+  cur: PixelRect;
+  guideX: number | null;
+  guideY: number | null;
+  scaleX: number;
+  scaleY: number;
+  canvasW: number;
+  canvasH: number;
 }
 
+const ALL_RESIZE_HANDLES: ResizeHandle[] = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
 const REASON_KEYS = ['휴식', '식사', '교육', '회의', '프리뷰'];
 
 function agentStatusPriority(statusName: string): number {
@@ -102,142 +101,203 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
   warnWaitCount,
   warnWaitSec,
   warnSla,
+  layoutMode = 'free',
   locked,
   allowCenterRowClick = false,
   blockIdsOverride,
   gridContainerRef,
   externalDropPreview,
+  onStageResize,
   onSelectCenter,
   onUpdateWorkspace,
   onBlockActivate,
 }) => {
-  const internalGridRef = useRef<HTMLDivElement | null>(null);
-  const setGridRef = (el: HTMLDivElement | null) => {
-    internalGridRef.current = el;
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const setStageRef = (el: HTMLDivElement | null) => {
+    stageRef.current = el;
     if (gridContainerRef) gridContainerRef.current = el;
   };
 
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  dragRef.current = drag;
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
+    w: CCP_CANVAS_DEFAULT_W,
+    h: CCP_CANVAS_DEFAULT_H,
+  });
+  const [inter, setInter] = useState<InteractionState | null>(null);
+  const interRef = useRef<InteractionState | null>(null);
+  interRef.current = inter;
   const suppressClickUntilRef = useRef<number>(0);
 
   const isLocked = locked !== undefined ? locked : workspace.layoutLocked;
-
   const activeIds = useMemo(
     () => blockIdsOverride || getVisibleBlockIds(workspace.blocks),
     [blockIdsOverride, workspace.blocks]
   );
 
-  const { rects, maxRow } = useMemo(
-    () => computeVisualLayout(workspace.blocks, activeIds),
-    [workspace.blocks, activeIds]
+  // Measure live stage dimensions cleanly in both main browser and PiP portal
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || layoutMode !== 'free') return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        setStageSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+        onStageResize?.({ w, h });
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    const win = el.ownerDocument.defaultView || window;
+    win.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      win.removeEventListener('resize', measure);
+    };
+  }, [layoutMode, onStageResize, activeIds.length]);
+
+  const { scaleX, scaleY } = useMemo(
+    () =>
+      layoutMode === 'free'
+        ? computeWhitespacePreservingScale(workspace.blocks, activeIds, stageSize.w, stageSize.h)
+        : { scaleX: 1, scaleY: 1 },
+    [layoutMode, workspace.blocks, activeIds, stageSize.w, stageSize.h]
   );
 
-  const gapPx = workspace.compactMode ? 4 : 8;
-  const dragCtxRef = useRef({ workspace, activeIds, gapPx, onUpdateWorkspace, onBlockActivate });
-  dragCtxRef.current = { workspace, activeIds, gapPx, onUpdateWorkspace, onBlockActivate };
+  const interCtxRef = useRef({ workspace, activeIds, onUpdateWorkspace });
+  interCtxRef.current = { workspace, activeIds, onUpdateWorkspace };
 
-  const currentCenterSummary = useMemo(() => {
-    if (centerDetail?.summary) return centerDetail.summary;
-    if (selectedCenter && summary) {
-      return summary.centers.find((c) => c.customerName === selectedCenter) || null;
-    }
-    return null;
-  }, [centerDetail, selectedCenter, summary]);
-
-  const beginDrag = (e: React.PointerEvent, id: CcpBlockId, mode: DragMode) => {
-    if (isLocked || e.button !== 0) return;
+  const beginInteraction = (
+    e: React.PointerEvent,
+    id: CcpBlockId,
+    kind: 'move' | ResizeHandle
+  ) => {
+    if (layoutMode !== 'free' || isLocked || e.button !== 0) return;
     const tgt = e.target as HTMLElement | null;
-    if (tgt?.closest('.ccp-widget-remove-btn')) return;
+    if (kind === 'move' && tgt?.closest('.ccp-widget-remove-btn')) return;
 
-    const gridEl = internalGridRef.current;
-    const vr = rects.get(id);
-    if (!gridEl || !vr) return;
-
+    const b = workspace.blocks[id];
+    if (!b) return;
     e.preventDefault();
     e.stopPropagation();
 
-    const gRect = gridEl.getBoundingClientRect();
-    const colPx = Math.max(16, (gRect.width - gapPx * (CCP_GRID_COLS - 1)) / CCP_GRID_COLS);
-    const rowPx = Math.max(
-      20,
-      (gRect.height - gapPx * Math.max(0, maxRow - 1)) / Math.max(1, maxRow)
-    );
+    const canvasW = Math.max(stageSize.w, ...activeIds.map((k) => workspace.blocks[k].x + workspace.blocks[k].w));
+    const canvasH = Math.max(stageSize.h, ...activeIds.map((k) => workspace.blocks[k].y + workspace.blocks[k].h));
 
-    setDrag({
-      mode,
+    setInter({
+      kind,
       id,
       startClientX: e.clientX,
       startClientY: e.clientY,
       moved: false,
-      origX: vr.x,
-      origY: vr.y,
-      origW: vr.w,
-      origH: vr.h,
-      targetX: vr.x,
-      targetY: vr.y,
-      targetW: vr.w,
-      targetH: vr.h,
-      colPx,
-      rowPx,
+      orig: { x: b.x, y: b.y, w: b.w, h: b.h },
+      cur: { x: b.x, y: b.y, w: b.w, h: b.h },
+      guideX: null,
+      guideY: null,
+      scaleX,
+      scaleY,
+      canvasW,
+      canvasH,
     });
   };
 
   useEffect(() => {
-    if (!drag) return;
-    const doc = internalGridRef.current?.ownerDocument || document;
+    if (!inter) return;
+    const doc = stageRef.current?.ownerDocument || document;
     const win = doc.defaultView || window;
 
     const handleMove = (ev: PointerEvent) => {
-      const cur = dragRef.current;
-      if (!cur) return;
-      const dist = Math.hypot(ev.clientX - cur.startClientX, ev.clientY - cur.startClientY);
-      const moved = cur.moved || dist >= 4;
-      const dxCells = Math.round((ev.clientX - cur.startClientX) / (cur.colPx + dragCtxRef.current.gapPx));
-      const dyCells = Math.round((ev.clientY - cur.startClientY) / (cur.rowPx + dragCtxRef.current.gapPx));
+      const st = interRef.current;
+      const ctx = interCtxRef.current;
+      if (!st) return;
 
-      if (cur.mode === 'move') {
-        const nextX = clampNum(cur.origX + dxCells, 0, CCP_GRID_COLS - cur.origW);
-        const nextY = Math.max(0, cur.origY + dyCells);
-        setDrag((p) => (p ? { ...p, moved, targetX: nextX, targetY: nextY } : null));
+      const dist = Math.hypot(ev.clientX - st.startClientX, ev.clientY - st.startClientY);
+      const moved = st.moved || dist >= 4;
+      const dx = (ev.clientX - st.startClientX) / (st.scaleX || 1);
+      const dy = (ev.clientY - st.startClientY) / (st.scaleY || 1);
+
+      const others: PixelRect[] = ctx.activeIds
+        .filter((k) => k !== st.id)
+        .map((k) => ctx.workspace.blocks[k]);
+
+      if (st.kind === 'move') {
+        const snap = snapMoveRect(
+          st.orig.x + dx,
+          st.orig.y + dy,
+          st.orig.w,
+          st.orig.h,
+          others,
+          st.canvasW,
+          st.canvasH
+        );
+        setInter((p) =>
+          p
+            ? {
+                ...p,
+                moved,
+                cur: { x: snap.x, y: snap.y, w: snap.w, h: snap.h },
+                guideX: snap.guideX,
+                guideY: snap.guideY,
+              }
+            : null
+        );
       } else {
-        const nextW =
-          cur.mode === 'resize-s'
-            ? cur.origW
-            : clampNum(cur.origW + dxCells, CCP_MIN_W, CCP_GRID_COLS - cur.origX);
-        const nextH =
-          cur.mode === 'resize-e'
-            ? cur.origH
-            : clampNum(cur.origH + dyCells, CCP_MIN_H, CCP_MAX_H);
-        setDrag((p) => (p ? { ...p, moved, targetW: nextW, targetH: nextH } : null));
+        const snap = snapResizeRect(
+          st.kind,
+          st.orig,
+          dx,
+          dy,
+          others,
+          st.canvasW,
+          st.canvasH
+        );
+        setInter((p) =>
+          p
+            ? {
+                ...p,
+                moved,
+                cur: { x: snap.x, y: snap.y, w: snap.w, h: snap.h },
+                guideX: snap.guideX,
+                guideY: snap.guideY,
+              }
+            : null
+        );
       }
     };
 
     const handleUp = () => {
-      const cur = dragRef.current;
-      const ctx = dragCtxRef.current;
-      setDrag(null);
-      if (!cur) return;
-      if (cur.moved || cur.mode !== 'move') {
+      const st = interRef.current;
+      const ctx = interCtxRef.current;
+      setInter(null);
+      if (!st) return;
+
+      if (st.moved || st.kind !== 'move') {
         suppressClickUntilRef.current = Date.now() + 300;
       }
-      if (!cur.moved && cur.mode === 'move') {
-        return;
-      }
-      if (cur.mode === 'move') {
-        if (cur.targetX !== cur.origX || cur.targetY !== cur.origY) {
-          ctx.onUpdateWorkspace({
-            ...ctx.workspace,
-            blocks: moveBlockInMap(ctx.workspace.blocks, ctx.activeIds, cur.id, cur.targetX, cur.targetY),
-          });
-        }
-      } else if (cur.targetW !== cur.origW || cur.targetH !== cur.origH) {
-        ctx.onUpdateWorkspace({
-          ...ctx.workspace,
-          blocks: resizeBlockInMap(ctx.workspace.blocks, ctx.activeIds, cur.id, cur.targetW, cur.targetH),
-        });
-      }
+      if (!st.moved && st.kind === 'move') return;
+
+      const changed =
+        st.cur.x !== st.orig.x ||
+        st.cur.y !== st.orig.y ||
+        st.cur.w !== st.orig.w ||
+        st.cur.h !== st.orig.h;
+
+      if (!changed) return;
+
+      const updatedBlocks = {
+        ...ctx.workspace.blocks,
+        [st.id]: {
+          ...ctx.workspace.blocks[st.id],
+          x: st.cur.x,
+          y: st.cur.y,
+          w: st.cur.w,
+          h: st.cur.h,
+        },
+      };
+      ctx.onUpdateWorkspace({
+        ...ctx.workspace,
+        blocks: resolvePixelOverlaps(updatedBlocks, st.id, st.canvasW),
+      });
     };
 
     win.addEventListener('pointermove', handleMove);
@@ -248,9 +308,16 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       win.removeEventListener('pointerup', handleUp);
       win.removeEventListener('pointercancel', handleUp);
     };
-  }, [Boolean(drag)]);
+  }, [Boolean(inter)]);
 
-  // Filtered rows per block (driven exclusively by clean block detail settings)
+  const currentCenterSummary = useMemo(() => {
+    if (centerDetail?.summary) return centerDetail.summary;
+    if (selectedCenter && summary) {
+      return summary.centers.find((c) => c.customerName === selectedCenter) || null;
+    }
+    return null;
+  }, [centerDetail, selectedCenter, summary]);
+
   const filteredCenters = useMemo(() => {
     const cfg = workspace.blocks.centers;
     const list = [...(summary?.centers || [])];
@@ -315,7 +382,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     return (
       <div
         className="ccp-widget-titlebar"
-        onPointerDown={(e) => beginDrag(e, b.id, 'move')}
+        onPointerDown={(e) => beginInteraction(e, b.id, 'move')}
         title="드래그하여 이동 · 클릭하여 세부 설정"
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
@@ -344,13 +411,15 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
   };
 
   const renderResizeHandles = (id: CcpBlockId) =>
-    isLocked ? null : (
-      <>
-        <div className="ccp-resize-e" onPointerDown={(e) => beginDrag(e, id, 'resize-e')} />
-        <div className="ccp-resize-s" onPointerDown={(e) => beginDrag(e, id, 'resize-s')} />
-        <div className="ccp-resize-se" onPointerDown={(e) => beginDrag(e, id, 'resize-se')} />
-      </>
-    );
+    isLocked || layoutMode !== 'free'
+      ? null
+      : ALL_RESIZE_HANDLES.map((h) => (
+          <div
+            key={h}
+            className={`ccp-rh-${h}`}
+            onPointerDown={(e) => beginInteraction(e, id, h)}
+          />
+        ));
 
   const cs = currentCenterSummary;
   const gt = summary?.globalTotals;
@@ -470,7 +539,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
             <table className="data-table centered">
               <thead>
                 <tr>
-                  {show.customerName && <th>센터명</th>}
+                  {show.customerName && <th style={{ textAlign: 'left' }}>센터명</th>}
                   {show.primaryAgentGroup && <th>대표그룹</th>}
                   {show.loggedInAgents && <th>로그인</th>}
                   {show.waitAgents && <th>대기</th>}
@@ -579,7 +648,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                   <tr>
                     {show.objectType && <th>구분</th>}
                     {show.objectId && <th>ID</th>}
-                    {show.label && <th>오브젝트</th>}
+                    {show.label && <th style={{ textAlign: 'left' }}>오브젝트</th>}
                     {show.waitingCalls && <th>대기호</th>}
                     {show.maxWait && <th>최장대기</th>}
                     {show.enteredCalls && <th>인입</th>}
@@ -745,7 +814,6 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       );
     }
 
-    // sla block
     return (
       <div className="ccp-widget-body">
         {!cs ? (
@@ -807,18 +875,69 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     );
   };
 
+  // Fixed responsive CSS Grid mode for the main portal CCP tab
+  if (layoutMode === 'portal-grid') {
+    const portalGridMap: Record<CcpBlockId, { col: string; row: string }> = !selectedCenter
+      ? {
+          kpi: { col: '1 / span 12', row: '1 / span 2' },
+          centers: { col: '1 / span 12', row: '3 / span 9' },
+          queues: { col: '1 / span 6', row: '3 / span 5' },
+          agents: { col: '7 / span 6', row: '3 / span 5' },
+          calls: { col: '1 / span 6', row: '8 / span 4' },
+          sla: { col: '7 / span 6', row: '8 / span 4' },
+        }
+      : {
+          kpi: { col: '1 / span 12', row: '1 / span 2' },
+          centers: { col: '1 / span 12', row: '3 / span 8' },
+          queues: { col: '1 / span 6', row: '3 / span 5' },
+          agents: { col: '7 / span 6', row: '3 / span 5' },
+          calls: { col: '1 / span 6', row: '8 / span 4' },
+          sla: { col: '7 / span 6', row: '8 / span 4' },
+        };
+
+    return (
+      <div
+        className="ccp-portal-grid"
+        style={{
+          gridTemplateRows: 'repeat(11, minmax(22px, 1fr))',
+        }}
+      >
+        {activeIds.map((id) => {
+          const b = workspace.blocks[id];
+          const pos = portalGridMap[id];
+          return (
+            <div
+              key={id}
+              className="ccp-widget-card is-locked"
+              style={
+                {
+                  position: 'relative',
+                  gridColumn: pos.col,
+                  gridRow: pos.row,
+                  '--ccp-font': `${fontFor(b)}px`,
+                } as React.CSSProperties
+              }
+            >
+              {renderChromeHeader(b)}
+              {renderBlockBody(b)}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Free Magnetic-Snap Pixel Canvas for Widget Window
   if (activeIds.length === 0) {
     return (
       <div
-        ref={setGridRef}
-        className="card"
+        ref={setStageRef}
+        className="ccp-canvas-stage card"
         style={{
-          flex: 1,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           color: 'var(--muted)',
-          position: 'relative',
         }}
       >
         {externalDropPreview ? (
@@ -831,53 +950,57 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
   }
 
   return (
-    <div
-      ref={setGridRef}
-      className="ccp-widget-grid"
-      style={{
-        gap: gapPx,
-        gridTemplateRows: workspace.fillWindow ? `repeat(${maxRow}, minmax(16px, 1fr))` : undefined,
-        gridAutoRows: workspace.fillWindow ? undefined : '40px',
-      }}
-    >
-      {drag && (
+    <div ref={setStageRef} className="ccp-canvas-stage">
+      {/* Live Magnetic Alignment Guides */}
+      {inter?.guideX !== null && inter?.guideX !== undefined && (
         <div
-          className="ccp-drop-ghost"
-          style={{
-            gridColumn: `${drag.targetX + 1} / span ${drag.targetW}`,
-            gridRow: `${drag.targetY + 1} / span ${drag.targetH}`,
-          }}
-        >
-          {drag.mode === 'move'
-            ? `${drag.targetX + 1}열, ${drag.targetY + 1}행`
-            : `${drag.targetW} × ${drag.targetH}`}
-        </div>
+          className="ccp-snap-guide-v"
+          style={{ left: Math.round(inter.guideX * scaleX) }}
+        />
+      )}
+      {inter?.guideY !== null && inter?.guideY !== undefined && (
+        <div
+          className="ccp-snap-guide-h"
+          style={{ top: Math.round(inter.guideY * scaleY) }}
+        />
       )}
 
+      {/* Drop Preview when dragging from Bottom Tray */}
       {externalDropPreview && (
         <div
           className="ccp-drop-ghost"
           style={{
-            gridColumn: `${externalDropPreview.x + 1} / span ${externalDropPreview.w}`,
-            gridRow: `${externalDropPreview.y + 1} / span ${externalDropPreview.h}`,
+            left: Math.round(externalDropPreview.x * scaleX),
+            top: Math.round(externalDropPreview.y * scaleY),
+            width: Math.max(80, Math.round(externalDropPreview.w * scaleX)),
+            height: Math.max(40, Math.round(externalDropPreview.h * scaleY)),
           }}
         >
-          여기에 추가 ({externalDropPreview.w}×{externalDropPreview.h})
+          여기에 추가
         </div>
       )}
 
       {activeIds.map((id) => {
         const b = workspace.blocks[id];
-        const vr = rects.get(id) || { x: b.x, y: b.y, w: b.w, h: b.h };
-        const isDragging = drag?.id === id;
+        const isInteracting = inter?.id === id;
+        const rect = isInteracting ? inter.cur : b;
+
+        const left = Math.round(rect.x * scaleX);
+        const top = Math.round(rect.y * scaleY);
+        const width = Math.max(80, Math.round(rect.w * scaleX));
+        const height = Math.max(40, Math.round(rect.h * scaleY));
+
         return (
           <div
             key={id}
-            className={`ccp-widget-card ${isLocked ? 'is-locked' : 'is-editable'} ${isDragging ? 'is-dragging' : ''}`}
+            className={`ccp-widget-card ${isLocked ? 'is-locked' : 'is-editable'} ${isInteracting ? 'is-dragging' : ''}`}
             style={
               {
-                gridColumn: `${vr.x + 1} / span ${vr.w}`,
-                gridRow: `${vr.y + 1} / span ${vr.h}`,
+                position: 'absolute',
+                left,
+                top,
+                width,
+                height,
                 '--ccp-font': `${fontFor(b)}px`,
               } as React.CSSProperties
             }
@@ -886,7 +1009,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                 ? (e) => {
                     if (Date.now() < suppressClickUntilRef.current) return;
                     const tgt = e.target as HTMLElement | null;
-                    if (tgt?.closest('.ccp-widget-remove-btn, .ccp-resize-e, .ccp-resize-s, .ccp-resize-se')) {
+                    if (tgt?.closest('.ccp-widget-remove-btn, [class^="ccp-rh-"]')) {
                       return;
                     }
                     onBlockActivate?.(id);
@@ -905,6 +1028,22 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
             {renderChromeHeader(b)}
             {renderBlockBody(b)}
             {renderResizeHandles(id)}
+
+            {isInteracting && inter.kind !== 'move' && (
+              <div
+                className="chip mono"
+                style={{
+                  position: 'absolute',
+                  bottom: 6,
+                  right: 16,
+                  zIndex: 35,
+                  pointerEvents: 'none',
+                  fontSize: 10.5,
+                }}
+              >
+                {rect.w} × {rect.h}
+              </div>
+            )}
           </div>
         );
       })}

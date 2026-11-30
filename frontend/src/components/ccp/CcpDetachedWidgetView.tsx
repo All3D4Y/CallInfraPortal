@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Lock, Minus, Plus, Unlock } from 'lucide-react';
+import { Lock, Maximize2, Minus, Plus, Unlock } from 'lucide-react';
 import {
   CcpBlockId,
   CcpCenterDetailDto,
@@ -9,10 +9,16 @@ import {
 import {
   CCP_BLOCK_META,
   CCP_BLOCK_ORDER,
-  CCP_GRID_COLS,
+  CCP_CANVAS_DEFAULT_H,
+  CCP_CANVAS_DEFAULT_W,
+  CCP_MIN_H,
+  CCP_MIN_W,
   addBlockToWorkspace,
   clampNum,
+  computeWhitespacePreservingScale,
+  fitBlocksToCanvas,
   getVisibleBlockIds,
+  snapMoveRect,
 } from '../../utils/ccpGridLayout';
 import { UserPreferences } from '../../utils/userPrefs';
 import { CcpWidgetCanvas } from './CcpWidgetCanvas';
@@ -57,7 +63,11 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
   onSavePrefs,
 }) => {
   const shellRef = useRef<HTMLDivElement | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageSizeRef = useRef<{ w: number; h: number }>({
+    w: CCP_CANVAS_DEFAULT_W,
+    h: CCP_CANVAS_DEFAULT_H,
+  });
 
   const [hovered, setHovered] = useState(false);
   const [detailBlockId, setDetailBlockId] = useState<CcpBlockId | null>(null);
@@ -81,7 +91,6 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
     });
   };
 
-  // Clear hover reliably when mouse leaves PiP / Popup document
   useEffect(() => {
     const doc = shellRef.current?.ownerDocument;
     if (!doc) return;
@@ -94,7 +103,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
   trayDragCtxRef.current = { ws, handleUpdateWorkspace };
 
   const computeDropSlot = (id: CcpBlockId, clientX: number, clientY: number) => {
-    const gEl = gridRef.current;
+    const gEl = stageRef.current;
     if (!gEl) return null;
     const rect = gEl.getBoundingClientRect();
     if (
@@ -105,14 +114,25 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
     ) {
       return null;
     }
-    const blockCfg = trayDragCtxRef.current.ws.blocks[id];
-    const w = id === 'kpi' ? 12 : clampNum(blockCfg.w || 6, 4, 12);
-    const h = id === 'kpi' ? 2 : clampNum(blockCfg.h || 5, 3, 10);
-    const relX = (clientX - rect.left) / Math.max(1, rect.width);
-    const relY = (clientY - rect.top) / Math.max(1, rect.height);
-    const x = clampNum(Math.floor(relX * CCP_GRID_COLS - w / 2), 0, CCP_GRID_COLS - w);
-    const y = Math.max(0, Math.floor(relY * 8));
-    return { x, y, w, h };
+
+    const curWs = trayDragCtxRef.current.ws;
+    const visIds = getVisibleBlockIds(curWs.blocks);
+    const { scaleX, scaleY } = computeWhitespacePreservingScale(
+      curWs.blocks,
+      visIds,
+      rect.width,
+      rect.height
+    );
+
+    const cfg = curWs.blocks[id];
+    const w = Math.max(CCP_MIN_W, Math.min(rect.width, id === 'kpi' ? rect.width : cfg.w || 350));
+    const h = Math.max(CCP_MIN_H, Math.min(rect.height, id === 'kpi' ? 72 : cfg.h || 220));
+    const rawX = (clientX - rect.left) / (scaleX || 1) - w / 2;
+    const rawY = (clientY - rect.top) / (scaleY || 1) - 16;
+
+    const others = visIds.map((k) => curWs.blocks[k]);
+    const snap = snapMoveRect(rawX, rawY, w, h, others, rect.width, rect.height);
+    return { x: snap.x, y: snap.y, w: snap.w, h: snap.h };
   };
 
   useEffect(() => {
@@ -131,13 +151,13 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
     const onUp = (ev: PointerEvent) => {
       const cur = trayDragRef.current;
       const ctx = trayDragCtxRef.current;
+      const sz = stageSizeRef.current;
       setTrayDrag(null);
       if (!cur) return;
       if (!cur.moved) {
-        // Click -> auto-place into best fit in canvas
         ctx.handleUpdateWorkspace({
           ...ctx.ws,
-          blocks: addBlockToWorkspace(ctx.ws.blocks, cur.id),
+          blocks: addBlockToWorkspace(ctx.ws.blocks, cur.id, undefined, undefined, sz.w, sz.h),
         });
         return;
       }
@@ -145,7 +165,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
       if (slot) {
         ctx.handleUpdateWorkspace({
           ...ctx.ws,
-          blocks: addBlockToWorkspace(ctx.ws.blocks, cur.id, slot.x, slot.y),
+          blocks: addBlockToWorkspace(ctx.ws.blocks, cur.id, slot.x, slot.y, sz.w, sz.h),
         });
       }
     };
@@ -170,7 +190,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* LOCKED VIEW MODE: Top bar completely hidden; hover-only minimal unlock button */}
+      {/* LOCKED VIEW MODE: Top bar hidden; hover-only unlock trigger */}
       {isLocked && (
         <div className="ccp-floating-lock">
           <button
@@ -185,7 +205,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* UNLOCKED EDIT MODE: Minimal Top Bar (Center + Font + Lock) */}
+      {/* UNLOCKED EDIT MODE: Minimal Top Bar */}
       {!isLocked && (
         <div
           style={{
@@ -233,7 +253,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
             <button
               type="button"
               className="btn xs"
-              title="전체 폰트 작게"
+              title="위젯 창 폰트 작게 (CCP 메뉴에 영향 없음)"
               onClick={() =>
                 handleUpdateWorkspace({ ...ws, fontSizePx: clampNum(ws.fontSizePx - 1, 8, 24) })
               }
@@ -244,13 +264,29 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
             <button
               type="button"
               className="btn xs"
-              title="전체 폰트 크게"
+              title="위젯 창 폰트 크게 (CCP 메뉴에 영향 없음)"
               onClick={() =>
                 handleUpdateWorkspace({ ...ws, fontSizePx: clampNum(ws.fontSizePx + 1, 8, 24) })
               }
             >
               <Plus size={10} />
             </button>
+
+            <button
+              type="button"
+              className="btn xs"
+              title="현재 창 크기에 여백 없이 꽉 채우기"
+              onClick={() => {
+                const sz = stageSizeRef.current;
+                handleUpdateWorkspace({
+                  ...ws,
+                  blocks: fitBlocksToCanvas(ws.blocks, sz.w, sz.h),
+                });
+              }}
+            >
+              <Maximize2 size={10} /> 창 맞춤
+            </button>
+
             <button
               type="button"
               className="btn xs primary"
@@ -263,7 +299,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Upper Widget Canvas (Fills 100% of available window rectangle) */}
+      {/* Upper Magnetic-Snap Widget Canvas */}
       <div
         style={{
           flex: 1,
@@ -284,9 +320,13 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
           warnWaitCount={warnWaitCount}
           warnWaitSec={warnWaitSec}
           warnSla={warnSla}
+          layoutMode="free"
           allowCenterRowClick={false}
-          gridContainerRef={gridRef}
+          gridContainerRef={stageRef}
           externalDropPreview={trayDrag?.preview || null}
+          onStageResize={(sz) => {
+            stageSizeRef.current = sz;
+          }}
           onSelectCenter={onSelectCenter}
           onUpdateWorkspace={handleUpdateWorkspace}
           onBlockActivate={(id) => setDetailBlockId(id)}
@@ -297,7 +337,7 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
       {!isLocked && (
         <div className="ccp-block-tray">
           <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-            {unplacedIds.length > 0 ? '추가할 지표 (클릭/드래그):' : '지표 클릭 시 열·행·폰트 설정'}
+            {unplacedIds.length > 0 ? '추가할 지표 (클릭/드래그):' : '테두리 8방향 크기조절 · 타이틀바 스냅 이동 · 클릭 시 열/행 설정'}
           </span>
           {unplacedIds.map((id) => (
             <div
