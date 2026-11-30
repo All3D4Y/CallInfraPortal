@@ -269,20 +269,12 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
 
           {selectedCenter && (
             <>
-              <select
-                className="select sm"
-                style={{ width: 220 }}
-                value={selectedCenter}
-                onChange={(e) => setSelectedCenter(e.target.value)}
-                disabled={allowedCustomers.length <= 1 && Boolean(selectedCenter)}
-              >
-                {allowedCustomers.length !== 1 && <option value="">-- 센터 선택 --</option>}
-                {allowedCustomers.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name} {c.floor ? `(${c.floor})` : ''}
-                  </option>
-                ))}
-              </select>
+              <span className="pill neutral" style={{ fontWeight: 700, fontSize: 12 }}>
+                {selectedCenter}
+                {allowedCustomers.find((c) => c.name === selectedCenter)?.floor
+                  ? ` (${allowedCustomers.find((c) => c.name === selectedCenter)?.floor})`
+                  : ''}
+              </span>
 
               {allowedCustomers.length > 1 && (
                 <button
@@ -344,7 +336,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                 <Loader2 size={17} className="spin" style={{ color: 'var(--primary)' }} />
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>
-                  Config Server에서 &apos;{selectedCenter}&apos; Agent Group · Person 조회 중...
+                  &apos;{selectedCenter}&apos; 상담사 그룹 목록 조회 중...
                 </span>
               </div>
               <div className="prov-busy-progress-track">
@@ -356,10 +348,10 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
           <>
             <div className="card prov-step-card" style={{ marginTop: 24, textAlign: 'center', padding: 28 }}>
               <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>
-                &apos;{workspace.customer}&apos; 센터에 매핑된 Agent Group이 없습니다.
+                &apos;{workspace.customer}&apos; 센터에 등록된 Agent Group이 없습니다.
               </div>
               <div style={{ color: 'var(--muted)', fontSize: 12.5 }}>
-                Genesys Configuration Manager (`Agent Groups`) 폴더 구성 또는 센터명을 확인해 주세요.
+                센터 설정 또는 그룹 구성을 확인해 주세요.
               </div>
             </div>
             {allowedCustomers.length > 1 && (
@@ -466,7 +458,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                     onClick={() => toggleGroupExpand(g)}
                     title={
                       g.virtualGroup
-                        ? `가상 그룹(${g.virtualReason || 'VGSL 규칙'})은 정적 상담사 배정을 지원하지 않습니다.`
+                        ? '규칙으로 자동 구성되는 가상 그룹은 수동 배정을 지원하지 않습니다.'
                         : isExpanded
                         ? '클릭하여 접기'
                         : '클릭하여 펼쳐서 상담사 배정'
@@ -483,11 +475,10 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                         )}
                       </span>
                       <span className="ag-group-name">{g.name}</span>
-                      {g.shortFolder && <span className="chip">{g.shortFolder}</span>}
                       {g.state === 'CFGDisabled' && <span className="pill warn">비활성</span>}
                       {g.virtualGroup && (
                         <span className="pill" title={g.virtualReason}>
-                          가상 그룹 · 규칙 기반(배정 불가)
+                          가상 그룹 (배정 불가)
                         </span>
                       )}
                     </div>
@@ -536,7 +527,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                           <div className="ag-pane-head">
                             <span className="ag-pane-title">
                               <UserCheck size={13} style={{ color: 'var(--oxe)' }} />
-                              배정된 상담사 (Shortcut · {curSet.size}명)
+                              배정된 상담사 ({curSet.size}명)
                             </span>
                             {curSet.size > 0 && (
                               <button
@@ -750,7 +741,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <strong style={{ fontSize: 12.5 }}>변경 사항:</strong>
                               {addedIds.length > 0 && (
-                                <span className="pill ok">+{addedIds.length}명 Shortcut 추가</span>
+                                <span className="pill ok">+{addedIds.length}명 추가</span>
                               )}
                               {removedIds.length > 0 && (
                                 <span className="pill err">-{removedIds.length}명 해제</span>
@@ -773,11 +764,11 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                               >
                                 {isSaving ? (
                                   <>
-                                    <Loader2 size={12} className="spin" /> 반영 중...
+                                    <Loader2 size={12} className="spin" /> 저장 중...
                                   </>
                                 ) : (
                                   <>
-                                    <Save size={12} /> Config Server 반영
+                                    <Save size={12} /> 변경사항 저장
                                   </>
                                 )}
                               </button>
@@ -794,7 +785,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                           <div className="ag-save-done">
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
                               <CheckCircle2 size={16} />
-                              <span>Config Server 반영 ---완료됨</span>
+                              <span>저장 ---완료됨</span>
                               <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
                                 ({lastSavedByGroup[g.dbid]})
                               </span>

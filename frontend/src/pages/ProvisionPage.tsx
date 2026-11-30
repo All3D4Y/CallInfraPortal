@@ -6,12 +6,10 @@ import {
   CheckCircle2,
   Copy,
   Edit3,
-  FolderCog,
   Loader2,
   Play,
   RotateCcw,
   Search,
-  Server,
   Settings,
   Terminal,
   Trash2,
@@ -294,26 +292,6 @@ export const ProvisionPage: React.FC<Props> = ({
 
   // Step 1: Center
   const [selectedCustomerName, setSelectedCustomerName] = useState('');
-  const [showCenterPaths, setShowCenterPaths] = useState(false);
-  const centerPathsRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!showCenterPaths) return;
-    const handleDown = (e: MouseEvent) => {
-      if (centerPathsRef.current && !centerPathsRef.current.contains(e.target as Node)) {
-        setShowCenterPaths(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowCenterPaths(false);
-    };
-    document.addEventListener('mousedown', handleDown);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleDown);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [showCenterPaths]);
 
   // OXE SSH live config status
   const [sshStatus, setSshStatus] = useState<OxeSshStatusResponse | null>(null);
@@ -329,7 +307,6 @@ export const ProvisionPage: React.FC<Props> = ({
   const [profExt, setProfExt] = useState('31090');
   const [profLogin, setProfLogin] = useState('71090');
   const [nodeNumber, setNodeNumber] = useState('1');
-  const [editOxeParams, setEditOxeParams] = useState(false);
 
   // Step 3: Workflow State
   const [flow, setFlow] = useState<FlowMode>('input');
@@ -450,7 +427,6 @@ export const ProvisionPage: React.FC<Props> = ({
     setDelCmDoneSummary(null);
     setDelPbxDoneSummary(null);
     setManualDeleteScript('');
-    setEditOxeParams(false);
     setScopedCreatePlan(null);
     setScopedDeletePlan(null);
     setLookupPartialModal(null);
@@ -483,7 +459,6 @@ export const ProvisionPage: React.FC<Props> = ({
   // Sync preset & reset flow when center changes
   useEffect(() => {
     resetWorkflowState();
-    setShowCenterPaths(false);
     if (!selectedCustomer) {
       setPresetIdx('');
       return;
@@ -651,13 +626,12 @@ export const ProvisionPage: React.FC<Props> = ({
     const targetUnified = [...targetPbxDn, ...targetPbxCti].join(' ');
 
     if (targetPbxCti.length > 0 && (!entityNo.trim() || !agentPg.trim())) {
-      setEditOxeParams(true);
       notify('CTI(7XXXX) 생성을 위해 Entity NO와 Agent PG를 입력하세요.', 'warn');
       return;
     }
 
     setBusy(true);
-    setBusyLabel('PBX (OXE) 생성 스크립트 자동 전송 중...');
+    setBusyLabel('PBX 생성 요청 중...');
     try {
       const res = await api.executeOxePbx({
         mode: 'create',
@@ -677,7 +651,7 @@ export const ProvisionPage: React.FC<Props> = ({
         const parts: string[] = [];
         if (res.dnList.length > 0) parts.push(`내선 ${res.dnList.length}건`);
         if (res.ctiList.length > 0) parts.push(`CTI ${res.ctiList.length}건`);
-        setPbxDoneSummary(`${parts.join(' · ')} (${res.nodeLabel || 'OXE SSH'})`);
+        setPbxDoneSummary(parts.join(' · ') || '완료');
         if (
           scopedCreatePlan &&
           scopedCreatePlan.dnAgentDnList.length === 0 &&
@@ -707,7 +681,6 @@ export const ProvisionPage: React.FC<Props> = ({
     const targetPbxDn = scopedCreatePlan ? scopedCreatePlan.pbxDnList : parsed.dnList;
     const targetPbxCti = scopedCreatePlan ? scopedCreatePlan.pbxCtiList : parsed.ctiList;
     if (targetPbxCti.length > 0 && (!entityNo.trim() || !agentPg.trim())) {
-      setEditOxeParams(true);
       notify('CTI(7XXXX) 생성을 위해 Entity NO와 Agent PG를 입력하세요.', 'warn');
       return;
     }
@@ -840,20 +813,18 @@ export const ProvisionPage: React.FC<Props> = ({
       const allResults: BatchActionItemResult[] = [];
       let totalCreated = 0;
       let totalFailed = 0;
-      let totalElapsed = 0;
       let allOk = true;
       for (const b of batches) {
         const res = await api.createBatch(b);
         if (res.results) allResults.push(...res.results);
         totalCreated += res.createdCount || 0;
         totalFailed += res.failedCount || 0;
-        totalElapsed += res.elapsedSeconds || 0;
         if (!res.ok) allOk = false;
       }
 
       setCmActionResults(allResults);
       if (allOk && totalFailed === 0) {
-        setCmDoneSummary(`생성 ${totalCreated}건 (${totalElapsed.toFixed(2)}초)`);
+        setCmDoneSummary(`생성 ${totalCreated}건`);
         notify(`Genesys Config 생성 완료 (${totalCreated}건)`, 'ok');
       } else {
         notify(`Config 생성 중 일부 실패 (${totalFailed}건)`, 'err');
@@ -942,7 +913,9 @@ export const ProvisionPage: React.FC<Props> = ({
           notify(`Config 삭제 중 오류(${cmRes.failedCount}건)가 발생해 PBX 삭제를 중단했습니다.`, 'err');
           return;
         }
-        setDelCmDoneSummary(`삭제 ${cmRes.deletedCount}건 · 건너뜀 ${cmRes.skippedCount}건 (${cmRes.elapsedSeconds}초)`);
+        setDelCmDoneSummary(
+          cmRes.deletedCount > 0 ? `삭제 ${cmRes.deletedCount}건` : '선택 항목 없음 (건너뜀)'
+        );
       } else {
         setDelCmDoneSummary('선택 항목 없음 (건너뜀)');
       }
@@ -952,7 +925,7 @@ export const ProvisionPage: React.FC<Props> = ({
         setDelPbxDoneSummary('PBX 미존재 — 삭제 건너뜀');
         notify('조회된 Config 항목 삭제가 완료되었습니다 (PBX 미존재).', 'ok');
       } else {
-        setBusyLabel('2/2 PBX (OXE) 삭제 실행 중...');
+        setBusyLabel('2/2 PBX 삭제 실행 중...');
         const oxeRes = await api.executeOxePbx({
           mode: 'delete',
           customerName: selectedCustomer.name,
@@ -967,7 +940,7 @@ export const ProvisionPage: React.FC<Props> = ({
           const parts: string[] = [];
           if (oxeRes.dnList.length > 0) parts.push(`내선 ${oxeRes.dnList.length}건`);
           if (oxeRes.ctiList.length > 0) parts.push(`CTI ${oxeRes.ctiList.length}건`);
-          setDelPbxDoneSummary(`${parts.join(' · ')} (${oxeRes.nodeLabel || 'OXE SSH'})`);
+          setDelPbxDoneSummary(parts.join(' · ') || '완료');
           notify('Config 및 PBX 삭제가 모두 완료되었습니다.', 'ok');
         } else if (oxeRes.executionMode === 'MANUAL_COPY' && oxeRes.script) {
           setManualDeleteScript(oxeRes.script);
@@ -1249,10 +1222,8 @@ export const ProvisionPage: React.FC<Props> = ({
     }
   };
 
-  const activePreset = useMemo(() => {
-    const idx = parseInt(presetIdx, 10);
-    return selectedCustomer?.oxePresets?.[idx] || selectedCustomer?.oxePresets?.[0] || null;
-  }, [selectedCustomer, presetIdx]);
+  const formatCategoryLabel = (cat: string) =>
+    cat === 'ACD Position (DN)' ? 'ACD Position' : cat;
 
   const isFlowCompleted =
     (flow === 'create' && Boolean(pbxDoneSummary && cmDoneSummary)) ||
@@ -1292,22 +1263,10 @@ export const ProvisionPage: React.FC<Props> = ({
 
           {selectedCustomer && (
             <>
-              <select
-                className="select sm"
-                style={{ width: 220 }}
-                value={selectedCustomerName}
-                onChange={(e) => setSelectedCustomerName(e.target.value)}
-                disabled={allowedCustomers.length <= 1 || flow !== 'input'}
-              >
-                {allowedCustomers.length !== 1 && (
-                  <option value="">-- 센터 선택 ({allowedCustomers.length}개) --</option>
-                )}
-                {allowedCustomers.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name} {c.floor ? `(${c.floor})` : ''}
-                  </option>
-                ))}
-              </select>
+              <span className="pill neutral" style={{ fontWeight: 700, fontSize: 12 }}>
+                {selectedCustomer.name}
+                {selectedCustomer.floor ? ` (${selectedCustomer.floor})` : ''}
+              </span>
 
               {allowedCustomers.length > 1 && (
                 <button
@@ -1320,55 +1279,11 @@ export const ProvisionPage: React.FC<Props> = ({
                   <ArrowLeft size={13} /> 센터 선택으로
                 </button>
               )}
-
-              <div className="prov-path-anchor" ref={centerPathsRef}>
-                <button
-                  type="button"
-                  className={`btn xs ${showCenterPaths ? 'primary' : ''}`}
-                  onClick={() => setShowCenterPaths((v) => !v)}
-                >
-                  <FolderCog size={12} />
-                  <span>센터 경로</span>
-                </button>
-
-                {showCenterPaths && (
-                  <div className="prov-path-bubble" role="dialog" aria-label="Genesys Config 저장 경로">
-                    <span className="prov-path-bubble-arrow" aria-hidden="true" />
-                    <div className="prov-path-bubble-head">
-                      <strong>{selectedCustomer.name} — Genesys Config 저장 경로</strong>
-                      <button type="button" className="btn xs" onClick={() => setShowCenterPaths(false)}>
-                        <X size={11} /> 닫기
-                      </button>
-                    </div>
-                    <div className="prov-path-bubble-body mono">
-                      <div>• Agent DN: {(selectedCustomer.agentDn || []).join(' > ') || '-'}</div>
-                      <div>• Place: {(selectedCustomer.place || []).join(' > ') || '-'}</div>
-                      <div>• Agent Login: {(selectedCustomer.agentLogin || []).join(' > ') || '-'}</div>
-                      <div>• ACD Position: {(selectedCustomer.acdPosition || []).join(' > ') || '-'}</div>
-                    </div>
-                  </div>
-                )}
-              </div>
             </>
           )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {sshStatus && (
-            <span className={`pill ${sshReady ? 'ok' : 'warn'}`}>
-              <Server size={11} />
-              {sshReady
-                ? `OXE SSH 연결됨 (Node ${sshStatus.activeNode}: ${
-                    sshStatus.activeNode === 'B' ? sshStatus.sshHostB : sshStatus.sshHostA
-                  })`
-                : 'OXE SSH 미연동'}
-            </span>
-          )}
-          {!sshReady && onOpenInfraSettings && (
-            <button type="button" className="btn xs" onClick={onOpenInfraSettings}>
-              <Settings size={11} /> SSH 설정
-            </button>
-          )}
           {!canWrite && <span className="pill warn">조회 전용</span>}
         </div>
       </div>
@@ -1518,28 +1433,22 @@ export const ProvisionPage: React.FC<Props> = ({
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
                     <Search size={15} style={{ color: 'var(--primary)' }} />
-                    <span className="block-title">PBX · Genesys Config 통합 조회 결과</span>
+                    <span className="block-title">통합 조회 결과</span>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {pbxCheckRes && (
-                      <span className={`pill ${pbxCheckRes.ok ? 'ok' : 'warn'}`}>
-                        PBX: {pbxCheckRes.ok ? `${pbxCheckRes.nodeLabel} (${pbxCheckRes.elapsedSeconds}초)` : '조회 미완료'}
-                      </span>
-                    )}
-                    <span className={`pill ${cmCheckError ? 'err' : 'ok'}`}>
-                      Config: {cmCheckError ? '오류' : `${cmCheckRes?.findResults?.length || 0}항목`}
-                    </span>
+                    <span className="pill neutral">총 {unifiedLookupRows.length}건</span>
+                    {cmCheckError && <span className="pill err">Config 조회 오류</span>}
                   </div>
                 </div>
 
                 {pbxCheckRes && !pbxCheckRes.ok && (
                   <div className="prov-error-banner" style={{ background: 'var(--warn-bg)', borderColor: 'var(--warn-border)', color: 'var(--warn-fg)' }}>
-                    <strong>PBX(OXE) 안내:</strong> {pbxCheckRes.error}
+                    <strong>PBX 확인 안내:</strong> {pbxCheckRes.error}
                   </div>
                 )}
                 {cmCheckError && (
                   <div className="prov-error-banner">
-                    <strong>Genesys Config 오류:</strong> {cmCheckError}
+                    <strong>Config 오류:</strong> {cmCheckError}
                   </div>
                 )}
 
@@ -1549,9 +1458,9 @@ export const ProvisionPage: React.FC<Props> = ({
                       <tr>
                         <th>번호</th>
                         <th>구분</th>
-                        <th>PBX (OXE)</th>
-                        <th>Genesys Config (1차)</th>
-                        <th>Genesys Config (2차)</th>
+                        <th>PBX</th>
+                        <th>내선 / Login</th>
+                        <th>단말 / ACD</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1565,12 +1474,10 @@ export const ProvisionPage: React.FC<Props> = ({
                           </td>
                           <td>
                             {!pbxCheckRes?.ok ? (
-                              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>미조회 (SSH 필요)</span>
+                              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>확인 불가</span>
                             ) : row.pbxItem?.exists ? (
                               <span className="pill warn">
-                                사용 중 · {row.pbxItem.customerName || 'unknown'}
-                                {row.pbxItem.entityNo ? ` (E:${row.pbxItem.entityNo}` : ' ('}
-                                {row.pbxItem.pgs && row.pbxItem.pgs.length > 0 ? ` PG:${row.pbxItem.pgs.join(',')})` : ')'}
+                                사용 중{row.pbxItem.customerName ? ` · ${row.pbxItem.customerName}` : ''}
                               </span>
                             ) : (
                               <span className="pill ok">미사용</span>
@@ -1578,32 +1485,24 @@ export const ProvisionPage: React.FC<Props> = ({
                           </td>
                           <td>
                             {row.cmPrimary ? (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                <span className={`pill ${row.cmPrimary.count > 0 ? 'warn' : 'ok'}`}>
-                                  {row.cmPrimary.category}: {row.cmPrimary.count > 0 ? `존재 (${row.cmPrimary.count})` : '미사용'}
-                                </span>
-                                {row.cmPrimary.matches?.length > 0 && (
-                                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                                    {row.cmPrimary.matches.join(' | ')}
-                                  </span>
-                                )}
-                              </div>
+                              <span
+                                className={`pill ${row.cmPrimary.count > 0 ? 'warn' : 'ok'}`}
+                                title={row.cmPrimary.matches?.join('\n') || undefined}
+                              >
+                                {formatCategoryLabel(row.cmPrimary.category)}: {row.cmPrimary.count > 0 ? '존재' : '미사용'}
+                              </span>
                             ) : (
                               '-'
                             )}
                           </td>
                           <td>
                             {row.cmSecondary ? (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                <span className={`pill ${row.cmSecondary.count > 0 ? 'warn' : 'ok'}`}>
-                                  {row.cmSecondary.category}: {row.cmSecondary.count > 0 ? `존재 (${row.cmSecondary.count})` : '미사용'}
-                                </span>
-                                {row.cmSecondary.matches?.length > 0 && (
-                                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                                    {row.cmSecondary.matches.join(' | ')}
-                                  </span>
-                                )}
-                              </div>
+                              <span
+                                className={`pill ${row.cmSecondary.count > 0 ? 'warn' : 'ok'}`}
+                                title={row.cmSecondary.matches?.join('\n') || undefined}
+                              >
+                                {formatCategoryLabel(row.cmSecondary.category)}: {row.cmSecondary.count > 0 ? '존재' : '미사용'}
+                              </span>
                             ) : (
                               '-'
                             )}
@@ -1667,29 +1566,11 @@ export const ProvisionPage: React.FC<Props> = ({
                         <div className="block-title-group">
                           <span className="block-accent oxe" />
                           <Terminal size={15} />
-                          <span className="block-title">1단계 · PBX (OXE) 먼저 생성</span>
+                          <span className="block-title">1단계 · PBX 먼저 생성</span>
                         </div>
-                        <button
-                          type="button"
-                          className="btn xs"
-                          onClick={() => setEditOxeParams((v) => !v)}
-                        >
-                          <Edit3 size={11} /> {editOxeParams ? '파라미터 닫기' : 'Entity/PG 확인'}
-                        </button>
                       </div>
 
-                      <div className="prov-param-strip mono">
-                        <span>
-                          프리셋: <strong>{activePreset?.label || '기본값'}</strong> · Entity{' '}
-                          <strong>{entityNo || '미지정'}</strong> · Agent PG <strong>{agentPg || '미지정'}</strong> · Node{' '}
-                          <strong>{nodeNumber}</strong>
-                        </span>
-                        <span style={{ color: 'var(--muted)' }}>
-                          기준 Profile: 내선 {profExt} / Login {profLogin}
-                        </span>
-                      </div>
-
-                      {scopedCreatePlan && (
+                      {scopedCreatePlan ? (
                         <div className="prov-param-strip mono" style={{ borderColor: 'var(--primary)', background: 'var(--chip-bg)', color: 'var(--chip-fg)' }}>
                           <span>
                             <strong>신규 생성 대상 (기존 제외):</strong>{' '}
@@ -1698,46 +1579,38 @@ export const ProvisionPage: React.FC<Props> = ({
                             {scopedCreatePlan.pbxCtiList.length > 0 ? `CTI ${summarizeNumbers(scopedCreatePlan.pbxCtiList, 6)}` : ''}
                           </span>
                         </div>
-                      )}
-
-                      {(editOxeParams ||
-                        ((scopedCreatePlan ? scopedCreatePlan.pbxCtiList.length > 0 : parsed.ctiList.length > 0) &&
-                          (!entityNo.trim() || !agentPg.trim())) ||
-                        (selectedCustomer.oxePresets || []).length > 1) && (
-                        <div className="prov-oxe-param-grid">
-                          <div>
-                            <label className="field-label">센터 OXE 프리셋</label>
-                            <select className="select sm" value={presetIdx} onChange={(e) => applyPreset(e.target.value)}>
-                              <option value="">-- 직접 입력 --</option>
-                              {(selectedCustomer.oxePresets || []).map((p, idx) => (
-                                <option key={idx} value={String(idx)}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="field-label">Entity NO</label>
-                            <input className="input sm mono" value={entityNo} onChange={(e) => setEntityNo(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className="field-label">Agent PG</label>
-                            <input className="input sm mono" value={agentPg} onChange={(e) => setAgentPg(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className="field-label">기준 내선</label>
-                            <input className="input sm mono" value={profExt} onChange={(e) => setProfExt(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className="field-label">기준 Login</label>
-                            <input className="input sm mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className="field-label">Node</label>
-                            <input className="input sm mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
-                          </div>
+                      ) : (
+                        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                          아래 버튼을 누르면 PBX 생성 후 다음 단계(Genesys Config)로 넘어갑니다.
                         </div>
                       )}
+
+                      {(selectedCustomer.oxePresets || []).length > 1 && (
+                        <div>
+                          <label className="field-label">센터 세부 프리셋</label>
+                          <select className="select sm" value={presetIdx} onChange={(e) => applyPreset(e.target.value)}>
+                            {(selectedCustomer.oxePresets || []).map((p, idx) => (
+                              <option key={idx} value={String(idx)}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {(scopedCreatePlan ? scopedCreatePlan.pbxCtiList.length > 0 : parsed.ctiList.length > 0) &&
+                        (!entityNo.trim() || !agentPg.trim()) && (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                            <div>
+                              <label className="field-label">Entity NO (미등록 센터 필수)</label>
+                              <input className="input sm mono" value={entityNo} onChange={(e) => setEntityNo(e.target.value)} />
+                            </div>
+                            <div>
+                              <label className="field-label">Agent PG (미등록 센터 필수)</label>
+                              <input className="input sm mono" value={agentPg} onChange={(e) => setAgentPg(e.target.value)} />
+                            </div>
+                          </div>
+                        )}
 
                       {pbxExecRes && !pbxExecRes.ok && (
                         <div className="prov-error-banner">
@@ -2023,7 +1896,7 @@ export const ProvisionPage: React.FC<Props> = ({
                                 <td>
                                   {cmHits.length > 0 ? (
                                     <span className="pill warn">
-                                      {cmHits.map((h) => `${h.category}(${h.count})`).join(' · ')}
+                                      {cmHits.map((h) => formatCategoryLabel(h.category)).join(' · ')}
                                     </span>
                                   ) : (
                                     <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>Config 미존재</span>
@@ -2032,11 +1905,11 @@ export const ProvisionPage: React.FC<Props> = ({
                                 <td>
                                   {!pbxCheckRes?.ok ? (
                                     <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                                      Subscriber {row.number}
+                                      PBX {row.number}
                                     </span>
                                   ) : row.pbxItem?.exists ? (
                                     <span className="pill warn">
-                                      사용 중 · {row.pbxItem.customerName || 'unknown'}
+                                      사용 중{row.pbxItem.customerName ? ` · ${row.pbxItem.customerName}` : ''}
                                     </span>
                                   ) : (
                                     <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>PBX 미존재</span>
@@ -2115,7 +1988,6 @@ export const ProvisionPage: React.FC<Props> = ({
                         <th>구분</th>
                         <th>이름</th>
                         <th>상태</th>
-                        <th>경로</th>
                         <th>상세</th>
                       </tr>
                     </thead>
@@ -2129,7 +2001,6 @@ export const ProvisionPage: React.FC<Props> = ({
                               {r.status}
                             </span>
                           </td>
-                          <td className="mono" style={{ fontSize: 11 }}>{r.path}</td>
                           <td style={{ fontSize: 11.5 }}>{r.detail || '-'}</td>
                         </tr>
                       ))}
@@ -2175,13 +2046,12 @@ export const ProvisionPage: React.FC<Props> = ({
 
               {dupModalConflicts.pbx.length > 0 && (
                 <div className="card" style={{ padding: 10, background: 'var(--surface-alt)' }}>
-                  <strong style={{ fontSize: 12 }}>PBX(OXE) 사용 중 ({dupModalConflicts.pbx.length}건)</strong>
+                  <strong style={{ fontSize: 12 }}>PBX 사용 중 ({dupModalConflicts.pbx.length}건)</strong>
                   <div className="mono" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>
                     {dupModalConflicts.pbx.map((p) => (
                       <div key={`${p.kind}-${p.number}`}>
-                        • {p.kind === 'E' ? '내선' : 'CTI'} <strong>{p.number}</strong> — {p.customerName || 'unknown'}
-                        {p.entityNo ? ` (Entity ${p.entityNo}` : ' ('}
-                        {p.pgs?.length ? `, PG ${p.pgs.join(',')})` : ')'}
+                        • {p.kind === 'E' ? '내선' : 'CTI'} <strong>{p.number}</strong>
+                        {p.customerName ? ` — 사용 중 (${p.customerName})` : ' — 이미 사용 중'}
                       </div>
                     ))}
                   </div>
@@ -2194,7 +2064,7 @@ export const ProvisionPage: React.FC<Props> = ({
                   <div className="mono" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>
                     {dupModalConflicts.cm.map((c, idx) => (
                       <div key={idx}>
-                        • {c.category} <strong>{c.name}</strong> ({c.count}건) — {(c.matches || []).join(' | ')}
+                        • {formatCategoryLabel(c.category)} <strong>{c.name}</strong> — 이미 존재
                       </div>
                     ))}
                   </div>
