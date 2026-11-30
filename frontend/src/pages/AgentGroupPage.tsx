@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Loader2,
   Lock,
   Plus,
   RefreshCw,
@@ -57,6 +59,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   // Draft target DBIDs per group DBID (only populated when modified)
   const [draftByGroup, setDraftByGroup] = useState<Record<number, number[]>>({});
   const [savingGroupDbid, setSavingGroupDbid] = useState<number | null>(null);
+  const [lastSavedByGroup, setLastSavedByGroup] = useState<Record<number, string>>({});
 
   // Auto-select when user only has access to 1 center
   useEffect(() => {
@@ -97,6 +100,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   useEffect(() => {
     setExpandedGroups({});
     setDraftByGroup({});
+    setLastSavedByGroup({});
     setGroupFilter('');
     setMemberSearchByGroup({});
     setPoolSearchByGroup({});
@@ -153,6 +157,12 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   };
 
   const setDraftSet = (g: AgentGroupItem, nextSet: Set<number>) => {
+    setLastSavedByGroup((prev) => {
+      if (!prev[g.dbid]) return prev;
+      const next = { ...prev };
+      delete next[g.dbid];
+      return next;
+    });
     const origSet = new Set(g.memberPersonDbids);
     const same =
       nextSet.size === origSet.size && Array.from(nextSet).every((id) => origSet.has(id));
@@ -166,7 +176,16 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
 
   const toggleGroupExpand = (g: AgentGroupItem) => {
     if (g.virtualGroup) return;
+    const willCollapse = Boolean(expandedGroups[g.dbid]);
     setExpandedGroups((prev) => ({ ...prev, [g.dbid]: !prev[g.dbid] }));
+    if (willCollapse) {
+      setLastSavedByGroup((prev) => {
+        if (!prev[g.dbid]) return prev;
+        const next = { ...prev };
+        delete next[g.dbid];
+        return next;
+      });
+    }
   };
 
   const handleAssignPerson = (g: AgentGroupItem, personDbid: number) => {
@@ -218,6 +237,10 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
         removePersonDbids,
       });
       notify(res.message || `'${g.name}' 저장 완료`, 'ok');
+      const sumParts: string[] = [];
+      if (addPersonDbids.length > 0) sumParts.push(`+${addPersonDbids.length}명 추가`);
+      if (removePersonDbids.length > 0) sumParts.push(`-${removePersonDbids.length}명 해제`);
+      setLastSavedByGroup((prev) => ({ ...prev, [g.dbid]: sumParts.join(' · ') || '반영 완료' }));
       setDraftByGroup((prev) => {
         const next = { ...prev };
         delete next[g.dbid];
@@ -235,6 +258,15 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     () => (workspace ? workspace.centerPersons.filter((p) => p.isAgent).length : 0),
     [workspace]
   );
+
+  const anyExpanded = useMemo(() => Object.values(expandedGroups).some(Boolean), [expandedGroups]);
+
+  const handleReturnToCenterPicker = () => {
+    setCenterSearch('');
+    if (allowedCustomers.length !== 1) {
+      setSelectedCenter('');
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -302,7 +334,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCenter ? (
           /* Level 1: Minimal Center Selector View */
-          <div className="card" style={{ maxWidth: 880, margin: '18px auto', padding: 20 }}>
+          <div className="card prov-center-card">
             <div className="block-header" style={{ marginBottom: 12 }}>
               <div className="block-title-group">
                 <Building2 size={16} style={{ color: 'var(--primary)' }} />
@@ -344,22 +376,51 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
             )}
           </div>
         ) : loading && !workspace ? (
-          <div style={{ padding: 48, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-            Config Server에서 '{selectedCenter}' Agent Group 및 Person 목록을 조회 중입니다...
+          <div style={{ paddingTop: 32 }}>
+            <div className="prov-busy-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <Loader2 size={17} className="spin" style={{ color: 'var(--primary)' }} />
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>
+                  Config Server에서 &apos;{selectedCenter}&apos; Agent Group · Person 조회 중...
+                </span>
+              </div>
+              <div className="prov-busy-progress-track">
+                <div className="prov-busy-progress-bar" />
+              </div>
+            </div>
           </div>
         ) : workspace && workspace.groups.length === 0 ? (
-          <div className="card" style={{ maxWidth: 680, margin: '24px auto', textAlign: 'center', padding: 28 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>
-              '{workspace.customer}' 센터에 매핑된 Agent Group이 없습니다.
+          <>
+            <div className="card prov-step-card" style={{ marginTop: 24, textAlign: 'center', padding: 28 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>
+                &apos;{workspace.customer}&apos; 센터에 매핑된 Agent Group이 없습니다.
+              </div>
+              <div style={{ color: 'var(--muted)', fontSize: 12.5 }}>
+                Genesys Configuration Manager (`Agent Groups`) 폴더 구성 또는 센터명을 확인해 주세요.
+              </div>
             </div>
-            <div style={{ color: 'var(--muted)', fontSize: 12.5 }}>
-              Genesys Configuration Manager (`Agent Groups`) 폴더 구성 또는 센터명을 확인해 주세요.
-            </div>
-          </div>
+            {allowedCustomers.length > 1 && (
+              <div className="prov-home-action-row">
+                <button
+                  type="button"
+                  className="btn primary prov-home-btn"
+                  onClick={handleReturnToCenterPicker}
+                >
+                  <RotateCcw size={13} /> 처음으로
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           /* Level 2 & 3: Progressive Disclosure Accordion List */
-          <div className="ag-accordion-stack">
-            {filteredGroups.map((g) => {
+          <>
+            <div className={`ag-accordion-stack${anyExpanded ? ' has-expanded' : ''}`}>
+              {!anyExpanded && filteredGroups.some((g) => !g.virtualGroup) && (
+                <div className="ag-guide-hint">
+                  <span>아래 Agent Group 중 배정할 그룹을 클릭해 펼친 뒤 상담사를 추가·해제하세요.</span>
+                </div>
+              )}
+              {filteredGroups.map((g) => {
               const isExpanded = !g.virtualGroup && Boolean(expandedGroups[g.dbid]);
               const origSet = new Set(g.memberPersonDbids);
               const curSet = getDraftSet(g);
@@ -630,29 +691,36 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                               />
                             </div>
 
-                            <label className="ag-toggle-check" title="어느 그룹에도 배정되지 않은 신규/대기 상담사만 표시">
-                              <input
-                                type="checkbox"
-                                checked={onlyUnassigned}
-                                onChange={(e) =>
-                                  setOnlyUnassignedByGroup((p) => ({ ...p, [g.dbid]: e.target.checked }))
-                                }
-                              />
-                              <span>미배정만</span>
-                            </label>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={onlyUnassigned}
+                              className={`prov-switch sm${onlyUnassigned ? ' is-on' : ''}`}
+                              title="어느 그룹에도 배정되지 않은 신규/대기 상담사만 표시"
+                              onClick={() =>
+                                setOnlyUnassignedByGroup((p) => ({ ...p, [g.dbid]: !onlyUnassigned }))
+                              }
+                            >
+                              <span className="prov-switch-track">
+                                <span className="prov-switch-thumb" />
+                              </span>
+                              <span className="prov-switch-label">미배정만</span>
+                            </button>
 
                             {workspace?.canIncludeOtherCenters && (
-                              <label
-                                className="ag-toggle-check"
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={includeOtherCenters}
+                                className={`prov-switch sm${includeOtherCenters ? ' is-on' : ''}`}
                                 title="다른 센터 소속 상담사도 검색하여 배정 (관리자/운영자 전용)"
+                                onClick={() => handleToggleOtherCenters(!includeOtherCenters)}
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={includeOtherCenters}
-                                  onChange={(e) => handleToggleOtherCenters(e.target.checked)}
-                                />
-                                <span>타 센터 포함</span>
-                              </label>
+                                <span className="prov-switch-track">
+                                  <span className="prov-switch-thumb" />
+                                </span>
+                                <span className="prov-switch-label">타 센터 포함</span>
+                              </button>
                             )}
                           </div>
 
@@ -713,43 +781,95 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                       </div>
 
                       {/* Progressive Disclosure: Inline Save Footer appears ONLY on changes */}
-                      {hasChanges && (
+                      {hasChanges ? (
                         <div className="ag-save-bar">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: 12.5 }}>변경 사항:</strong>
-                            {addedIds.length > 0 && (
-                              <span className="pill ok">+{addedIds.length}명 Shortcut 추가</span>
-                            )}
-                            {removedIds.length > 0 && (
-                              <span className="pill err">-{removedIds.length}명 해제</span>
-                            )}
+                          <div className="ag-save-bar-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 12.5 }}>변경 사항:</strong>
+                              {addedIds.length > 0 && (
+                                <span className="pill ok">+{addedIds.length}명 Shortcut 추가</span>
+                              )}
+                              {removedIds.length > 0 && (
+                                <span className="pill err">-{removedIds.length}명 해제</span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn sm"
+                                disabled={isSaving}
+                                onClick={() => handleRevertGroup(g)}
+                              >
+                                <RotateCcw size={12} /> 되돌리기
+                              </button>
+                              <button
+                                type="button"
+                                className="btn sm primary"
+                                disabled={isSaving}
+                                onClick={() => handleSaveGroup(g)}
+                              >
+                                {isSaving ? (
+                                  <>
+                                    <Loader2 size={12} className="spin" /> 반영 중...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Save size={12} /> Config Server 반영
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button
-                              type="button"
-                              className="btn sm"
-                              disabled={isSaving}
-                              onClick={() => handleRevertGroup(g)}
-                            >
-                              <RotateCcw size={12} /> 되돌리기
-                            </button>
-                            <button
-                              type="button"
-                              className="btn sm primary"
-                              disabled={isSaving}
-                              onClick={() => handleSaveGroup(g)}
-                            >
-                              <Save size={12} /> {isSaving ? '반영 중...' : 'Config Server 반영'}
-                            </button>
-                          </div>
+                          {isSaving && (
+                            <div className="prov-busy-progress-track" style={{ maxWidth: '100%' }}>
+                              <div className="prov-busy-progress-bar" />
+                            </div>
+                          )}
                         </div>
+                      ) : (
+                        lastSavedByGroup[g.dbid] && (
+                          <div className="ag-save-done">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                              <CheckCircle2 size={16} />
+                              <span>Config Server 반영 ---완료됨</span>
+                              <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
+                                ({lastSavedByGroup[g.dbid]})
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn xs"
+                              onClick={() =>
+                                setLastSavedByGroup((prev) => {
+                                  const next = { ...prev };
+                                  delete next[g.dbid];
+                                  return next;
+                                })
+                              }
+                            >
+                              확인
+                            </button>
+                          </div>
+                        )
                       )}
                     </div>
                   )}
                 </div>
               );
             })}
-          </div>
+            </div>
+            {!loading && allowedCustomers.length > 1 && (
+              <div className="prov-home-action-row">
+                <button
+                  type="button"
+                  className="btn primary prov-home-btn"
+                  onClick={handleReturnToCenterPicker}
+                >
+                  <RotateCcw size={13} /> 처음으로
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
