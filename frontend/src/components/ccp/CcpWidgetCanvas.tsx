@@ -884,50 +884,63 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     );
   };
 
+  const renderPortalHeader = (id: CcpBlockId) => {
+    const title = CCP_BLOCK_META[id].title;
+    let rightMeta = '';
+    if (id === 'centers') {
+      rightMeta = `${filteredCenters.length}개 센터`;
+    } else if (id === 'queues') {
+      rightMeta = `${filteredQueues.length}개`;
+    } else if (id === 'agents') {
+      rightMeta = `활동 ${filteredAgents.length}명`;
+    } else if (id === 'calls' && cs) {
+      rightMeta = `IB ${cs.inboundCalls} · OB ${cs.outboundCalls}`;
+    } else if (id === 'sla' && cs) {
+      rightMeta = `목표 ${warnSla}%`;
+    }
+    return (
+      <div className="ccp-portal-card-head">
+        <span className="ccp-portal-card-title">{title}</span>
+        {rightMeta && <span className="ccp-portal-card-meta">{rightMeta}</span>}
+      </div>
+    );
+  };
+
   // Fixed responsive CSS Grid mode for the main portal CCP tab
   if (layoutMode === 'portal-grid') {
-    const portalGridMap: Record<CcpBlockId, { col: string; row: string }> = !selectedCenter
-      ? {
-          kpi: { col: '1 / span 12', row: '1 / span 2' },
-          centers: { col: '1 / span 12', row: '3 / span 9' },
-          queues: { col: '1 / span 6', row: '3 / span 5' },
-          agents: { col: '7 / span 6', row: '3 / span 5' },
-          calls: { col: '1 / span 6', row: '8 / span 4' },
-          sla: { col: '7 / span 6', row: '8 / span 4' },
-        }
-      : {
-          kpi: { col: '1 / span 12', row: '1 / span 2' },
-          centers: { col: '1 / span 12', row: '3 / span 8' },
-          queues: { col: '1 / span 6', row: '3 / span 5' },
-          agents: { col: '7 / span 6', row: '3 / span 5' },
-          calls: { col: '1 / span 6', row: '8 / span 4' },
-          sla: { col: '7 / span 6', row: '8 / span 4' },
-        };
+    const portalGridMap: Record<CcpBlockId, { col: string; row: string }> = {
+      kpi: { col: '1 / span 12', row: '1' },
+      centers: { col: '1 / span 12', row: '2' },
+      queues: { col: '1 / span 6', row: '2' },
+      agents: { col: '7 / span 6', row: '2' },
+      calls: { col: '1 / span 6', row: '3' },
+      sla: { col: '7 / span 6', row: '3' },
+    };
 
     return (
       <div
         className="ccp-portal-grid"
         style={{
-          gridTemplateRows: 'repeat(11, minmax(22px, 1fr))',
+          gridTemplateRows: !selectedCenter
+            ? 'auto minmax(240px, 1fr)'
+            : 'auto minmax(220px, 1fr) auto',
         }}
       >
         {activeIds.map((id) => {
           const b = workspace.blocks[id];
           const pos = portalGridMap[id];
+          const isKpiStrip = id === 'kpi';
           return (
             <div
               key={id}
-              className="ccp-widget-card is-locked"
-              style={
-                {
-                  position: 'relative',
-                  gridColumn: pos.col,
-                  gridRow: pos.row,
-                  '--ccp-font': `${fontFor(b)}px`,
-                } as React.CSSProperties
-              }
+              className={`ccp-widget-card ccp-portal-card ${isKpiStrip ? 'ccp-portal-kpi-strip' : ''}`}
+              style={{
+                position: 'relative',
+                gridColumn: pos.col,
+                gridRow: pos.row,
+              }}
             >
-              {renderChromeHeader(b)}
+              {!isKpiStrip && renderPortalHeader(id)}
               {renderBlockBody(b)}
             </div>
           );
