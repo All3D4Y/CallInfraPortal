@@ -453,6 +453,225 @@ export function snapResizeRect(
   };
 }
 
+export interface CoupledResizeResult {
+  rects: Partial<Record<CcpBlockId, PixelRect>>;
+  guideX: number | null;
+  guideY: number | null;
+}
+
+function spansOverlap(a0: number, a1: number, b0: number, b1: number): boolean {
+  return a0 < b1 && a1 > b0;
+}
+
+/**
+ * Coupled Split-Sash Resize:
+ * When dragging an edge/corner outward into adjacent neighbor blocks,
+ * shrinks those neighbors' facing width/height cleanly in lockstep (down to CCP_MIN_W/H),
+ * while allowing pure shrinking inward to create whitespace cleanly.
+ */
+export function computeCoupledResize(
+  resizingId: CcpBlockId,
+  handle: ResizeHandle,
+  origRects: Partial<Record<CcpBlockId, PixelRect>>,
+  activeIds: CcpBlockId[],
+  dx: number,
+  dy: number,
+  canvasW: number,
+  canvasH: number
+): CoupledResizeResult {
+  const origA = origRects[resizingId];
+  const outRects: Partial<Record<CcpBlockId, PixelRect>> = {};
+  for (const id of activeIds) {
+    if (origRects[id]) outRects[id] = { ...origRects[id]! };
+  }
+  if (!origA) return { rects: outRects, guideX: null, guideY: null };
+
+  const otherIds = activeIds.filter((id) => id !== resizingId && origRects[id]);
+  let left = origA.x;
+  let right = origA.x + origA.w;
+  let top = origA.y;
+  let bottom = origA.y + origA.h;
+  let guideX: number | null = null;
+  let guideY: number | null = null;
+
+  const snapFilter = (
+    cands: SnapCandidate[],
+    skipPositions: number[],
+    raw: number,
+    valid: (pos: number) => boolean
+  ): { val: number; guide: number | null } => {
+    let best = CCP_SNAP_TOL + 1;
+    let val = raw;
+    let guide: number | null = null;
+    for (const c of cands) {
+      if (skipPositions.some((s) => Math.abs(c.pos - s) <= 2)) continue;
+      if (!valid(c.pos)) continue;
+      const d = Math.abs(raw - c.pos);
+      if (d < best) {
+        best = d;
+        val = c.pos;
+        guide = c.guide;
+      }
+    }
+    return { val, guide };
+  };
+
+  // --- HORIZONTAL RESIZE ('w' / 'e') ---
+  const v0 = origA.y;
+  const v1 = origA.y + origA.h;
+
+  if (handle.includes('w')) {
+    const rawL = Math.max(0, Math.min(right - CCP_MIN_W, Math.round(origA.x + dx)));
+    const pushLeftNeighbors = otherIds
+      .map((id) => ({ id, r: origRects[id]! }))
+      .filter(({ r }) => spansOverlap(v0, v1, r.y, r.y + r.h) && r.x + r.w <= origA.x + 10);
+
+    // Prevent squishing any impacted neighbor below CCP_MIN_W
+    let minAllowedL = 0;
+    for (const { r } of pushLeftNeighbors) {
+      if (rawL - CCP_GAP < r.x + r.w) {
+        const minKeep = Math.min(CCP_MIN_W, r.w);
+        minAllowedL = Math.max(minAllowedL, r.x + minKeep + CCP_GAP);
+      }
+    }
+    const clampedL = Math.max(minAllowedL, Math.min(right - CCP_MIN_W, rawL));
+    const nonPush = otherIds
+      .filter((id) => !pushLeftNeighbors.some((n) => n.id === id))
+      .map((id) => origRects[id]!);
+    const xGuides = collectXGuides(nonPush, canvasW, CCP_GAP);
+    const snapped = snapFilter(xGuides.left, [], clampedL, (p) => p >= minAllowedL && right - p >= CCP_MIN_W);
+    left = snapped.val;
+    guideX = snapped.guide;
+
+    for (const { id, r } of pushLeftNeighbors) {
+      if (left - CCP_GAP < r.x + r.w) {
+        outRects[id] = {
+          ...r,
+          w: Math.max(CCP_MIN_W, left - CCP_GAP - r.x),
+        };
+      }
+    }
+  }
+
+  if (handle.includes('e')) {
+    const rawR = Math.max(left + CCP_MIN_W, Math.min(canvasW, Math.round(origA.x + origA.w + dx)));
+    const pushRightNeighbors = otherIds
+      .map((id) => ({ id, r: origRects[id]! }))
+      .filter(({ r }) => spansOverlap(v0, v1, r.y, r.y + r.h) && r.x >= origA.x + origA.w - 10);
+
+    let maxAllowedR = canvasW;
+    for (const { r } of pushRightNeighbors) {
+      if (rawR + CCP_GAP > r.x) {
+        const minKeep = Math.min(CCP_MIN_W, r.w);
+        maxAllowedR = Math.min(maxAllowedR, r.x + r.w - minKeep - CCP_GAP);
+      }
+    }
+    const clampedR = Math.max(left + CCP_MIN_W, Math.min(maxAllowedR, rawR));
+    const nonPush = otherIds
+      .filter((id) => !pushRightNeighbors.some((n) => n.id === id))
+      .map((id) => origRects[id]!);
+    const xGuides = collectXGuides(nonPush, canvasW, CCP_GAP);
+    const snapped = snapFilter(xGuides.right, [], clampedR, (p) => p <= maxAllowedR && p - left >= CCP_MIN_W);
+    right = snapped.val;
+    guideX = snapped.guide;
+
+    for (const { id, r } of pushRightNeighbors) {
+      if (right + CCP_GAP > r.x) {
+        const nextX = right + CCP_GAP;
+        outRects[id] = {
+          ...r,
+          x: nextX,
+          w: Math.max(CCP_MIN_W, r.x + r.w - nextX),
+        };
+      }
+    }
+  }
+
+  // --- VERTICAL RESIZE ('n' / 's') ---
+  // Check horizontal overlap against A's current horizontal span (supports corner drags cleanly!)
+  if (handle.includes('n')) {
+    const rawT = Math.max(0, Math.min(bottom - CCP_MIN_H, Math.round(origA.y + dy)));
+    const pushTopNeighbors = otherIds
+      .map((id) => {
+        const cur = outRects[id]!;
+        return { id, orig: origRects[id]!, cur };
+      })
+      .filter(({ cur, orig }) => spansOverlap(left, right, cur.x, cur.x + cur.w) && orig.y + orig.h <= origA.y + 10);
+
+    let minAllowedT = 0;
+    for (const { orig } of pushTopNeighbors) {
+      if (rawT - CCP_GAP < orig.y + orig.h) {
+        const minKeep = Math.min(CCP_MIN_H, orig.h);
+        minAllowedT = Math.max(minAllowedT, orig.y + minKeep + CCP_GAP);
+      }
+    }
+    const clampedT = Math.max(minAllowedT, Math.min(bottom - CCP_MIN_H, rawT));
+    const nonPush = otherIds
+      .filter((id) => !pushTopNeighbors.some((n) => n.id === id))
+      .map((id) => origRects[id]!);
+    const yGuides = collectYGuides(nonPush, canvasH, CCP_GAP);
+    const snapped = snapFilter(yGuides.top, [], clampedT, (p) => p >= minAllowedT && bottom - p >= CCP_MIN_H);
+    top = snapped.val;
+    guideY = snapped.guide;
+
+    for (const { id, orig, cur } of pushTopNeighbors) {
+      if (top - CCP_GAP < orig.y + orig.h) {
+        outRects[id] = {
+          ...cur,
+          h: Math.max(CCP_MIN_H, top - CCP_GAP - orig.y),
+        };
+      }
+    }
+  }
+
+  if (handle.includes('s')) {
+    const maxCanvasB = Math.max(canvasH, top + CCP_MIN_H);
+    const rawB = Math.max(top + CCP_MIN_H, Math.min(maxCanvasB, Math.round(origA.y + origA.h + dy)));
+    const pushBottomNeighbors = otherIds
+      .map((id) => {
+        const cur = outRects[id]!;
+        return { id, orig: origRects[id]!, cur };
+      })
+      .filter(({ cur, orig }) => spansOverlap(left, right, cur.x, cur.x + cur.w) && orig.y >= origA.y + origA.h - 10);
+
+    let maxAllowedB = maxCanvasB;
+    for (const { orig } of pushBottomNeighbors) {
+      if (rawB + CCP_GAP > orig.y) {
+        const minKeep = Math.min(CCP_MIN_H, orig.h);
+        maxAllowedB = Math.min(maxAllowedB, orig.y + orig.h - minKeep - CCP_GAP);
+      }
+    }
+    const clampedB = Math.max(top + CCP_MIN_H, Math.min(maxAllowedB, rawB));
+    const nonPush = otherIds
+      .filter((id) => !pushBottomNeighbors.some((n) => n.id === id))
+      .map((id) => origRects[id]!);
+    const yGuides = collectYGuides(nonPush, canvasH, CCP_GAP);
+    const snapped = snapFilter(yGuides.bottom, [], clampedB, (p) => p <= maxAllowedB && p - top >= CCP_MIN_H);
+    bottom = snapped.val;
+    guideY = snapped.guide;
+
+    for (const { id, orig, cur } of pushBottomNeighbors) {
+      if (bottom + CCP_GAP > orig.y) {
+        const nextY = bottom + CCP_GAP;
+        outRects[id] = {
+          ...cur,
+          y: nextY,
+          h: Math.max(CCP_MIN_H, orig.y + orig.h - nextY),
+        };
+      }
+    }
+  }
+
+  outRects[resizingId] = {
+    x: Math.round(left),
+    y: Math.round(top),
+    w: Math.max(CCP_MIN_W, Math.round(right - left)),
+    h: Math.max(CCP_MIN_H, Math.round(bottom - top)),
+  };
+
+  return { rects: outRects, guideX, guideY };
+}
+
 export function resolvePixelOverlaps(
   blocks: Record<CcpBlockId, CcpBlockConfig>,
   priorityId?: CcpBlockId,

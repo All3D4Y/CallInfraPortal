@@ -14,12 +14,12 @@ import {
   CCP_CANVAS_DEFAULT_W,
   PixelRect,
   ResizeHandle,
+  computeCoupledResize,
   computeWhitespacePreservingScale,
   getVisibleBlockIds,
   removeBlockFromWorkspace,
   resolvePixelOverlaps,
   snapMoveRect,
-  snapResizeRect,
 } from '../../utils/ccpGridLayout';
 
 export function formatCcpDuration(secInput: number): string {
@@ -69,8 +69,8 @@ interface InteractionState {
   startClientX: number;
   startClientY: number;
   moved: boolean;
-  orig: PixelRect;
-  cur: PixelRect;
+  origAll: Partial<Record<CcpBlockId, PixelRect>>;
+  curAll: Partial<Record<CcpBlockId, PixelRect>>;
   guideX: number | null;
   guideY: number | null;
   scaleX: number;
@@ -184,14 +184,22 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     const canvasW = Math.max(stageSize.w, ...activeIds.map((k) => workspace.blocks[k].x + workspace.blocks[k].w));
     const canvasH = Math.max(stageSize.h, ...activeIds.map((k) => workspace.blocks[k].y + workspace.blocks[k].h));
 
+    const origAll: Partial<Record<CcpBlockId, PixelRect>> = {};
+    const curAll: Partial<Record<CcpBlockId, PixelRect>> = {};
+    for (const k of activeIds) {
+      const kb = workspace.blocks[k];
+      origAll[k] = { x: kb.x, y: kb.y, w: kb.w, h: kb.h };
+      curAll[k] = { x: kb.x, y: kb.y, w: kb.w, h: kb.h };
+    }
+
     setInter({
       kind,
       id,
       startClientX: e.clientX,
       startClientY: e.clientY,
       moved: false,
-      orig: { x: b.x, y: b.y, w: b.w, h: b.h },
-      cur: { x: b.x, y: b.y, w: b.w, h: b.h },
+      origAll,
+      curAll,
       guideX: null,
       guideY: null,
       scaleX,
@@ -211,21 +219,23 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       const ctx = interCtxRef.current;
       if (!st) return;
 
+      const origSelf = st.origAll[st.id];
+      if (!origSelf) return;
+
       const dist = Math.hypot(ev.clientX - st.startClientX, ev.clientY - st.startClientY);
       const moved = st.moved || dist >= 4;
       const dx = (ev.clientX - st.startClientX) / (st.scaleX || 1);
       const dy = (ev.clientY - st.startClientY) / (st.scaleY || 1);
 
-      const others: PixelRect[] = ctx.activeIds
-        .filter((k) => k !== st.id)
-        .map((k) => ctx.workspace.blocks[k]);
-
       if (st.kind === 'move') {
+        const others: PixelRect[] = ctx.activeIds
+          .filter((k) => k !== st.id && st.origAll[k])
+          .map((k) => st.origAll[k]!);
         const snap = snapMoveRect(
-          st.orig.x + dx,
-          st.orig.y + dy,
-          st.orig.w,
-          st.orig.h,
+          origSelf.x + dx,
+          origSelf.y + dy,
+          origSelf.w,
+          origSelf.h,
           others,
           st.canvasW,
           st.canvasH
@@ -235,19 +245,23 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
             ? {
                 ...p,
                 moved,
-                cur: { x: snap.x, y: snap.y, w: snap.w, h: snap.h },
+                curAll: {
+                  ...st.origAll,
+                  [st.id]: { x: snap.x, y: snap.y, w: snap.w, h: snap.h },
+                },
                 guideX: snap.guideX,
                 guideY: snap.guideY,
               }
             : null
         );
       } else {
-        const snap = snapResizeRect(
+        const res = computeCoupledResize(
+          st.id,
           st.kind,
-          st.orig,
+          st.origAll,
+          ctx.activeIds,
           dx,
           dy,
-          others,
           st.canvasW,
           st.canvasH
         );
@@ -256,9 +270,9 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
             ? {
                 ...p,
                 moved,
-                cur: { x: snap.x, y: snap.y, w: snap.w, h: snap.h },
-                guideX: snap.guideX,
-                guideY: snap.guideY,
+                curAll: res.rects,
+                guideX: res.guideX,
+                guideY: res.guideY,
               }
             : null
         );
@@ -276,24 +290,26 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (!st.moved && st.kind === 'move') return;
 
-      const changed =
-        st.cur.x !== st.orig.x ||
-        st.cur.y !== st.orig.y ||
-        st.cur.w !== st.orig.w ||
-        st.cur.h !== st.orig.h;
+      const anyChanged = ctx.activeIds.some((k) => {
+        const o = st.origAll[k];
+        const c = st.curAll[k];
+        return o && c && (o.x !== c.x || o.y !== c.y || o.w !== c.w || o.h !== c.h);
+      });
+      if (!anyChanged) return;
 
-      if (!changed) return;
-
-      const updatedBlocks = {
-        ...ctx.workspace.blocks,
-        [st.id]: {
-          ...ctx.workspace.blocks[st.id],
-          x: st.cur.x,
-          y: st.cur.y,
-          w: st.cur.w,
-          h: st.cur.h,
-        },
-      };
+      const updatedBlocks = { ...ctx.workspace.blocks };
+      for (const k of ctx.activeIds) {
+        const c = st.curAll[k];
+        if (c) {
+          updatedBlocks[k] = {
+            ...updatedBlocks[k],
+            x: c.x,
+            y: c.y,
+            w: c.w,
+            h: c.h,
+          };
+        }
+      }
       ctx.onUpdateWorkspace({
         ...ctx.workspace,
         blocks: resolvePixelOverlaps(updatedBlocks, st.id, st.canvasW),
@@ -949,19 +965,22 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     );
   }
 
+  const renderScaleX = inter ? inter.scaleX : scaleX;
+  const renderScaleY = inter ? inter.scaleY : scaleY;
+
   return (
     <div ref={setStageRef} className="ccp-canvas-stage">
       {/* Live Magnetic Alignment Guides */}
       {inter?.guideX !== null && inter?.guideX !== undefined && (
         <div
           className="ccp-snap-guide-v"
-          style={{ left: Math.round(inter.guideX * scaleX) }}
+          style={{ left: Math.round(inter.guideX * renderScaleX) }}
         />
       )}
       {inter?.guideY !== null && inter?.guideY !== undefined && (
         <div
           className="ccp-snap-guide-h"
-          style={{ top: Math.round(inter.guideY * scaleY) }}
+          style={{ top: Math.round(inter.guideY * renderScaleY) }}
         />
       )}
 
@@ -970,10 +989,10 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
         <div
           className="ccp-drop-ghost"
           style={{
-            left: Math.round(externalDropPreview.x * scaleX),
-            top: Math.round(externalDropPreview.y * scaleY),
-            width: Math.max(80, Math.round(externalDropPreview.w * scaleX)),
-            height: Math.max(40, Math.round(externalDropPreview.h * scaleY)),
+            left: Math.round(externalDropPreview.x * renderScaleX),
+            top: Math.round(externalDropPreview.y * renderScaleY),
+            width: Math.max(80, Math.round(externalDropPreview.w * renderScaleX)),
+            height: Math.max(40, Math.round(externalDropPreview.h * renderScaleY)),
           }}
         >
           여기에 추가
@@ -983,12 +1002,12 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       {activeIds.map((id) => {
         const b = workspace.blocks[id];
         const isInteracting = inter?.id === id;
-        const rect = isInteracting ? inter.cur : b;
+        const rect = inter?.curAll[id] || b;
 
-        const left = Math.round(rect.x * scaleX);
-        const top = Math.round(rect.y * scaleY);
-        const width = Math.max(80, Math.round(rect.w * scaleX));
-        const height = Math.max(40, Math.round(rect.h * scaleY));
+        const left = Math.round(rect.x * renderScaleX);
+        const top = Math.round(rect.y * renderScaleY);
+        const width = Math.max(80, Math.round(rect.w * renderScaleX));
+        const height = Math.max(40, Math.round(rect.h * renderScaleY));
 
         return (
           <div

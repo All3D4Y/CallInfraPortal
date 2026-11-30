@@ -1125,8 +1125,9 @@ body,
 }
 
 .ccp-widget-card .kpi-value {
-  font-size: 1.32em;
-  line-height: 1.1;
+  font-size: 1.2em;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 /* 8-Way Resize Handles (outside scrollable inner table frame) */
