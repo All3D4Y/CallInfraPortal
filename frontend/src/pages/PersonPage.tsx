@@ -98,6 +98,100 @@ function parseManualNameList(raw: string): string[] {
     .filter(Boolean);
 }
 
+function focusGridCell(gridId: 'lookup' | 'preview', r: number, c: number): boolean {
+  const el = document.querySelector<HTMLElement>(
+    `[data-grid-id="${gridId}"][data-grid-row="${r}"][data-grid-col="${c}"]`
+  );
+  if (!el || (el as HTMLInputElement).disabled) return false;
+  el.focus();
+  if (el instanceof HTMLInputElement) {
+    el.select();
+  }
+  return true;
+}
+
+function handleGridCellKeyDown(
+  e: React.KeyboardEvent<HTMLElement>,
+  gridId: 'lookup' | 'preview',
+  rowIdx: number,
+  colIdx: number,
+  rowCount: number,
+  colCount: number
+) {
+  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+  const target = e.currentTarget;
+  const isInput = target instanceof HTMLInputElement;
+
+  const moveVertical = (deltaRow: number) => {
+    let r = rowIdx + deltaRow;
+    while (r >= 0 && r < rowCount) {
+      if (focusGridCell(gridId, r, colIdx)) return;
+      r += deltaRow;
+    }
+  };
+
+  const moveLinear = (step: number) => {
+    let total = rowIdx * colCount + colIdx + step;
+    const maxTotal = rowCount * colCount;
+    while (total >= 0 && total < maxTotal) {
+      const nr = Math.floor(total / colCount);
+      const nc = total % colCount;
+      if (focusGridCell(gridId, nr, nc)) return;
+      total += step;
+    }
+  };
+
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    moveLinear(e.shiftKey ? -1 : 1);
+    return;
+  }
+
+  if (e.key === 'Enter') {
+    if (!isInput && !e.shiftKey) return;
+    e.preventDefault();
+    moveVertical(e.shiftKey ? -1 : 1);
+    return;
+  }
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    moveVertical(e.shiftKey ? -1 : 1);
+    return;
+  }
+
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    moveVertical(e.shiftKey ? 1 : -1);
+    return;
+  }
+
+  if (e.key === 'ArrowRight') {
+    if (e.shiftKey && isInput) return;
+    if (isInput) {
+      const s = target.selectionStart ?? 0;
+      const end = target.selectionEnd ?? 0;
+      const len = target.value.length;
+      if (!((s === len && end === len) || (s === 0 && end === len))) return;
+    }
+    e.preventDefault();
+    moveLinear(e.shiftKey ? -1 : 1);
+    return;
+  }
+
+  if (e.key === 'ArrowLeft') {
+    if (e.shiftKey && isInput) return;
+    if (isInput) {
+      const s = target.selectionStart ?? 0;
+      const end = target.selectionEnd ?? 0;
+      const len = target.value.length;
+      if (!((s === 0 && end === 0) || (s === 0 && end === len))) return;
+    }
+    e.preventDefault();
+    moveLinear(e.shiftKey ? 1 : -1);
+  }
+}
+
 function validatePresetInputs(
   prefixRaw: string,
   seqSpecRaw: string,
@@ -433,16 +527,60 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
     setDeleteModalOpen(false);
     setManageBusy(true);
     try {
-      const payload = selectedExistingRows.map((p) => ({
+      // Step 1: Explicitly unlink Agent Logins from target Persons FIRST
+      const withLogin = selectedExistingRows.filter(
+        (p) => p.isAgent && Boolean(p._origAgentLogin.trim() || p.agentLogin.trim())
+      );
+      const unlinkFailedUsers = new Set<string>();
+      let unlinkedCount = 0;
+
+      if (withLogin.length > 0) {
+        const unlinkPayload = withLogin.map((p) => ({
+          originalUserName: p._origUserName,
+          originalEmployeeId: p._origEmployeeId,
+          userName: p._origUserName,
+          firstName: p._origFirstName,
+          lastName: p._origLastName,
+          employeeId: p._origEmployeeId,
+          isAgent: p.isAgent,
+          agentLogin: '',
+          updateGeneral: false,
+          updateAgentLogin: true,
+        }));
+        const unlinkRes = await api.updatePersons(customerName, unlinkPayload);
+        unlinkedCount = unlinkRes.updatedItems.length;
+        unlinkRes.failed.forEach((f) => {
+          if (f.originalUserName) unlinkFailedUsers.add(f.originalUserName.toLowerCase());
+          if (f.userName) unlinkFailedUsers.add(f.userName.toLowerCase());
+        });
+        if (unlinkRes.failed.length > 0) {
+          notify(`Agent Login 해제 실패 ${unlinkRes.failed.length}건으로 해당 Person 삭제를 중단했습니다.`, 'err');
+        }
+      }
+
+      // Step 2: Delete Person objects whose Agent Login unlink succeeded
+      const deleteTargets = selectedExistingRows.filter(
+        (p) => !unlinkFailedUsers.has(p._origUserName.toLowerCase())
+      );
+      if (deleteTargets.length === 0) {
+        await loadPersons(customerName);
+        return;
+      }
+
+      const payload = deleteTargets.map((p) => ({
         originalUserName: p._origUserName,
         originalEmployeeId: p._origEmployeeId,
-        userName: p.userName,
-        employeeId: p.employeeId,
+        userName: p._origUserName,
+        employeeId: p._origEmployeeId,
       }));
       const res = await api.deletePersons(customerName, payload);
       notify(
-        `Person 삭제 완료 (${res.deletedItems.length}건${res.failed.length > 0 ? `, 실패 ${res.failed.length}건` : ''})`,
-        res.failed.length === 0 ? 'ok' : 'warn'
+        unlinkedCount > 0
+          ? `1단계 Login 해제(${unlinkedCount}명) → 2단계 Person 삭제(${res.deletedItems.length}명) 완료${
+              res.failed.length > 0 ? ` · 실패 ${res.failed.length}건` : ''
+            }`
+          : `Person 삭제 완료 (${res.deletedItems.length}건${res.failed.length > 0 ? `, 실패 ${res.failed.length}건` : ''})`,
+        res.failed.length === 0 && unlinkFailedUsers.size === 0 ? 'ok' : 'warn'
       );
       await loadPersons(customerName);
     } catch (e: any) {
@@ -1177,13 +1315,14 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                       </td>
                     </tr>
                   ) : (
-                    filteredExisting.map((p) => {
+                    filteredExisting.map((p, rowIdx) => {
                       const isSelected = Boolean(selectedRowKeys[p._rowKey]);
                       const empDirty = p.employeeId !== p._origEmployeeId;
                       const userDirty = p.userName !== p._origUserName;
                       const firstDirty = p.firstName !== p._origFirstName;
                       const lastDirty = p.lastName !== p._origLastName;
                       const loginDirty = p.agentLogin !== p._origAgentLogin;
+                      const rowCount = filteredExisting.length;
                       return (
                         <tr
                           key={p._rowKey}
@@ -1216,30 +1355,46 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                           </td>
                           <td className={empDirty ? 'is-dirty-cell' : undefined}>
                             <input
+                              data-grid-id="lookup"
+                              data-grid-row={rowIdx}
+                              data-grid-col={0}
                               className="input sm mono"
                               value={p.employeeId}
                               onChange={(e) => updateExistingRow(p._rowKey, { employeeId: e.target.value })}
+                              onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 0, rowCount, 5)}
                             />
                           </td>
                           <td className={userDirty ? 'is-dirty-cell' : undefined}>
                             <input
+                              data-grid-id="lookup"
+                              data-grid-row={rowIdx}
+                              data-grid-col={1}
                               className="input sm"
                               value={p.userName}
                               onChange={(e) => updateExistingRow(p._rowKey, { userName: e.target.value })}
+                              onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 1, rowCount, 5)}
                             />
                           </td>
                           <td className={firstDirty ? 'is-dirty-cell' : undefined}>
                             <input
+                              data-grid-id="lookup"
+                              data-grid-row={rowIdx}
+                              data-grid-col={2}
                               className="input sm"
                               value={p.firstName}
                               onChange={(e) => updateExistingRow(p._rowKey, { firstName: e.target.value })}
+                              onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 2, rowCount, 5)}
                             />
                           </td>
                           <td className={lastDirty ? 'is-dirty-cell' : undefined}>
                             <input
+                              data-grid-id="lookup"
+                              data-grid-row={rowIdx}
+                              data-grid-col={3}
                               className="input sm"
                               value={p.lastName}
                               onChange={(e) => updateExistingRow(p._rowKey, { lastName: e.target.value })}
+                              onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 3, rowCount, 5)}
                             />
                           </td>
                           <td style={{ textAlign: 'center', cursor: 'pointer', userSelect: 'none' }}>
@@ -1250,8 +1405,12 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                           <td className={loginDirty ? 'is-dirty-cell' : undefined}>
                             {p.isAgent ? (
                               <button
+                                data-grid-id="lookup"
+                                data-grid-row={rowIdx}
+                                data-grid-col={4}
                                 type="button"
                                 className={`person-login-trigger ${loginDirty ? 'is-dirty' : ''}`}
+                                onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 4, rowCount, 5)}
                                 onClick={() => {
                                   const targets =
                                     selectedExistingAgentRows.length > 1 && isSelected
@@ -1642,42 +1801,58 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                               <td className="mono">{idx + 1}</td>
                               <td>
                                 <input
+                                  data-grid-id="preview"
+                                  data-grid-row={idx}
+                                  data-grid-col={0}
                                   className="input sm mono"
                                   disabled={Boolean(createResult)}
                                   value={row.employeeId}
                                   onChange={(e) =>
                                     setStaging((p) => p.map((r, i) => (i === idx ? { ...r, employeeId: e.target.value } : r)))
                                   }
+                                  onKeyDown={(e) => handleGridCellKeyDown(e, 'preview', idx, 0, staging.length, 4)}
                                 />
                               </td>
                               <td>
                                 <input
+                                  data-grid-id="preview"
+                                  data-grid-row={idx}
+                                  data-grid-col={1}
                                   className="input sm"
                                   disabled={Boolean(createResult)}
                                   value={row.userName}
                                   onChange={(e) =>
                                     setStaging((p) => p.map((r, i) => (i === idx ? { ...r, userName: e.target.value } : r)))
                                   }
+                                  onKeyDown={(e) => handleGridCellKeyDown(e, 'preview', idx, 1, staging.length, 4)}
                                 />
                               </td>
                               <td>
                                 <input
+                                  data-grid-id="preview"
+                                  data-grid-row={idx}
+                                  data-grid-col={2}
                                   className="input sm"
                                   disabled={Boolean(createResult)}
                                   value={row.firstName}
                                   onChange={(e) =>
                                     setStaging((p) => p.map((r, i) => (i === idx ? { ...r, firstName: e.target.value } : r)))
                                   }
+                                  onKeyDown={(e) => handleGridCellKeyDown(e, 'preview', idx, 2, staging.length, 4)}
                                 />
                               </td>
                               <td>
                                 <input
+                                  data-grid-id="preview"
+                                  data-grid-row={idx}
+                                  data-grid-col={3}
                                   className="input sm"
                                   disabled={Boolean(createResult)}
                                   value={row.lastName}
                                   onChange={(e) =>
                                     setStaging((p) => p.map((r, i) => (i === idx ? { ...r, lastName: e.target.value } : r)))
                                   }
+                                  onKeyDown={(e) => handleGridCellKeyDown(e, 'preview', idx, 3, staging.length, 4)}
                                 />
                               </td>
                               <td style={{ textAlign: 'center' }}>
@@ -2204,11 +2379,18 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: 12.5 }}>
-                선택된 <strong>{selectedExistingRows.length}명</strong>의 Person 객체를 Config Server에서 삭제합니다.
+              <div className="prov-error-banner">
+                <strong>삭제 순서:</strong>
+                <span>1) 선택된 Person에 연결된 Agent Login 먼저 해제 (저장)</span>
+                <span>2) 이후 Person 오브젝트 삭제 ({selectedExistingRows.length}명)</span>
               </div>
               <div className="console-box" style={{ maxHeight: 120, fontSize: 11.5 }}>
-                {selectedExistingRows.map((p) => `${p.employeeId} (${p.userName})`).join(', ')}
+                {selectedExistingRows
+                  .map((p) => {
+                    const login = p._origAgentLogin || p.agentLogin;
+                    return login ? `${p.employeeId} (${p.userName}, Login: ${login})` : `${p.employeeId} (${p.userName})`;
+                  })
+                  .join(', ')}
               </div>
               <div>
                 <label className="field-label" style={{ color: 'var(--err-fg)' }}>

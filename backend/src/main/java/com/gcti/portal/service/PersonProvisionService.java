@@ -684,7 +684,10 @@ public class PersonProvisionService {
         Map<Integer, String> loginCodeByDbid = loadAllAgentLoginCodesByDbid(service);
         List<CfgPerson> folderPersons = loadPersonsInFolder(service, pResolved.folder.getDBID());
 
+        // Phase 1: Resolve targets & unlink Agent Logins FIRST before deleting any Person objects
+        List<PendingDeleteTarget> readyToDelete = new ArrayList<>();
         try {
+            resp.logs.add("[1/2 Agent Login 해제] 삭제 대상 Person의 연결된 Agent Login 먼저 해제 중...");
             for (PersonManagePayloadItem row : rows) {
                 String origUn = safeTrim(row.originalUserName);
                 if (origUn.isEmpty()) origUn = safeTrim(row.userName);
@@ -715,28 +718,22 @@ public class PersonProvisionService {
                             String code = lDbid != null ? loginCodeByDbid.get(lDbid) : null;
                             if (code != null && !code.isEmpty()) unlinked.add(code);
                         }
-                        target.getAgentInfo().setAgentLogins(Collections.emptyList());
+                        target.getAgentInfo().setAgentLogins(new ArrayList<>());
                         target.save();
                         unlinkedSaved = true;
-                        resp.logs.add("  [Login 연결 해제] '" + actualUser + "' -> Agent Login [" + String.join(", ", unlinked) + "] 해제 저장 완료");
+                        resp.logs.add("  [Login 해제 완료] '" + actualUser + "' -> Agent Login [" + String.join(", ", unlinked) + "]");
+
+                        AuditEventDto uEvt = new AuditEventDto();
+                        uEvt.action = "UNLINK";
+                        uEvt.objectType = "Person";
+                        uEvt.name = actualUser;
+                        uEvt.empId = origEid;
+                        uEvt.customer = cust.name;
+                        uEvt.path = pResolved.displayPath;
+                        uEvt.unlinkedLogins.addAll(unlinked);
+                        resp.auditEvents.add(uEvt);
                     }
-
-                    target.delete();
-
-                    PersonDeleteResultItemDto delItem = new PersonDeleteResultItemDto();
-                    delItem.originalUserName = origUn;
-                    delItem.userName = actualUser;
-                    delItem.employeeId = origEid;
-                    delItem.unlinkedLogins.addAll(unlinked);
-                    resp.deletedItems.add(delItem);
-
-                    String unlinkNote = unlinked.isEmpty() ? "" : (" (Login 연결 해제: " + String.join(", ", unlinked) + ")");
-                    resp.logs.add("  [삭제 완료] User='" + actualUser + "', EmpID='" + origEid + "'" + unlinkNote);
-
-                    AuditEventDto evt = AuditEventDto.delete("Person", actualUser, cust.name, pResolved.displayPath, null);
-                    evt.empId = origEid;
-                    evt.unlinkedLogins.addAll(unlinked);
-                    resp.auditEvents.add(evt);
+                    readyToDelete.add(new PendingDeleteTarget(origUn, origEid, actualUser, target, unlinked));
                 } catch (Exception ex) {
                     if (unlinkedSaved && !unlinked.isEmpty()) {
                         AuditEventDto uEvt = new AuditEventDto();
@@ -753,11 +750,47 @@ public class PersonProvisionService {
                     fail.originalUserName = origUn;
                     fail.employeeId = origEid;
                     fail.userName = actualUser;
+                    fail.reason = "Agent Login 해제 실패: " + ex.getMessage();
+                    resp.failed.add(fail);
+                    resp.logs.add("  [Login 해제 실패] " + actualUser + " (" + origEid + ") -> " + ex.getMessage());
+                    AuditEventDto err = AuditEventDto.error("UnlinkLogin", "Person", actualUser, cust.name, pResolved.displayPath, ex.getMessage());
+                    err.empId = origEid;
+                    resp.auditEvents.add(err);
+                }
+            }
+
+            // Phase 2: Delete Person objects ONLY after Agent Logins are cleanly removed
+            if (!readyToDelete.isEmpty()) {
+                resp.logs.add("[2/2 Person 오브젝트 삭제] Login 해제 완료된 Person " + readyToDelete.size() + "건 삭제 중...");
+            }
+            for (PendingDeleteTarget item : readyToDelete) {
+                try {
+                    item.target.delete();
+
+                    PersonDeleteResultItemDto delItem = new PersonDeleteResultItemDto();
+                    delItem.originalUserName = item.origUser;
+                    delItem.userName = item.actualUser;
+                    delItem.employeeId = item.origEmpId;
+                    delItem.unlinkedLogins.addAll(item.unlinked);
+                    resp.deletedItems.add(delItem);
+
+                    String unlinkNote = item.unlinked.isEmpty() ? "" : (" (Login 해제: " + String.join(", ", item.unlinked) + ")");
+                    resp.logs.add("  [Person 삭제 완료] User='" + item.actualUser + "', EmpID='" + item.origEmpId + "'" + unlinkNote);
+
+                    AuditEventDto evt = AuditEventDto.delete("Person", item.actualUser, cust.name, pResolved.displayPath, null);
+                    evt.empId = item.origEmpId;
+                    evt.unlinkedLogins.addAll(item.unlinked);
+                    resp.auditEvents.add(evt);
+                } catch (Exception ex) {
+                    PersonManageFailureDto fail = new PersonManageFailureDto();
+                    fail.originalUserName = item.origUser;
+                    fail.employeeId = item.origEmpId;
+                    fail.userName = item.actualUser;
                     fail.reason = ex.getMessage();
                     resp.failed.add(fail);
-                    resp.logs.add("  [실패] " + actualUser + " (" + origEid + ") -> " + ex.getMessage());
-                    AuditEventDto err = AuditEventDto.error("Delete", "Person", actualUser, cust.name, pResolved.displayPath, ex.getMessage());
-                    err.empId = origEid;
+                    resp.logs.add("  [Person 삭제 실패] " + item.actualUser + " (" + item.origEmpId + ") -> " + ex.getMessage());
+                    AuditEventDto err = AuditEventDto.error("Delete", "Person", item.actualUser, cust.name, pResolved.displayPath, ex.getMessage());
+                    err.empId = item.origEmpId;
                     resp.auditEvents.add(err);
                 }
             }
@@ -885,4 +918,20 @@ public class PersonProvisionService {
 
     private static String safeTrim(String s) { return s == null ? "" : s.trim(); }
     private static double round2(double v) { return Math.round(v * 100.0) / 100.0; }
+
+    private static class PendingDeleteTarget {
+        final String origUser;
+        final String origEmpId;
+        final String actualUser;
+        final CfgPerson target;
+        final List<String> unlinked;
+
+        PendingDeleteTarget(String origUser, String origEmpId, String actualUser, CfgPerson target, List<String> unlinked) {
+            this.origUser = origUser;
+            this.origEmpId = origEmpId;
+            this.actualUser = actualUser;
+            this.target = target;
+            this.unlinked = unlinked;
+        }
+    }
 }
