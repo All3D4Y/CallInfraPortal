@@ -738,13 +738,19 @@ interface PropertyModalState {
   };
 
   const handleViewFramePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || listBusy || filteredExisting.length === 0) return;
+    if (e.button !== 0 || listBusy) return;
     const targetEl = e.target as HTMLElement;
     if (targetEl.closest('input, button, label, a')) return;
     const frameEl = viewFrameRef.current;
     if (!frameEl) return;
 
     const frameRect = frameEl.getBoundingClientRect();
+    // Ignore pointerdown on vertical/horizontal scrollbar tracks
+    if (e.clientX >= frameRect.left + frameEl.clientWidth || e.clientY >= frameRect.top + frameEl.clientHeight) {
+      return;
+    }
+
+    const startedOnItem = Boolean(targetEl.closest('[data-person-rowkey]'));
     const toContentPos = (clientX: number, clientY: number) => ({
       x: Math.max(0, Math.min(frameEl.scrollWidth, clientX - frameRect.left + frameEl.scrollLeft)),
       y: Math.max(0, Math.min(frameEl.scrollHeight, clientY - frameRect.top + frameEl.scrollTop)),
@@ -756,6 +762,7 @@ interface PropertyModalState {
     let active = false;
 
     const onMove = (ev: PointerEvent) => {
+      if (filteredExisting.length === 0) return;
       const cur = toContentPos(ev.clientX, ev.clientY);
       const dx = cur.x - start.x;
       const dy = cur.y - start.y;
@@ -794,22 +801,33 @@ interface PropertyModalState {
       setSelectedRowKeys(nextSel);
     };
 
-    const finish = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
       marqueeCleanupRef.current = null;
-      if (active) {
-        lastMarqueeEndedAtRef.current = performance.now();
-      }
       setMarqueeRect(null);
     };
 
+    const onPointerUp = () => {
+      cleanup();
+      if (active) {
+        lastMarqueeEndedAtRef.current = performance.now();
+      } else if (!startedOnItem && !additive) {
+        // Simple click on empty canvas space always clears selection
+        setSelectedRowKeys({});
+      }
+    };
+
+    const onPointerCancel = () => {
+      cleanup();
+    };
+
     marqueeCleanupRef.current?.();
-    marqueeCleanupRef.current = finish;
+    marqueeCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
   };
 
   const handleConfirmDeleteExisting = async () => {
@@ -1434,22 +1452,34 @@ interface PropertyModalState {
         </div>
 
         <div className="person-sub-header-center">
-          <button type="button" className="person-register-cta" onClick={openCreateModal}>
-            <UserPlus size={15} strokeWidth={2.3} />
-            <span>Person 신규 등록</span>
-            <Sparkles size={13} />
-          </button>
+          {selectedCustomer && (
+            <button type="button" className="person-register-cta" onClick={openCreateModal}>
+              <UserPlus size={15} strokeWidth={2.3} />
+              <span>Person 신규 등록</span>
+              <Sparkles size={13} />
+            </button>
+          )}
         </div>
 
         <div className="person-sub-header-right" aria-hidden="true" />
       </div>
 
       {/* Main Content Area = Person 조회 */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
+      <div
+        style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && selectedCustomer) setSelectedRowKeys({});
+        }}
+      >
         {!selectedCustomer ? (
           <CenterSpotlightPicker customers={allowedCustomers} onSelect={setCustomerName} />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
+          <div
+            style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSelectedRowKeys({});
+            }}
+          >
             {/* Search & Inline Action Bar */}
             <div
               className="card"
