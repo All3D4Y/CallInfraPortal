@@ -410,6 +410,15 @@ export const ProvisionPage: React.FC<Props> = ({
     setEditOxeParams(false);
   };
 
+  const handleReturnToCenterPicker = () => {
+    setUnifiedRaw('');
+    resetWorkflowState();
+    setCustSearch('');
+    if (allowedCustomers.length !== 1) {
+      setSelectedCustomerName('');
+    }
+  };
+
   // Apply DialPlan prefill cleanly into unified input
   useEffect(() => {
     if (!prefill) return;
@@ -946,7 +955,7 @@ export const ProvisionPage: React.FC<Props> = ({
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCustomer ? (
           /* STEP 1: Friendly Center Picker */
-          <div className="card" style={{ maxWidth: 880, margin: '18px auto', padding: 20 }}>
+          <div className="card prov-center-card">
             <div className="block-header" style={{ marginBottom: 12 }}>
               <div className="block-title-group">
                 <Building2 size={16} style={{ color: 'var(--primary)' }} />
@@ -1140,7 +1149,7 @@ export const ProvisionPage: React.FC<Props> = ({
                   renderBusyCard()
                 ) : (
                   <>
-                    <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="card prov-step-card is-wide is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
                     <Search size={15} style={{ color: 'var(--primary)' }} />
@@ -1255,10 +1264,7 @@ export const ProvisionPage: React.FC<Props> = ({
                       <button
                         type="button"
                         className="btn primary prov-home-btn"
-                        onClick={() => {
-                          setUnifiedRaw('');
-                          resetWorkflowState();
-                        }}
+                        onClick={handleReturnToCenterPicker}
                       >
                         <RotateCcw size={13} /> 처음으로
                       </button>
@@ -1287,7 +1293,7 @@ export const ProvisionPage: React.FC<Props> = ({
                   renderBusyCard()
                 ) : (
                   !dupModalConflicts && (
-                    <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div className="card prov-step-card is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <div className="block-header" style={{ marginBottom: 0 }}>
                         <div className="block-title-group">
                           <span className="block-accent oxe" />
@@ -1317,7 +1323,7 @@ export const ProvisionPage: React.FC<Props> = ({
                       {(editOxeParams ||
                         (parsed.ctiList.length > 0 && (!entityNo.trim() || !agentPg.trim())) ||
                         (selectedCustomer.oxePresets || []).length > 1) && (
-                        <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.7fr 0.7fr 0.8fr 0.8fr 0.55fr', gap: 8 }}>
+                        <div className="prov-oxe-param-grid">
                           <div>
                             <label className="field-label">센터 OXE 프리셋</label>
                             <select className="select sm" value={presetIdx} onChange={(e) => applyPreset(e.target.value)}>
@@ -1412,7 +1418,7 @@ export const ProvisionPage: React.FC<Props> = ({
                     ) : busy ? (
                       renderBusyCard()
                     ) : (
-                      <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="card prov-step-card is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         <div className="block-header" style={{ marginBottom: 0 }}>
                           <div className="block-title-group">
                             <span className="block-accent" />
@@ -1506,7 +1512,7 @@ export const ProvisionPage: React.FC<Props> = ({
                     ) : busy ? (
                       renderBusyCard()
                     ) : (
-                      <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="card prov-step-card is-wide is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div className="block-header" style={{ marginBottom: 0 }}>
                       <div className="block-title-group">
                         <Trash2 size={15} style={{ color: 'var(--err-fg)' }} />
@@ -1656,7 +1662,7 @@ export const ProvisionPage: React.FC<Props> = ({
 
             {/* Compact Config Execution Failures Table if any failure happened */}
             {cmActionResults.some((r) => (r.status || '').toUpperCase() === 'FAILED') && (
-              <div className="card prov-step-card" style={{ padding: 14, marginTop: 14 }}>
+              <div className="card prov-step-card is-wide" style={{ padding: 14, marginTop: 14 }}>
                 <strong style={{ fontSize: 12.5, color: 'var(--err-fg)' }}>Config 실패 상세 내역</strong>
                 <div className="table-wrap" style={{ maxHeight: 200, marginTop: 6 }}>
                   <table className="data-table">

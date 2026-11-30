@@ -1864,6 +1864,54 @@ th.ccp-preview-col-off {
   }
 }
 
+@keyframes provFreezePin {
+  from {
+    opacity: 0;
+    transform: scaleX(1.045) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1) translateY(0);
+  }
+}
+
+@keyframes provConnectorUnroll {
+  from {
+    opacity: 0;
+    transform: scaleY(0.25);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes provCascadeDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes provCheckPop {
+  0% {
+    transform: scale(0.45) rotate(-14deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.18) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0);
+    opacity: 1;
+  }
+}
+
 @keyframes provActionReveal {
   from {
     opacity: 0;
@@ -1875,8 +1923,17 @@ th.ccp-preview-col-off {
   }
 }
 
+.prov-center-card {
+  max-width: 780px;
+  margin: 18px auto;
+  padding: 20px;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  animation: provStepEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .prov-flow-stack {
-  max-width: 900px;
+  max-width: 720px;
   width: 100%;
   margin: 20px auto 32px;
   display: flex;
@@ -1891,15 +1948,36 @@ th.ccp-preview-col-off {
 
 .prov-step-card {
   width: 100%;
-  max-width: 840px;
+  max-width: 600px;
   margin: 0 auto;
   border-radius: 10px;
   padding: 16px 20px;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
-  animation: provStepEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: provStepEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.prov-step-card.is-wide {
+  max-width: 680px;
+}
+
+.prov-step-card.is-flow-child {
+  animation: provCascadeDown 0.3s cubic-bezier(0.22, 1, 0.36, 1) 75ms both;
+}
+
+.prov-oxe-param-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+@media (max-width: 640px) {
+  .prov-oxe-param-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .prov-path-drawer {
+  max-width: 600px;
   margin-bottom: 14px;
 }
 
@@ -1925,7 +2003,7 @@ th.ccp-preview-col-off {
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
-  animation: provStepEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: provFreezePin 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: padding 0.2s ease, border-color 0.2s ease;
 }
 
@@ -1984,7 +2062,8 @@ th.ccp-preview-col-off {
   justify-content: center;
   padding: 5px 0;
   opacity: 0.72;
-  animation: provStepEnter 0.22s ease-out both;
+  transform-origin: top center;
+  animation: provConnectorUnroll 0.24s cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
 }
 
 .prov-flow-connector-line {
@@ -2056,7 +2135,7 @@ th.ccp-preview-col-off {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  animation: provStepEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: provCascadeDown 0.28s cubic-bezier(0.22, 1, 0.36, 1) 85ms both;
 }
 
 .prov-busy-progress-track {
@@ -2101,6 +2180,10 @@ th.ccp-preview-col-off {
   flex-wrap: wrap;
 }
 
+.prov-trail-done svg {
+  animation: provCheckPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
 .prov-trail-done.del {
   background: var(--warn-bg);
   border-color: var(--warn-border);
@@ -2112,7 +2195,7 @@ th.ccp-preview-col-off {
   display: flex;
   justify-content: center;
   margin-top: 24px;
-  animation: provStepEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: provCascadeDown 0.3s cubic-bezier(0.22, 1, 0.36, 1) 95ms both;
 }
 
 .prov-home-btn {
@@ -2331,7 +2414,7 @@ th.ccp-preview-col-off {
 /* Provision Config 4-Object Gallery Toggles (No Order Numbers) */
 .prov-object-gallery {
   display: grid;
-  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  grid-template-columns: repeat(4, minmax(110px, 1fr));
   gap: 8px;
 }
 
