@@ -2687,3 +2687,37 @@ td.is-dirty-cell .input {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Clickable Sortable Table Headers (Person Lookup) */
+.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.sortable-th:hover {
+  background: var(--chip-bg);
+  color: var(--primary);
+}
+
+.sortable-th.is-sorted {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--chip-bg) 65%, var(--surface-alt));
+}
+
+.sortable-th-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sortable-th-icon {
+  opacity: 0.35;
+  flex-shrink: 0;
+  transition: opacity 0.12s ease;
+}
+
+.sortable-th:hover .sortable-th-icon,
+.sortable-th.is-sorted .sortable-th-icon {
+  opacity: 1;
+}

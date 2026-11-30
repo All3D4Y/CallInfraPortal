@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Building2,
   Check,
   CheckCircle2,
@@ -391,18 +394,87 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
     [allowedCustomers, customerName]
   );
 
+  type PersonSortKey = 'employeeId' | 'userName' | 'firstName' | 'lastName' | 'isAgent' | 'agentLogin';
+  const [sortKey, setSortKey] = useState<PersonSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const handleToggleSort = (key: PersonSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  useEffect(() => {
+    setSortKey(null);
+    setSortDir('asc');
+  }, [customerName]);
+
   const filteredExisting = useMemo(() => {
     const q = manageFilter.trim().toLowerCase();
-    if (!q) return existingList;
-    return existingList.filter(
-      (p) =>
-        p.userName.toLowerCase().includes(q) ||
-        p.employeeId.toLowerCase().includes(q) ||
-        p.firstName.toLowerCase().includes(q) ||
-        p.lastName.toLowerCase().includes(q) ||
-        p.agentLogin.toLowerCase().includes(q)
+    const base = !q
+      ? existingList
+      : existingList.filter(
+          (p) =>
+            p.userName.toLowerCase().includes(q) ||
+            p.employeeId.toLowerCase().includes(q) ||
+            p.firstName.toLowerCase().includes(q) ||
+            p.lastName.toLowerCase().includes(q) ||
+            p.agentLogin.toLowerCase().includes(q)
+        );
+    if (!sortKey) return base;
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (sortKey === 'isAgent') {
+        const diff = (Number(b.isAgent) - Number(a.isAgent)) * dir;
+        if (diff !== 0) return diff;
+      } else {
+        const av = (a[sortKey] || '').trim();
+        const bv = (b[sortKey] || '').trim();
+        if (!av && bv) return 1;
+        if (av && !bv) return -1;
+        if (av && bv) {
+          const cmp = av.localeCompare(bv, 'ko', { numeric: true, sensitivity: 'base' }) * dir;
+          if (cmp !== 0) return cmp;
+        }
+      }
+      return (a.employeeId || '').localeCompare(b.employeeId || '', 'ko', {
+        numeric: true,
+        sensitivity: 'base',
+      });
+    });
+  }, [existingList, manageFilter, sortKey, sortDir]);
+
+  const renderSortTh = (label: string, key: PersonSortKey, style?: React.CSSProperties) => {
+    const active = sortKey === key;
+    return (
+      <th
+        className={`sortable-th${active ? ' is-sorted' : ''}`}
+        style={style}
+        onClick={() => handleToggleSort(key)}
+        title={
+          active
+            ? `${label} ${sortDir === 'asc' ? '오름차순 (클릭 시 내림차순)' : '내림차순 (클릭 시 오름차순)'}`
+            : `${label} 기준 정렬`
+        }
+      >
+        <span className="sortable-th-inner">
+          <span>{label}</span>
+          {active ? (
+            sortDir === 'asc' ? (
+              <ArrowUp size={12} className="sortable-th-icon" />
+            ) : (
+              <ArrowDown size={12} className="sortable-th-icon" />
+            )
+          ) : (
+            <ArrowUpDown size={11} className="sortable-th-icon" />
+          )}
+        </span>
+      </th>
     );
-  }, [existingList, manageFilter]);
+  };
 
   const selectedExistingRows = useMemo(
     () => existingList.filter((p) => selectedRowKeys[p._rowKey]),
@@ -1292,12 +1364,12 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                         }}
                       />
                     </th>
-                    <th>Employee ID</th>
-                    <th>User Name</th>
-                    <th>First Name</th>
-                    <th>Last Name</th>
-                    <th style={{ width: 70, textAlign: 'center' }}>Agent</th>
-                    <th>Agent Login (클릭하여 변경·삭제)</th>
+                    {renderSortTh('Employee ID', 'employeeId')}
+                    {renderSortTh('User Name', 'userName')}
+                    {renderSortTh('First Name', 'firstName')}
+                    {renderSortTh('Last Name', 'lastName')}
+                    {renderSortTh('Agent', 'isAgent', { width: 78, textAlign: 'center' })}
+                    {renderSortTh('Agent Login (클릭하여 변경·삭제)', 'agentLogin')}
                   </tr>
                 </thead>
                 <tbody>
