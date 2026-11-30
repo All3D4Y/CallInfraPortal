@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Check,
   CheckCircle2,
   Copy,
   Edit3,
@@ -204,7 +205,8 @@ function summarizeNumbers(nums: string[], limit = 16): string {
   return `${nums.slice(0, limit).join(', ')} 외 ${nums.length - limit}건`;
 }
 
-interface PillSwitchProps {
+interface ObjectTileItem {
+  key: 'dn' | 'place' | 'login' | 'acd';
   checked: boolean;
   disabled?: boolean;
   label: string;
@@ -212,26 +214,63 @@ interface PillSwitchProps {
   onChange: (next: boolean) => void;
 }
 
-const PillSwitch: React.FC<PillSwitchProps> = ({ checked, disabled, label, subLabel, onChange }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    disabled={disabled}
-    className={`prov-switch ${checked && !disabled ? 'is-on' : ''}`}
-    onClick={() => !disabled && onChange(!checked)}
-  >
-    <span className="prov-switch-track">
-      <span className="prov-switch-thumb" />
-    </span>
-    <span className="prov-switch-label">{label}</span>
-    {subLabel && (
-      <span className="mono" style={{ fontSize: 11, opacity: 0.78 }}>
-        {subLabel}
-      </span>
-    )}
-  </button>
-);
+const ConfigObjectGallery: React.FC<{ items: ObjectTileItem[] }> = ({ items }) => {
+  const dragTargetRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    const clearDrag = () => {
+      dragTargetRef.current = null;
+    };
+    window.addEventListener('pointerup', clearDrag);
+    window.addEventListener('pointercancel', clearDrag);
+    return () => {
+      window.removeEventListener('pointerup', clearDrag);
+      window.removeEventListener('pointercancel', clearDrag);
+    };
+  }, []);
+
+  return (
+    <div className="prov-object-gallery">
+      {items.map((item) => {
+        const picked = item.checked && !item.disabled;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            role="switch"
+            aria-checked={picked}
+            disabled={item.disabled}
+            className={`prov-object-tile ${picked ? 'is-picked' : ''}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || item.disabled) return;
+              e.preventDefault();
+              const next = !item.checked;
+              dragTargetRef.current = next;
+              item.onChange(next);
+            }}
+            onPointerEnter={() => {
+              if (dragTargetRef.current === null || item.disabled) return;
+              if (item.checked !== dragTargetRef.current) {
+                item.onChange(dragTargetRef.current);
+              }
+            }}
+            onClick={(e) => {
+              if (e.detail === 0 && !item.disabled) {
+                item.onChange(!item.checked);
+              }
+            }}
+          >
+            <span className="person-gallery-badge">
+              {picked ? <Check size={12} strokeWidth={3} /> : null}
+            </span>
+            <span style={{ fontWeight: 700, fontSize: 13 }}>{item.label}</span>
+            <span className="person-tile-map mono">{item.subLabel || (picked ? '선택됨' : '미선택')}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
 
 export const ProvisionPage: React.FC<Props> = ({
   customers,
@@ -1338,39 +1377,45 @@ export const ProvisionPage: React.FC<Props> = ({
                             <span className="block-accent" />
                             <span className="block-title">2단계 · Genesys Config 생성</span>
                           </div>
-                          <span className="block-subtitle">생성할 항목만 토글로 켜고 끄세요</span>
+                          <span className="block-subtitle">클릭 또는 드래그로 생성할 항목을 토글하세요</span>
                         </div>
 
-                        <div className="prov-toggle-grid">
-                          <PillSwitch
-                            checked={doAgentDn}
-                            disabled={parsed.dnList.length === 0}
-                            label="내선 (Agent DN)"
-                            subLabel={parsed.dnList.length > 0 ? `${parsed.dnList.length}건` : '없음'}
-                            onChange={setDoAgentDn}
-                          />
-                          <PillSwitch
-                            checked={doPlace}
-                            disabled={parsed.dnList.length === 0}
-                            label="Place"
-                            subLabel={parsed.dnList.length > 0 ? `${parsed.dnList.length}건` : '없음'}
-                            onChange={setDoPlace}
-                          />
-                          <PillSwitch
-                            checked={doAgentLogin}
-                            disabled={parsed.ctiList.length === 0}
-                            label="Login"
-                            subLabel={parsed.ctiList.length > 0 ? `${parsed.ctiList.length}건` : '없음'}
-                            onChange={setDoAgentLogin}
-                          />
-                          <PillSwitch
-                            checked={doAcdPosition}
-                            disabled={parsed.ctiList.length === 0}
-                            label="ACD"
-                            subLabel={parsed.ctiList.length > 0 ? `${parsed.ctiList.length}건` : '없음'}
-                            onChange={setDoAcdPosition}
-                          />
-                        </div>
+                        <ConfigObjectGallery
+                          items={[
+                            {
+                              key: 'dn',
+                              checked: doAgentDn,
+                              disabled: parsed.dnList.length === 0,
+                              label: 'Agent DN',
+                              subLabel: parsed.dnList.length > 0 ? `내선 ${parsed.dnList.length}건` : '번호 없음',
+                              onChange: setDoAgentDn,
+                            },
+                            {
+                              key: 'place',
+                              checked: doPlace,
+                              disabled: parsed.dnList.length === 0,
+                              label: 'Place',
+                              subLabel: parsed.dnList.length > 0 ? `단말 ${parsed.dnList.length}건` : '번호 없음',
+                              onChange: setDoPlace,
+                            },
+                            {
+                              key: 'login',
+                              checked: doAgentLogin,
+                              disabled: parsed.ctiList.length === 0,
+                              label: 'Agent Login',
+                              subLabel: parsed.ctiList.length > 0 ? `CTI ${parsed.ctiList.length}건` : '번호 없음',
+                              onChange: setDoAgentLogin,
+                            },
+                            {
+                              key: 'acd',
+                              checked: doAcdPosition,
+                              disabled: parsed.ctiList.length === 0,
+                              label: 'ACD Position',
+                              subLabel: parsed.ctiList.length > 0 ? `CTI ${parsed.ctiList.length}건` : '번호 없음',
+                              onChange: setDoAcdPosition,
+                            },
+                          ]}
+                        />
 
                         <div className="prov-action-hero-row">
                           <button type="button" className="btn primary" onClick={handleExecuteCmCreate}>
@@ -1446,32 +1491,42 @@ export const ProvisionPage: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="prov-toggle-grid">
-                      <PillSwitch
-                        checked={doAgentDn}
-                        disabled={parsed.dnList.length === 0}
-                        label="내선 (Agent DN)"
-                        onChange={setDoAgentDn}
-                      />
-                      <PillSwitch
-                        checked={doPlace}
-                        disabled={parsed.dnList.length === 0}
-                        label="Place"
-                        onChange={setDoPlace}
-                      />
-                      <PillSwitch
-                        checked={doAgentLogin}
-                        disabled={parsed.ctiList.length === 0}
-                        label="Login"
-                        onChange={setDoAgentLogin}
-                      />
-                      <PillSwitch
-                        checked={doAcdPosition}
-                        disabled={parsed.ctiList.length === 0}
-                        label="ACD"
-                        onChange={setDoAcdPosition}
-                      />
-                    </div>
+                    <ConfigObjectGallery
+                      items={[
+                        {
+                          key: 'dn',
+                          checked: doAgentDn,
+                          disabled: parsed.dnList.length === 0,
+                          label: 'Agent DN',
+                          subLabel: parsed.dnList.length > 0 ? `내선 ${parsed.dnList.length}건` : '번호 없음',
+                          onChange: setDoAgentDn,
+                        },
+                        {
+                          key: 'place',
+                          checked: doPlace,
+                          disabled: parsed.dnList.length === 0,
+                          label: 'Place',
+                          subLabel: parsed.dnList.length > 0 ? `단말 ${parsed.dnList.length}건` : '번호 없음',
+                          onChange: setDoPlace,
+                        },
+                        {
+                          key: 'login',
+                          checked: doAgentLogin,
+                          disabled: parsed.ctiList.length === 0,
+                          label: 'Agent Login',
+                          subLabel: parsed.ctiList.length > 0 ? `CTI ${parsed.ctiList.length}건` : '번호 없음',
+                          onChange: setDoAgentLogin,
+                        },
+                        {
+                          key: 'acd',
+                          checked: doAcdPosition,
+                          disabled: parsed.ctiList.length === 0,
+                          label: 'ACD Position',
+                          subLabel: parsed.ctiList.length > 0 ? `CTI ${parsed.ctiList.length}건` : '번호 없음',
+                          onChange: setDoAcdPosition,
+                        },
+                      ]}
+                    />
 
                     <div className="table-wrap" style={{ maxHeight: 280 }}>
                       <table className="data-table">

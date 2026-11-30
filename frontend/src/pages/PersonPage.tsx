@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Check,
   CheckCircle2,
   Edit3,
   Grid,
+  GripVertical,
   Loader2,
   RefreshCw,
   Save,
@@ -35,7 +37,20 @@ interface Props {
 interface EditablePersonRow extends PersonManageItem {
   _rowKey: string;
   _origUserName: string;
+  _origFirstName: string;
+  _origLastName: string;
   _origEmployeeId: string;
+  _origAgentLogin: string;
+}
+
+function isExistingRowDirty(p: EditablePersonRow): boolean {
+  return (
+    p.employeeId !== p._origEmployeeId ||
+    p.userName !== p._origUserName ||
+    p.firstName !== p._origFirstName ||
+    p.lastName !== p._origLastName ||
+    p.agentLogin !== p._origAgentLogin
+  );
 }
 
 interface PresetValidationResult {
@@ -220,13 +235,34 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
   const [createBusy, setCreateBusy] = useState(false);
   const [createResult, setCreateResult] = useState<PersonCreateSummary | null>(null);
 
-  // Agent Login Picker sub-popup (Phone gallery toggle selection)
-  const [loginPickerOpen, setLoginPickerOpen] = useState(false);
+  // Agent Login Picker sub-popup (used for BOTH registration gallery distribution & lookup row change/delete)
+  const [loginPickerContext, setLoginPickerContext] = useState<
+    | { mode: 'distribute' }
+    | { mode: 'editRow'; rowKey: string; centerName: string; personLabel: string; origLogins: string[] }
+    | null
+  >(null);
   const [loginPoolBusy, setLoginPoolBusy] = useState(false);
   const [loginPoolError, setLoginPoolError] = useState('');
   const [loginPool, setLoginPool] = useState<PersonLoginPoolItem[]>([]);
   const [showUsedInGallery, setShowUsedInGallery] = useState(false);
   const [pickedLogins, setPickedLogins] = useState<string[]>([]);
+  const galleryDragRef = useRef<'select' | 'deselect' | null>(null);
+
+  // Registration preview drag-and-drop swap state
+  const [dragLoginRowIdx, setDragLoginRowIdx] = useState<number | null>(null);
+  const [dropTargetRowIdx, setDropTargetRowIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    const clearGalleryDrag = () => {
+      galleryDragRef.current = null;
+    };
+    window.addEventListener('pointerup', clearGalleryDrag);
+    window.addEventListener('pointercancel', clearGalleryDrag);
+    return () => {
+      window.removeEventListener('pointerup', clearGalleryDrag);
+      window.removeEventListener('pointercancel', clearGalleryDrag);
+    };
+  }, []);
 
   const filteredCustomers = useMemo(() => {
     const q = custSearch.trim().toLowerCase();
@@ -292,7 +328,10 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
         ...p,
         _rowKey: `${p.userName}__${idx}`,
         _origUserName: p.userName,
+        _origFirstName: p.firstName,
+        _origLastName: p.lastName,
         _origEmployeeId: p.employeeId,
+        _origAgentLogin: p.agentLogin,
       }));
       setExistingList(rows);
       setListFolderPath(res.folderPath || '');
@@ -303,6 +342,25 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
     } finally {
       setListBusy(false);
     }
+  };
+
+  const dirtyCount = useMemo(
+    () => existingList.filter((p) => isExistingRowDirty(p)).length,
+    [existingList]
+  );
+
+  const updateExistingRow = (rowKey: string, patch: Partial<EditablePersonRow>) => {
+    const cur = existingList.find((x) => x._rowKey === rowKey);
+    if (!cur) return;
+    const updated = { ...cur, ...patch };
+    const dirty = isExistingRowDirty(updated);
+    setExistingList((list) => list.map((x) => (x._rowKey === rowKey ? updated : x)));
+    setSelectedRowKeys((prev) => {
+      const next = { ...prev };
+      if (dirty) next[rowKey] = true;
+      else delete next[rowKey];
+      return next;
+    });
   };
 
   useEffect(() => {
@@ -494,15 +552,14 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
     [agentRows]
   );
 
-  // Open Agent Login Gallery Picker popup and auto-fetch center Login IDs
+  // Open Agent Login Gallery Picker popup for Create Preview (distribute)
   const openLoginPickerPopup = async () => {
     if (!regCustomerName) return;
-    setLoginPickerOpen(true);
+    setLoginPickerContext({ mode: 'distribute' });
     setLoginPoolBusy(true);
     setLoginPoolError('');
     setShowUsedInGallery(false);
 
-    // Pre-populate already assigned login IDs cleanly
     const currentAssigned = agentRows.map((r) => r.agentLogin.trim()).filter(Boolean);
     setPickedLogins(currentAssigned);
 
@@ -520,9 +577,67 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
     }
   };
 
+  // Open Agent Login Gallery Picker popup for Lookup Table single row (change/delete)
+  const openLookupLoginPickerPopup = async (row: EditablePersonRow) => {
+    if (!customerName || !row.isAgent) return;
+    const origLogins = row._origAgentLogin
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const curLogins = row.agentLogin
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    setLoginPickerContext({
+      mode: 'editRow',
+      rowKey: row._rowKey,
+      centerName: customerName,
+      personLabel: `${row.employeeId} (${row.userName})`,
+      origLogins,
+    });
+    setLoginPoolBusy(true);
+    setLoginPoolError('');
+    setShowUsedInGallery(false);
+    setPickedLogins(curLogins);
+
+    try {
+      const res = await api.fetchPersonLogins(customerName);
+      setLoginPool(res.items || []);
+    } catch (e: any) {
+      setLoginPool([]);
+      setLoginPoolError(e.message || '사용 가능한 Login ID 조회 실패');
+    } finally {
+      setLoginPoolBusy(false);
+    }
+  };
+
+  const locallyClaimedInLookup = useMemo(() => {
+    if (loginPickerContext?.mode !== 'editRow') return new Set<string>();
+    const set = new Set<string>();
+    existingList.forEach((r) => {
+      if (r._rowKey === loginPickerContext.rowKey) return;
+      r.agentLogin
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((id) => set.add(id));
+    });
+    return set;
+  }, [existingList, loginPickerContext]);
+
+  const isTileSelectable = (item: PersonLoginPoolItem): boolean => {
+    if (!loginPickerContext) return false;
+    if (loginPickerContext.mode === 'editRow') {
+      if (locallyClaimedInLookup.has(item.loginId)) return false;
+      return item.isAvailable || loginPickerContext.origLogins.includes(item.loginId);
+    }
+    return item.isAvailable;
+  };
+
   const availablePoolItems = useMemo(
-    () => loginPool.filter((i) => i.isAvailable),
-    [loginPool]
+    () => loginPool.filter((i) => isTileSelectable(i)),
+    [loginPool, loginPickerContext, locallyClaimedInLookup]
   );
 
   const visibleGalleryLogins = useMemo(
@@ -530,17 +645,45 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
     [loginPool, availablePoolItems, showUsedInGallery]
   );
 
-  const toggleGalleryLogin = (loginId: string) => {
+  const applyGalleryTileAction = (loginId: string, action: 'select' | 'deselect') => {
+    if (!loginPickerContext) return;
+    if (loginPickerContext.mode === 'editRow') {
+      setPickedLogins(action === 'select' ? [loginId] : []);
+      return;
+    }
     setPickedLogins((prev) => {
-      if (prev.includes(loginId)) {
+      if (action === 'deselect') {
         return prev.filter((x) => x !== loginId);
       }
+      if (prev.includes(loginId)) return prev;
       if (prev.length >= agentRows.length) {
-        notify(`상담원 대상(${agentRows.length}명)만큼 이미 선택되었습니다.`, 'warn');
         return prev;
       }
       return [...prev, loginId];
     });
+  };
+
+  const handleGalleryPointerDown = (e: React.PointerEvent, item: PersonLoginPoolItem) => {
+    if (e.button !== 0 || !isTileSelectable(item) || !loginPickerContext) return;
+    e.preventDefault();
+    const isPicked = pickedLogins.includes(item.loginId);
+    if (loginPickerContext.mode === 'editRow') {
+      galleryDragRef.current = null;
+      setPickedLogins(isPicked ? [] : [item.loginId]);
+      return;
+    }
+    const action: 'select' | 'deselect' = isPicked ? 'deselect' : 'select';
+    if (action === 'select' && pickedLogins.length >= agentRows.length) {
+      notify(`상담원 대상(${agentRows.length}명)만큼 이미 선택되었습니다.`, 'warn');
+      return;
+    }
+    galleryDragRef.current = action;
+    applyGalleryTileAction(item.loginId, action);
+  };
+
+  const handleGalleryPointerEnter = (item: PersonLoginPoolItem) => {
+    if (!galleryDragRef.current || !isTileSelectable(item)) return;
+    applyGalleryTileAction(item.loginId, galleryDragRef.current);
   };
 
   const handleGalleryAutoDistribute = () => {
@@ -555,6 +698,20 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
   };
 
   const handleApplyLoginDistribution = () => {
+    if (!loginPickerContext) return;
+    if (loginPickerContext.mode === 'editRow') {
+      const nextVal = pickedLogins.join(', ');
+      updateExistingRow(loginPickerContext.rowKey, { agentLogin: nextVal });
+      setLoginPickerContext(null);
+      notify(
+        nextVal
+          ? `Agent Login '${nextVal}' 변경 대기 (상단 '선택 수정 반영' 클릭 시 저장)`
+          : `Agent Login 연결 해제 대기 (상단 '선택 수정 반영' 클릭 시 저장)`,
+        'info'
+      );
+      return;
+    }
+
     let cursor = 0;
     setStaging((prev) =>
       prev.map((row) => {
@@ -564,13 +721,35 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
         return { ...row, agentLogin: assigned };
       })
     );
-    setLoginPickerOpen(false);
+    setLoginPickerContext(null);
     notify(
       pickedLogins.length > 0
         ? `Agent Login ${pickedLogins.length}건 미리보기 분배 적용 완료`
         : 'Agent Login 배정이 초기화되었습니다.',
       'ok'
     );
+  };
+
+  const handleDeleteSingleRowLogin = () => {
+    if (loginPickerContext?.mode !== 'editRow') return;
+    updateExistingRow(loginPickerContext.rowKey, { agentLogin: '' });
+    setLoginPickerContext(null);
+    notify("Agent Login 연결 해제 대기 (상단 '선택 수정 반영' 클릭 시 저장)", 'info');
+  };
+
+  const swapStagingLogins = (fromIdx: number | null, toIdx: number) => {
+    if (fromIdx === null || fromIdx === toIdx) return;
+    if (!staging[fromIdx]?.isAgent || !staging[toIdx]?.isAgent) return;
+    setStaging((prev) => {
+      const next = [...prev];
+      const a = next[fromIdx];
+      const b = next[toIdx];
+      if (!a || !b) return prev;
+      next[fromIdx] = { ...a, agentLogin: b.agentLogin };
+      next[toIdx] = { ...b, agentLogin: a.agentLogin };
+      return next;
+    });
+    notify(`Agent Login 교체: ${staging[fromIdx].employeeId} ↔ ${staging[toIdx].employeeId}`, 'ok');
   };
 
   const handleExecuteCreate = async () => {
@@ -733,6 +912,7 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                     ? `총 ${existingList.length}명`
                     : `${filteredExisting.length} / ${existingList.length}명`}
                 </span>
+                {dirtyCount > 0 && <span className="pill warn">변경 {dirtyCount}명</span>}
               </div>
 
               {selectedExistingRows.length > 0 && (
@@ -813,84 +993,83 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                       </td>
                     </tr>
                   ) : (
-                    filteredExisting.map((p) => (
-                      <tr key={p._rowKey}>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(selectedRowKeys[p._rowKey])}
-                            onChange={(e) =>
-                              setSelectedRowKeys((prev) => ({
-                                ...prev,
-                                [p._rowKey]: e.target.checked,
-                              }))
-                            }
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className="input sm mono"
-                            value={p.employeeId}
-                            onChange={(e) =>
-                              setExistingList((list) =>
-                                list.map((x) => (x._rowKey === p._rowKey ? { ...x, employeeId: e.target.value } : x))
-                              )
-                            }
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className="input sm"
-                            value={p.userName}
-                            onChange={(e) =>
-                              setExistingList((list) =>
-                                list.map((x) => (x._rowKey === p._rowKey ? { ...x, userName: e.target.value } : x))
-                              )
-                            }
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className="input sm"
-                            value={p.firstName}
-                            onChange={(e) =>
-                              setExistingList((list) =>
-                                list.map((x) => (x._rowKey === p._rowKey ? { ...x, firstName: e.target.value } : x))
-                              )
-                            }
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className="input sm"
-                            value={p.lastName}
-                            onChange={(e) =>
-                              setExistingList((list) =>
-                                list.map((x) => (x._rowKey === p._rowKey ? { ...x, lastName: e.target.value } : x))
-                              )
-                            }
-                          />
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span className={`pill ${p.isAgent ? 'ok' : 'neutral'}`} title="생성 후 Config 정책상 변경 불가">
-                            {p.isAgent ? 'Agent' : '일반'}
-                          </span>
-                        </td>
-                        <td>
-                          <input
-                            className="input sm mono"
-                            disabled={!p.isAgent}
-                            value={p.agentLogin}
-                            onChange={(e) =>
-                              setExistingList((list) =>
-                                list.map((x) => (x._rowKey === p._rowKey ? { ...x, agentLogin: e.target.value } : x))
-                              )
-                            }
-                            placeholder={p.isAgent ? 'Login ID 입력' : '비상담원'}
-                          />
-                        </td>
-                      </tr>
-                    ))
+                    filteredExisting.map((p) => {
+                      const dirty = isExistingRowDirty(p);
+                      const loginChanged = p.agentLogin !== p._origAgentLogin;
+                      return (
+                        <tr key={p._rowKey} className={dirty ? 'is-dirty-row' : undefined}>
+                          <td style={{ textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedRowKeys[p._rowKey])}
+                              onChange={(e) =>
+                                setSelectedRowKeys((prev) => ({
+                                  ...prev,
+                                  [p._rowKey]: e.target.checked,
+                                }))
+                              }
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className="input sm mono"
+                              value={p.employeeId}
+                              onChange={(e) => updateExistingRow(p._rowKey, { employeeId: e.target.value })}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className="input sm"
+                              value={p.userName}
+                              onChange={(e) => updateExistingRow(p._rowKey, { userName: e.target.value })}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className="input sm"
+                              value={p.firstName}
+                              onChange={(e) => updateExistingRow(p._rowKey, { firstName: e.target.value })}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className="input sm"
+                              value={p.lastName}
+                              onChange={(e) => updateExistingRow(p._rowKey, { lastName: e.target.value })}
+                            />
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span className={`pill ${p.isAgent ? 'ok' : 'neutral'}`} title="생성 후 Config 정책상 변경 불가">
+                              {p.isAgent ? 'Agent' : '일반'}
+                            </span>
+                          </td>
+                          <td>
+                            {p.isAgent ? (
+                              <button
+                                type="button"
+                                className={`person-login-trigger ${loginChanged ? 'is-dirty' : ''}`}
+                                onClick={() => openLookupLoginPickerPopup(p)}
+                                title="클릭하여 Agent Login 변경 또는 삭제"
+                              >
+                                <span className="mono" style={{ fontWeight: p.agentLogin ? 700 : 500 }}>
+                                  {p.agentLogin ? p.agentLogin : loginChanged ? '삭제 예정' : '미지정 (선택)'}
+                                </span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  {loginChanged && (
+                                    <span className="pill warn" style={{ fontSize: 10, padding: '1px 5px' }}>
+                                      {p.agentLogin ? '변경' : '해제'}
+                                    </span>
+                                  )}
+                                  <Grid size={12} style={{ color: 'var(--muted)' }} />
+                                </span>
+                              </button>
+                            ) : (
+                              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>비상담원</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1217,6 +1396,12 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                   )}
 
                   {/* Preview Table */}
+                  {doAgentLogin && agentRows.length > 0 && !createResult && (
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <GripVertical size={12} />
+                      <span>배정된 Agent Login 배지를 다른 상담원 행으로 드래그하면 서로 위치가 교체됩니다.</span>
+                    </div>
+                  )}
                   <div className="table-wrap" style={{ maxHeight: 330 }}>
                     <table className="data-table">
                       <thead>
@@ -1300,11 +1485,55 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                                   {row.isAgent ? 'Agent' : '일반'}
                                 </button>
                               </td>
-                              <td>
+                              <td
+                                onDragOver={(e) => {
+                                  if (dragLoginRowIdx === null || !row.isAgent || createResult) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dropTargetRowIdx !== idx) setDropTargetRowIdx(idx);
+                                }}
+                                onDragLeave={() => {
+                                  if (dropTargetRowIdx === idx) setDropTargetRowIdx(null);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  if (dragLoginRowIdx !== null && row.isAgent && !createResult) {
+                                    swapStagingLogins(dragLoginRowIdx, idx);
+                                  }
+                                  setDragLoginRowIdx(null);
+                                  setDropTargetRowIdx(null);
+                                }}
+                              >
                                 {row.isAgent ? (
-                                  <span className={`pill ${row.agentLogin ? 'oxe' : 'neutral'} mono`}>
-                                    {row.agentLogin || '미지정'}
-                                  </span>
+                                  <div
+                                    className={`person-drop-cell ${dropTargetRowIdx === idx && dragLoginRowIdx !== idx ? 'is-over' : ''}`}
+                                  >
+                                    <span
+                                      draggable={!createResult}
+                                      onDragStart={(e) => {
+                                        if (createResult) {
+                                          e.preventDefault();
+                                          return;
+                                        }
+                                        setDragLoginRowIdx(idx);
+                                        e.dataTransfer.effectAllowed = 'move';
+                                        e.dataTransfer.setData('text/plain', String(idx));
+                                      }}
+                                      onDragEnd={() => {
+                                        setDragLoginRowIdx(null);
+                                        setDropTargetRowIdx(null);
+                                      }}
+                                      className={`person-drag-chip ${row.agentLogin ? '' : 'is-empty'}`}
+                                      style={{
+                                        opacity: dragLoginRowIdx === idx ? 0.45 : 1,
+                                        cursor: createResult ? 'default' : 'grab',
+                                      }}
+                                      title={createResult ? undefined : '드래그하여 다른 상담원 행과 Agent Login 교체'}
+                                    >
+                                      {!createResult && <GripVertical size={11} />}
+                                      {row.agentLogin || '미지정'}
+                                    </span>
+                                  </div>
                                 ) : (
                                   <span style={{ color: 'var(--muted)', fontSize: 11 }}>-</span>
                                 )}
@@ -1486,19 +1715,29 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
         </div>
       )}
 
-      {/* ==================== MODAL 3: Agent Login 선택 · 분배 서브 팝업 (Gallery Toggle Style) ==================== */}
-      {loginPickerOpen && (
-        <div className="modal-backdrop sub" onClick={() => setLoginPickerOpen(false)}>
+      {/* ==================== MODAL 3: Agent Login 선택 · 분배 / 변경 서브 팝업 ==================== */}
+      {loginPickerContext && (
+        <div className="modal-backdrop sub" onClick={() => setLoginPickerContext(null)}>
           <div className="modal-card" style={{ width: 780 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Grid size={15} style={{ color: 'var(--oxe)' }} />
-                <span style={{ fontWeight: 700 }}>Agent Login 선택 · 분배 ({regCustomerName})</span>
-                <span className="pill ok">
-                  선택 {pickedLogins.length} / 배정 대상 {agentRows.length}명
+                <span style={{ fontWeight: 700 }}>
+                  {loginPickerContext.mode === 'editRow'
+                    ? `Agent Login 변경 · 삭제 — ${loginPickerContext.personLabel}`
+                    : `Agent Login 선택 · 분배 (${regCustomerName})`}
                 </span>
+                {loginPickerContext.mode === 'distribute' ? (
+                  <span className="pill ok">
+                    선택 {pickedLogins.length} / 배정 대상 {agentRows.length}명
+                  </span>
+                ) : (
+                  <span className={`pill ${pickedLogins.length > 0 ? 'oxe' : 'warn'} mono`}>
+                    {pickedLogins.length > 0 ? `선택: ${pickedLogins.join(', ')}` : '미지정 (삭제)'}
+                  </span>
+                )}
               </div>
-              <button type="button" className="btn xs" onClick={() => setLoginPickerOpen(false)}>
+              <button type="button" className="btn xs" onClick={() => setLoginPickerContext(null)}>
                 닫기
               </button>
             </div>
@@ -1517,29 +1756,42 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn xs"
-                    disabled={loginPoolBusy || pickedLogins.length === 0}
-                    onClick={() => setPickedLogins([])}
-                  >
-                    전체 해제
-                  </button>
-                  <button
-                    type="button"
-                    className="btn sm oxe"
-                    disabled={loginPoolBusy || availablePoolItems.length === 0}
-                    onClick={handleGalleryAutoDistribute}
-                  >
-                    <Sparkles size={13} /> 자동 분배
-                  </button>
+                  {loginPickerContext.mode === 'editRow' ? (
+                    <button
+                      type="button"
+                      className="btn sm danger"
+                      disabled={loginPoolBusy}
+                      onClick={handleDeleteSingleRowLogin}
+                    >
+                      <Trash2 size={13} /> 연결된 Agent Login 삭제
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn xs"
+                        disabled={loginPoolBusy || pickedLogins.length === 0}
+                        onClick={() => setPickedLogins([])}
+                      >
+                        전체 해제
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm oxe"
+                        disabled={loginPoolBusy || availablePoolItems.length === 0}
+                        onClick={handleGalleryAutoDistribute}
+                      >
+                        <Sparkles size={13} /> 자동 분배
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
               {loginPoolBusy ? (
                 <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
                   <Loader2 size={18} className="spin" style={{ verticalAlign: 'middle', marginRight: 8 }} />
-                  Config Server에서 '{regCustomerName}' 사용 가능 Login ID 조회 중...
+                  Config Server에서 사용 가능 Login ID 조회 중...
                 </div>
               ) : loginPoolError ? (
                 <div className="prov-error-banner">
@@ -1547,36 +1799,72 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                 </div>
               ) : visibleGalleryLogins.length === 0 ? (
                 <div style={{ padding: 36, textAlign: 'center', color: 'var(--muted)' }}>
-                  현재 사용 가능한 Agent Login ID가 없습니다.
+                  현재 선택 가능한 Agent Login ID가 없습니다.
                 </div>
               ) : (
                 <div className="person-login-gallery">
                   {visibleGalleryLogins.map((item) => {
                     const orderIdx = pickedLogins.indexOf(item.loginId);
                     const picked = orderIdx >= 0;
-                    const mappedEmp = picked ? agentRows[orderIdx]?.employeeId : undefined;
+                    const selectable = isTileSelectable(item);
+                    const isOrigOwn =
+                      loginPickerContext.mode === 'editRow' &&
+                      loginPickerContext.origLogins.includes(item.loginId);
+                    const isLocallyClaimed =
+                      loginPickerContext.mode === 'editRow' && locallyClaimedInLookup.has(item.loginId);
+                    const mappedEmp =
+                      loginPickerContext.mode === 'distribute' && picked
+                        ? agentRows[orderIdx]?.employeeId
+                        : undefined;
+
                     return (
                       <button
                         key={item.loginId}
                         type="button"
-                        disabled={!item.isAvailable}
+                        disabled={!selectable}
                         className={`person-login-tile ${picked ? 'is-picked' : ''}`}
-                        onClick={() => toggleGalleryLogin(item.loginId)}
+                        onPointerDown={(e) => handleGalleryPointerDown(e, item)}
+                        onPointerEnter={() => handleGalleryPointerEnter(item)}
+                        onClick={(e) => {
+                          if (e.detail === 0 && selectable) {
+                            applyGalleryTileAction(item.loginId, picked ? 'deselect' : 'select');
+                          }
+                        }}
                         title={
-                          item.isAvailable
-                            ? picked
-                              ? `${orderIdx + 1}번째 배정됨`
-                              : '클릭하여 선택 토글'
+                          selectable
+                            ? loginPickerContext.mode === 'distribute'
+                              ? '클릭 또는 드래그하여 선택 토글'
+                              : '클릭하여 해당 Login ID 선택/해제'
+                            : isLocallyClaimed
+                            ? '다른 행에 임시 배정됨'
                             : `사용 중: ${item.usedBy}`
                         }
                       >
-                        <span className="person-gallery-badge">{picked ? orderIdx + 1 : ''}</span>
+                        <span className="person-gallery-badge">
+                          {picked ? (
+                            loginPickerContext.mode === 'distribute' ? (
+                              orderIdx + 1
+                            ) : (
+                              <Check size={12} strokeWidth={3} />
+                            )
+                          ) : (
+                            ''
+                          )}
+                        </span>
                         <span className="person-login-code">{item.loginId}</span>
                         <span className="person-tile-map">
-                          {!item.isAvailable
+                          {isLocallyClaimed
+                            ? '다른 행 임시배정'
+                            : !selectable
                             ? `사용중: ${item.usedBy}`
+                            : isOrigOwn
+                            ? picked
+                              ? '현재 연결됨'
+                              : '현재 연결 (해제됨)'
                             : picked
-                            ? `→ ${mappedEmp || `${orderIdx + 1}번`}`
+                            ? loginPickerContext.mode === 'distribute'
+                              ? `→ ${mappedEmp || `${orderIdx + 1}번`}`
+                              : '변경 선택됨'
                             : '사용 가능'}
                         </span>
                       </button>
@@ -1588,10 +1876,12 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
 
             <div className="modal-footer">
               <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                타일을 순서대로 눌러 선택/해제하거나 '자동 분배' 버튼으로 일괄 배정할 수 있습니다.
+                {loginPickerContext.mode === 'editRow'
+                  ? "변경할 Login ID를 선택하거나 '연결된 Agent Login 삭제'로 해제할 수 있습니다."
+                  : "타일을 클릭·드래그로 쭉 선택/해제하거나 '자동 분배' 버튼으로 일괄 배정하세요."}
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn sm" onClick={() => setLoginPickerOpen(false)}>
+                <button type="button" className="btn sm" onClick={() => setLoginPickerContext(null)}>
                   취소
                 </button>
                 <button
@@ -1600,7 +1890,11 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
                   disabled={loginPoolBusy}
                   onClick={handleApplyLoginDistribution}
                 >
-                  분배 완료 · 미리보기로 ({pickedLogins.length}건)
+                  {loginPickerContext.mode === 'editRow'
+                    ? pickedLogins.length > 0
+                      ? `선택 적용 (${pickedLogins[0]})`
+                      : '연결 해제 적용'
+                    : `분배 완료 · 미리보기로 (${pickedLogins.length}건)`}
                 </button>
               </div>
             </div>

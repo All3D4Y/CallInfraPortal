@@ -2031,3 +2031,137 @@ th.ccp-preview-col-off {
   color: var(--primary);
   font-weight: 600;
 }
+
+/* Provision Config 4-Object Gallery Toggles (No Order Numbers) */
+.prov-object-gallery {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .prov-object-gallery {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+}
+
+.prov-object-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 70px;
+  padding: 10px 12px 9px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.14s ease;
+  text-align: left;
+  user-select: none;
+}
+
+.prov-object-tile:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface-alt);
+}
+
+.prov-object-tile.is-picked {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.prov-object-tile:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+  background: var(--surface-alt);
+}
+
+.prov-object-tile.is-picked .person-gallery-badge {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+}
+
+/* Person Preview Drag-Swap & Lookup Dirty Row Highlight */
+.person-drag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: 'Cascadia Mono', 'Consolas', monospace;
+  border: 1px solid color-mix(in srgb, var(--oxe) 45%, var(--border));
+  background: color-mix(in srgb, var(--oxe) 13%, var(--surface));
+  color: var(--oxe);
+  cursor: grab;
+  user-select: none;
+}
+
+.person-drag-chip.is-empty {
+  border-style: dashed;
+  border-color: var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.person-drag-chip:active {
+  cursor: grabbing;
+}
+
+.person-drop-cell {
+  border-radius: 6px;
+  padding: 2px 4px;
+  transition: all 0.12s ease;
+}
+
+.person-drop-cell.is-over {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  outline: 1.5px dashed var(--primary);
+}
+
+tr.is-dirty-row td {
+  background: color-mix(in srgb, var(--warn-bg) 72%, var(--surface));
+}
+
+tr.is-dirty-row td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn-fg);
+}
+
+.person-login-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 120px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.person-login-trigger:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface-alt);
+}
+
+.person-login-trigger.is-dirty {
+  border-color: var(--warn-fg);
+  background: color-mix(in srgb, var(--warn-bg) 85%, var(--surface));
+}
+
+.person-login-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
