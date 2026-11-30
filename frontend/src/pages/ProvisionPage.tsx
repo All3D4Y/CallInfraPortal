@@ -859,10 +859,27 @@ export const ProvisionPage: React.FC<Props> = ({
     (flow === 'create' && Boolean(pbxDoneSummary && cmDoneSummary)) ||
     (flow === 'delete' && Boolean(delCmDoneSummary && delPbxDoneSummary));
 
-  const renderFlowConnector = () => (
-    <div className="prov-flow-connector" aria-hidden="true">
+  const renderFlowConnector = (state: 'settled' | 'pending' | 'running' = 'settled') => (
+    <div
+      className={`prov-flow-connector${state === 'running' ? ' is-running' : state === 'pending' ? ' is-pending' : ''}`}
+      aria-hidden="true"
+    >
       <span className="prov-flow-connector-line" />
       <span className="prov-flow-connector-head" />
+    </div>
+  );
+
+  const renderBusyCard = () => (
+    <div className="prov-busy-card" key={`busy-${flow}-${busyLabel}`}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+        <Loader2 size={17} className="spin" style={{ color: 'var(--primary)' }} />
+        <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>
+          {busyLabel || '처리 중...'}
+        </span>
+      </div>
+      <div className="prov-busy-progress-track">
+        <div className="prov-busy-progress-bar" />
+      </div>
     </div>
   );
 
@@ -974,7 +991,7 @@ export const ProvisionPage: React.FC<Props> = ({
           <div className={`prov-flow-stack${isFlowCompleted ? ' is-completed' : ''}`}>
             {/* Optional Config Path Drawer (Hidden unless requested) */}
             {showCenterPaths && (
-              <div className="card" style={{ background: 'var(--surface-alt)', padding: 12 }}>
+              <div className="card prov-step-card prov-path-drawer" style={{ background: 'var(--surface-alt)', padding: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <strong style={{ fontSize: 12.5 }}>{selectedCustomer.name} — Genesys Config 저장 경로</strong>
                   <button type="button" className="btn xs" onClick={() => setShowCenterPaths(false)}>
@@ -992,7 +1009,7 @@ export const ProvisionPage: React.FC<Props> = ({
 
             {/* STEP 2: Number Input (Editable in 'input' flow -> Compact numbers-only bar once advanced) */}
             {flow === 'input' ? (
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
                     <span className="block-accent" />
@@ -1030,7 +1047,7 @@ export const ProvisionPage: React.FC<Props> = ({
 
                 {/* Valid Recognition Summary & Action Buttons */}
                 {parsed.ok && (
-                  <>
+                  <div className="prov-input-ready-reveal">
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       {parsed.dnList.length > 0 && (
                         <span className="pill ok">
@@ -1080,54 +1097,50 @@ export const ProvisionPage: React.FC<Props> = ({
                         </>
                       )}
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
             ) : (
               /* Compact Numbers-Only Read-Only Strip when flow > 'input' */
-              <>
-                <div className="prov-frozen-bar">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span className={`pill ${flow === 'delete' ? 'err' : flow === 'create' ? 'oxe' : 'neutral'}`}>
-                      {flow === 'lookup' ? '조회' : flow === 'create' ? '생성' : '삭제'}
+              <div className={`prov-frozen-bar${isFlowCompleted ? ' is-centered' : ''}`}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span className={`pill ${flow === 'delete' ? 'err' : flow === 'create' ? 'oxe' : 'neutral'}`}>
+                    {flow === 'lookup' ? '조회' : flow === 'create' ? '생성' : '삭제'}
+                  </span>
+                  {parsed.dnList.length > 0 && (
+                    <span className="mono" style={{ fontSize: 13 }}>
+                      <strong>내선({parsed.dnList.length}):</strong> {summarizeNumbers(parsed.dnList)}
                     </span>
-                    {parsed.dnList.length > 0 && (
-                      <span className="mono" style={{ fontSize: 12.5 }}>
-                        <strong>내선({parsed.dnList.length}):</strong> {summarizeNumbers(parsed.dnList)}
-                      </span>
-                    )}
-                    {parsed.ctiList.length > 0 && (
-                      <span className="mono" style={{ fontSize: 12.5 }}>
-                        <strong>CTI({parsed.ctiList.length}):</strong> {summarizeNumbers(parsed.ctiList)}
-                      </span>
-                    )}
-                  </div>
-                  {!isFlowCompleted && (
-                    <button
-                      type="button"
-                      className="btn xs"
-                      disabled={busy}
-                      onClick={resetWorkflowState}
-                    >
-                      <RotateCcw size={11} /> 번호 수정
-                    </button>
+                  )}
+                  {parsed.ctiList.length > 0 && (
+                    <span className="mono" style={{ fontSize: 13 }}>
+                      <strong>CTI({parsed.ctiList.length}):</strong> {summarizeNumbers(parsed.ctiList)}
+                    </span>
                   )}
                 </div>
-                {isFlowCompleted && renderFlowConnector()}
-              </>
-            )}
-
-            {/* Global Inline Spinner Bar */}
-            {busy && (
-              <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
-                <Loader2 size={16} className="spin" style={{ color: 'var(--primary)' }} />
-                <span style={{ fontSize: 13, fontWeight: 600 }}>{busyLabel || '처리 중...'}</span>
+                {!isFlowCompleted && (
+                  <button
+                    type="button"
+                    className="prov-edit-num-btn"
+                    disabled={busy}
+                    onClick={resetWorkflowState}
+                    title="입력한 번호를 수정하려면 클릭하세요"
+                  >
+                    <Edit3 size={13} /> 번호 수정
+                  </button>
+                )}
               </div>
             )}
 
             {/* ==================== FLOW A: 조회하기 (PBX + Config Simultaneous) ==================== */}
-            {flow === 'lookup' && !busy && (
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {flow === 'lookup' && (
+              <>
+                {renderFlowConnector(busy ? 'running' : 'settled')}
+                {busy ? (
+                  renderBusyCard()
+                ) : (
+                  <>
+                    <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
                     <Search size={15} style={{ color: 'var(--primary)' }} />
@@ -1238,11 +1251,29 @@ export const ProvisionPage: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+                    <div className="prov-home-action-row">
+                      <button
+                        type="button"
+                        className="btn primary prov-home-btn"
+                        onClick={() => {
+                          setUnifiedRaw('');
+                          resetWorkflowState();
+                        }}
+                      >
+                        <RotateCcw size={13} /> 처음으로
+                      </button>
+                    </div>
+                  </>
+                )}
+              </>
             )}
 
             {/* ==================== FLOW B: 생성하기 (Duplicate -> PBX -> Config) ==================== */}
             {flow === 'create' && (
               <>
+                {(busy || pbxDoneSummary || !dupModalConflicts) &&
+                  renderFlowConnector(!pbxDoneSummary ? (busy ? 'running' : 'pending') : 'settled')}
+
                 {/* STEP B2: PBX Create UI First */}
                 {pbxDoneSummary ? (
                   <div className="prov-trail-done">
@@ -1252,10 +1283,11 @@ export const ProvisionPage: React.FC<Props> = ({
                       <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({pbxDoneSummary})</span>
                     </div>
                   </div>
+                ) : busy ? (
+                  renderBusyCard()
                 ) : (
-                  !busy &&
                   !dupModalConflicts && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <div className="block-header" style={{ marginBottom: 0 }}>
                         <div className="block-title-group">
                           <span className="block-accent oxe" />
@@ -1365,21 +1397,22 @@ export const ProvisionPage: React.FC<Props> = ({
                   )
                 )}
 
-                {isFlowCompleted && renderFlowConnector()}
-
                 {/* STEP B3: Genesys Config Create UI (ONLY shown after PBX completed!) */}
-                {pbxDoneSummary &&
-                  (cmDoneSummary ? (
-                    <div className="prov-trail-done">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                        <CheckCircle2 size={16} />
-                        <span>Genesys Config ---생성됨</span>
-                        <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({cmDoneSummary})</span>
+                {pbxDoneSummary && (
+                  <>
+                    {renderFlowConnector(cmDoneSummary ? 'settled' : busy ? 'running' : 'pending')}
+                    {cmDoneSummary ? (
+                      <div className="prov-trail-done">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                          <CheckCircle2 size={16} />
+                          <span>Genesys Config ---생성됨</span>
+                          <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({cmDoneSummary})</span>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    !busy && (
-                      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    ) : busy ? (
+                      renderBusyCard()
+                    ) : (
+                      <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         <div className="block-header" style={{ marginBottom: 0 }}>
                           <div className="block-title-group">
                             <span className="block-accent" />
@@ -1431,59 +1464,49 @@ export const ProvisionPage: React.FC<Props> = ({
                           </button>
                         </div>
                       </div>
-                    )
-                  ))}
+                    )}
+                  </>
+                )}
               </>
             )}
 
             {/* ==================== FLOW C: 삭제하기 (Query -> Confirm -> Config 4종 -> PBX) ==================== */}
-            {flow === 'delete' && deleteReady && (
+            {flow === 'delete' && (busy || deleteReady) && (
               <>
-                {delCmDoneSummary ? (
-                  <div className="prov-trail-done del">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                      <CheckCircle2 size={16} />
-                      <span>Genesys Config 4종 ---삭제됨</span>
-                      <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delCmDoneSummary})</span>
-                    </div>
-                  </div>
-                ) : null}
+                {!deleteReady ? (
+                  <>
+                    {renderFlowConnector('running')}
+                    {renderBusyCard()}
+                  </>
+                ) : (
+                  <>
+                    {renderFlowConnector(!delCmDoneSummary && busy ? 'running' : !delCmDoneSummary ? 'pending' : 'settled')}
 
-                {isFlowCompleted && renderFlowConnector()}
+                    {delCmDoneSummary && (
+                      <>
+                        <div className="prov-trail-done del">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                            <CheckCircle2 size={16} />
+                            <span>Genesys Config 4종 ---삭제됨</span>
+                            <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delCmDoneSummary})</span>
+                          </div>
+                        </div>
+                        {renderFlowConnector(delPbxDoneSummary ? 'settled' : busy ? 'running' : 'pending')}
+                      </>
+                    )}
 
-                {delPbxDoneSummary ? (
-                  <div className="prov-trail-done del">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                      <CheckCircle2 size={16} />
-                      <span>PBX (OXE) ---삭제됨</span>
-                      <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delPbxDoneSummary})</span>
-                    </div>
-                  </div>
-                ) : null}
-
-                {manualDeleteScript && (
-                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: 12.5 }}>PBX 수동 삭제 스크립트 (복사됨)</strong>
-                      <button
-                        type="button"
-                        className="btn xs"
-                        onClick={() => {
-                          navigator.clipboard.writeText(manualDeleteScript);
-                          notify('삭제 스크립트를 다시 복사했습니다.', 'ok');
-                        }}
-                      >
-                        <Copy size={11} /> 복사
-                      </button>
-                    </div>
-                    <pre className="console-box" style={{ maxHeight: 140, margin: 0 }}>
-                      {manualDeleteScript}
-                    </pre>
-                  </div>
-                )}
-
-                {!delPbxDoneSummary && !busy && (
-                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {delPbxDoneSummary ? (
+                      <div className="prov-trail-done del">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                          <CheckCircle2 size={16} />
+                          <span>PBX (OXE) ---삭제됨</span>
+                          <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delPbxDoneSummary})</span>
+                        </div>
+                      </div>
+                    ) : busy ? (
+                      renderBusyCard()
+                    ) : (
+                      <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div className="block-header" style={{ marginBottom: 0 }}>
                       <div className="block-title-group">
                         <Trash2 size={15} style={{ color: 'var(--err-fg)' }} />
@@ -1589,6 +1612,29 @@ export const ProvisionPage: React.FC<Props> = ({
                       </button>
                     </div>
                   </div>
+                    )}
+
+                    {manualDeleteScript && (
+                      <div className="card prov-step-card" style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <strong style={{ fontSize: 12.5 }}>PBX 수동 삭제 스크립트 (복사됨)</strong>
+                          <button
+                            type="button"
+                            className="btn xs"
+                            onClick={() => {
+                              navigator.clipboard.writeText(manualDeleteScript);
+                              notify('삭제 스크립트를 다시 복사했습니다.', 'ok');
+                            }}
+                          >
+                            <Copy size={11} /> 복사
+                          </button>
+                        </div>
+                        <pre className="console-box" style={{ maxHeight: 140, margin: 0 }}>
+                          {manualDeleteScript}
+                        </pre>
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -1610,7 +1656,7 @@ export const ProvisionPage: React.FC<Props> = ({
 
             {/* Compact Config Execution Failures Table if any failure happened */}
             {cmActionResults.some((r) => (r.status || '').toUpperCase() === 'FAILED') && (
-              <div className="card" style={{ padding: 10 }}>
+              <div className="card prov-step-card" style={{ padding: 14, marginTop: 14 }}>
                 <strong style={{ fontSize: 12.5, color: 'var(--err-fg)' }}>Config 실패 상세 내역</strong>
                 <div className="table-wrap" style={{ maxHeight: 200, marginTop: 6 }}>
                   <table className="data-table">
