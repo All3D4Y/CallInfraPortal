@@ -408,6 +408,10 @@ export const ProvisionPage: React.FC<Props> = ({
     setDelPbxDoneSummary(null);
     setManualDeleteScript('');
     setEditOxeParams(false);
+    setDoAgentDn(parsed.dnList.length > 0);
+    setDoPlace(parsed.dnList.length > 0);
+    setDoAgentLogin(parsed.ctiList.length > 0);
+    setDoAcdPosition(parsed.ctiList.length > 0);
   };
 
   const handleReturnToCenterPicker = () => {
@@ -739,14 +743,13 @@ export const ProvisionPage: React.FC<Props> = ({
       }
       if (cm) {
         const hitCats = new Set((cm.findResults || []).filter((r) => r.count > 0).map((r) => r.category));
-        if (parsed.dnList.length > 0 && hitCats.size > 0) {
-          setDoAgentDn(hitCats.has('Agent DN'));
-          setDoPlace(hitCats.has('Place'));
-        }
-        if (parsed.ctiList.length > 0 && hitCats.size > 0) {
-          setDoAgentLogin(hitCats.has('Agent Login'));
-          setDoAcdPosition(hitCats.has('ACD Position'));
-        }
+        setDoAgentDn(parsed.dnList.length > 0 && hitCats.has('Agent DN'));
+        setDoPlace(parsed.dnList.length > 0 && hitCats.has('Place'));
+        setDoAgentLogin(parsed.ctiList.length > 0 && hitCats.has('Agent Login'));
+        setDoAcdPosition(
+          parsed.ctiList.length > 0 &&
+            (hitCats.has('ACD Position (DN)') || hitCats.has('ACD Position'))
+        );
       }
       setDeleteReady(true);
     } catch (e: any) {
@@ -848,7 +851,9 @@ export const ProvisionPage: React.FC<Props> = ({
       const cmSecondary =
         t.kind === 'DN'
           ? cmByKey.get(`Place|P${t.number}`) || null
-          : cmByKey.get(`ACD Position|${t.number}`) || null;
+          : cmByKey.get(`ACD Position (DN)|${t.number}`) ||
+            cmByKey.get(`ACD Position|${t.number}`) ||
+            null;
       return {
         number: t.number,
         kind: t.kind,
@@ -1650,10 +1655,7 @@ export const ProvisionPage: React.FC<Props> = ({
                 <button
                   type="button"
                   className="btn primary prov-home-btn"
-                  onClick={() => {
-                    setUnifiedRaw('');
-                    resetWorkflowState();
-                  }}
+                  onClick={handleReturnToCenterPicker}
                 >
                   <RotateCcw size={13} /> 처음으로
                 </button>
