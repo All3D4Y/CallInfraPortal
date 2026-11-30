@@ -2126,12 +2126,71 @@ th.ccp-preview-col-off {
   outline: 1.5px dashed var(--primary);
 }
 
-tr.is-dirty-row td {
-  background: color-mix(in srgb, var(--warn-bg) 72%, var(--surface));
+/* Selected row highlight (whole row) vs Modified cell highlight (changed cell only) */
+tr.is-selected-row td {
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
 }
 
-tr.is-dirty-row td:first-child {
-  box-shadow: inset 3px 0 0 var(--warn-fg);
+tr.is-selected-row td:first-child {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+td.is-dirty-cell {
+  background: color-mix(in srgb, var(--warn-bg) 88%, var(--surface)) !important;
+  box-shadow: inset 0 -2px 0 var(--warn-fg);
+}
+
+td.is-dirty-cell .input {
+  border-color: var(--warn-fg);
+  font-weight: 600;
+}
+
+.person-row-check-cell {
+  cursor: pointer;
+  user-select: none;
+}
+
+.person-target-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  max-height: 112px;
+  overflow: auto;
+}
+
+.person-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.person-target-chip:hover {
+  border-color: var(--primary);
+}
+
+.person-target-chip.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.person-target-chip.is-active .mono {
+  color: #ffffff;
+  opacity: 0.92;
 }
 
 .person-login-trigger {
