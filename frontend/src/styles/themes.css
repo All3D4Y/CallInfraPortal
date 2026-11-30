@@ -430,11 +430,14 @@ body,
 }
 
 .portal-sidebar {
+  position: relative;
+  z-index: 120;
   width: 232px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  overflow: visible;
   background: var(--header-bg);
   border-right: 1px solid var(--border);
   padding: 12px 10px;
@@ -442,6 +445,33 @@ body,
 }
 .portal-sidebar.collapsed {
   width: 60px;
+}
+
+.portal-sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.portal-sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.portal-sidebar-utility-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.portal-sidebar.collapsed .portal-sidebar-utility-row {
+  flex-direction: column-reverse;
+  align-items: stretch;
 }
 
 .portal-workspace {

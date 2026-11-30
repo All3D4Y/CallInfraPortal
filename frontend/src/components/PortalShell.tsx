@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   ChevronDown,
+  ChevronUp,
   Cpu,
   History,
   KeyRound,
@@ -18,6 +19,7 @@ import {
   ShieldCheck,
   Sun,
   Table2,
+  User,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -345,116 +347,12 @@ export const PortalShell: React.FC = () => {
           <span style={{ fontWeight: 800, fontSize: 13.5 }}>Call Infra Portal</span>
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>v1.0.0</span>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            type="button"
-            className="btn sm"
-            style={{ width: 28, height: 28, padding: 0 }}
-            onClick={toggleLightDark}
-            title={isDark ? '라이트 테마로 전환' : '다크 테마로 전환'}
-          >
-            {isDark ? <Sun size={14} /> : <Moon size={14} />}
-          </button>
-
-          <div ref={accountMenuRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="btn sm"
-              style={{
-                height: 28,
-                padding: '0 9px',
-                gap: 6,
-                background: accountMenuOpen ? 'var(--chip-bg)' : 'var(--surface-alt)',
-                borderColor: accountMenuOpen ? 'var(--primary)' : 'var(--border)',
-              }}
-              onClick={() => setAccountMenuOpen((v) => !v)}
-              title="계정 · 개인 설정 메뉴"
-            >
-              <span style={{ fontWeight: 700, fontSize: 12 }}>
-                {user?.displayName || user?.username}
-              </span>
-              <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 600 }}>
-                {user?.role}
-              </span>
-              <ChevronDown size={13} style={{ color: 'var(--muted)' }} />
-            </button>
-
-            {accountMenuOpen && (
-              <div
-                className="card"
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  top: 34,
-                  width: 215,
-                  zIndex: 120,
-                  padding: 6,
-                  boxShadow: '0 12px 28px rgba(0, 0, 0, 0.28)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                }}
-              >
-                <div
-                  style={{
-                    padding: '6px 8px',
-                    borderBottom: '1px solid var(--border)',
-                    marginBottom: 3,
-                    fontSize: 11.5,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: 'var(--text)' }}>
-                    {user?.displayName || user?.username} ({user?.username})
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                    권한: {user?.role}
-                    {user?.assignedCustomers?.length
-                      ? ` · 담당: ${user.assignedCustomers.join(', ')}`
-                      : ''}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="btn sm"
-                  style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent' }}
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    setSettingsOpen(true);
-                  }}
-                >
-                  <Settings size={13} />
-                  <span>개인 설정</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn sm"
-                  style={{
-                    justifyContent: 'flex-start',
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'var(--err-fg)',
-                  }}
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    logout();
-                  }}
-                >
-                  <LogOut size={13} />
-                  <span>로그아웃</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
       </header>
 
       {/* BODY */}
       <div className="portal-main-row">
-        <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} style={{ overflowY: 'auto' }}>
-          <div>
+        <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
+          <div className="portal-sidebar-nav">
             {visibleGroups.map((grp) => (
               <div className="sidebar-group" key={grp.title}>
                 {!sidebarCollapsed && (
@@ -484,7 +382,149 @@ export const PortalShell: React.FC = () => {
             ))}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8 }}>
+          <div className="portal-sidebar-footer">
+            <div className="portal-sidebar-utility-row">
+              <div ref={accountMenuRef} style={{ position: 'relative', flex: sidebarCollapsed ? undefined : 1, minWidth: 0 }}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  style={{
+                    width: '100%',
+                    height: 30,
+                    padding: sidebarCollapsed ? 0 : '0 8px',
+                    justifyContent: sidebarCollapsed ? 'center' : 'space-between',
+                    gap: 6,
+                    background: accountMenuOpen ? 'var(--chip-bg)' : 'var(--surface-alt)',
+                    borderColor: accountMenuOpen ? 'var(--primary)' : 'var(--border)',
+                  }}
+                  onClick={() => setAccountMenuOpen((v) => !v)}
+                  title={
+                    sidebarCollapsed
+                      ? `${user?.displayName || user?.username} · 계정 메뉴`
+                      : '계정 · 개인 설정 메뉴'
+                  }
+                >
+                  {sidebarCollapsed ? (
+                    <User size={15} />
+                  ) : (
+                    <>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <User size={13} style={{ flexShrink: 0, color: 'var(--muted)' }} />
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            fontSize: 12,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {user?.displayName || user?.username}
+                        </span>
+                      </span>
+                      {accountMenuOpen ? (
+                        <ChevronDown size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                      ) : (
+                        <ChevronUp size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                      )}
+                    </>
+                  )}
+                </button>
+
+                {accountMenuOpen && (
+                  <div
+                    className="card"
+                    style={{
+                      position: 'absolute',
+                      ...(sidebarCollapsed
+                        ? { left: 'calc(100% + 10px)', bottom: 0 }
+                        : { left: 0, bottom: 'calc(100% + 6px)' }),
+                      width: 215,
+                      zIndex: 120,
+                      padding: 6,
+                      boxShadow: '0 12px 28px rgba(0, 0, 0, 0.28)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '6px 8px',
+                        borderBottom: '1px solid var(--border)',
+                        marginBottom: 3,
+                        fontSize: 11.5,
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                        {user?.displayName || user?.username} ({user?.username})
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                        권한: {user?.role}
+                        {user?.assignedCustomers?.length
+                          ? ` · 담당: ${user.assignedCustomers.join(', ')}`
+                          : ''}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn sm"
+                      style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent' }}
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setSettingsOpen(true);
+                      }}
+                    >
+                      <Settings size={13} />
+                      <span>개인 설정</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn sm"
+                      style={{
+                        justifyContent: 'flex-start',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--err-fg)',
+                      }}
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        logout();
+                      }}
+                    >
+                      <LogOut size={13} />
+                      <span>로그아웃</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn sm"
+                style={{
+                  width: sidebarCollapsed ? '100%' : 30,
+                  height: 30,
+                  padding: 0,
+                  flexShrink: 0,
+                }}
+                onClick={toggleLightDark}
+                title={isDark ? '라이트 테마로 전환' : '다크 테마로 전환'}
+              >
+                {isDark ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+            </div>
+
             <button
               className="btn sm"
               style={{ width: '100%' }}
