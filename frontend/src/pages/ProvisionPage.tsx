@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
-  CheckSquare,
-  ChevronDown,
-  ChevronRight,
+  CheckCircle2,
   Copy,
-  Download,
-  FileCode2,
+  Edit3,
   FolderCog,
+  Loader2,
   Play,
+  RotateCcw,
   Search,
+  Server,
+  Settings,
   Terminal,
   Trash2,
   X,
@@ -19,9 +21,15 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import {
   BatchActionItemResult,
+  BatchCheckResponse,
   CmFindResultItem,
   CustomerDto,
-  OxeValidateResponse,
+  NumberErrorSpan,
+  OxeCheckItemDto,
+  OxeCheckResponse,
+  OxeExecuteResponse,
+  OxeSshStatusResponse,
+  OxeUnifiedTokenDto,
 } from '../types/portal';
 
 export interface ProvisionPrefill {
@@ -37,18 +45,201 @@ interface Props {
   customers: CustomerDto[];
   prefill?: ProvisionPrefill | null;
   canWrite?: boolean;
+  isVisible?: boolean;
+  onOpenInfraSettings?: () => void;
 }
 
-function normalizeStatusBadge(status: string): { cls: string; label: string } {
-  const u = (status || '').trim().toUpperCase();
-  if (u === 'CREATED') return { cls: 'ok', label: '생성 완료' };
-  if (u === 'DELETED') return { cls: 'ok', label: '삭제 완료' };
-  if (u === 'FAILED' || u === 'ERROR') return { cls: 'err', label: '실패' };
-  if (u === 'SKIPPED') return { cls: 'warn', label: '건너뜀' };
-  return { cls: 'warn', label: status || '-' };
+type FlowMode = 'input' | 'lookup' | 'create' | 'delete';
+
+interface UnifiedParseClientResult {
+  ok: boolean;
+  dnRaw: string;
+  ctiRaw: string;
+  dnList: string[];
+  ctiList: string[];
+  tokens: OxeUnifiedTokenDto[];
+  errors: string[];
+  errorSpans: NumberErrorSpan[];
 }
 
-export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = true }) => {
+function classifyDigitError(tok: string): string | null {
+  if (tok.length !== 5) {
+    return `자릿수 오류: '${tok}' (${tok.length}자리 — 내선 3XXXX 또는 CTI 7XXXX 5자리여야 합니다)`;
+  }
+  if (tok[0] !== '3' && tok[0] !== '7') {
+    return `번호 대역 오류: '${tok}' (3으로 시작하면 내선, 7로 시작하면 CTI ID로 인식됩니다)`;
+  }
+  return null;
+}
+
+function parseUnifiedClient(raw: string): UnifiedParseClientResult {
+  const dnList: string[] = [];
+  const ctiList: string[] = [];
+  const tokens: OxeUnifiedTokenDto[] = [];
+  const errors: string[] = [];
+  const errorSpans: NumberErrorSpan[] = [];
+
+  if (!raw || !raw.trim()) {
+    return { ok: false, dnRaw: '', ctiRaw: '', dnList, ctiList, tokens, errors, errorSpans };
+  }
+
+  const seenDn = new Set<string>();
+  const seenCti = new Set<string>();
+  const tokenRe = /[^,\r\n\s\t]+/g;
+  const digitsRe = /^\d+$/;
+  const tildeRe = /^(\d+)~(\d+)$/;
+
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(raw)) !== null) {
+    const tok = m[0];
+    const start = m.index;
+    const len = tok.length;
+
+    if (tok.includes('~')) {
+      const rm = tildeRe.exec(tok);
+      if (!rm) {
+        const msg = `범위 문법 오류: '${tok}' ('시작~끝' 형식의 5자리 숫자여야 합니다. 예: 31001~31005)`;
+        errors.push(msg);
+        errorSpans.push({ start, length: len, token: tok, message: msg });
+        continue;
+      }
+      const sStr = rm[1];
+      const eStr = rm[2];
+      const errS = classifyDigitError(sStr);
+      const errE = classifyDigitError(eStr);
+      if (errS) {
+        errors.push(errS);
+        errorSpans.push({ start, length: sStr.length, token: sStr, message: errS });
+      }
+      if (errE) {
+        errors.push(errE);
+        errorSpans.push({ start: start + sStr.length + 1, length: eStr.length, token: eStr, message: errE });
+      }
+      if (errS || errE) continue;
+
+      if (sStr[0] !== eStr[0]) {
+        const msg = `범위 유형 불일치: '${tok}' (내선 3XXXX와 CTI 7XXXX는 함께 범위로 묶을 수 없습니다)`;
+        errors.push(msg);
+        errorSpans.push({ start, length: len, token: tok, message: msg });
+        continue;
+      }
+
+      const sNum = parseInt(sStr, 10);
+      const eNum = parseInt(eStr, 10);
+      if (eNum < sNum) {
+        const msg = `범위 역전 오류: '${tok}' (끝 번호가 시작 번호보다 작습니다)`;
+        errors.push(msg);
+        errorSpans.push({ start, length: len, token: tok, message: msg });
+        continue;
+      }
+      if (eNum - sNum + 1 > 500) {
+        const msg = `단일 범위 과다: '${tok}' (최대 500건 제한)`;
+        errors.push(msg);
+        errorSpans.push({ start, length: len, token: tok, message: msg });
+        continue;
+      }
+
+      const isDn = sStr[0] === '3';
+      for (let n = sNum; n <= eNum; n++) {
+        const val = String(n);
+        if (isDn) {
+          if (!seenDn.has(val)) {
+            seenDn.add(val);
+            dnList.push(val);
+            tokens.push({ number: val, kind: 'DN' });
+          }
+        } else {
+          if (!seenCti.has(val)) {
+            seenCti.add(val);
+            ctiList.push(val);
+            tokens.push({ number: val, kind: 'CTI' });
+          }
+        }
+      }
+    } else if (tok.includes('-')) {
+      const msg = `범위 구분자 오류: '${tok}' ('-' 대신 '~'를 사용하세요. 예: 31001~31005)`;
+      errors.push(msg);
+      errorSpans.push({ start, length: len, token: tok, message: msg });
+    } else if (digitsRe.test(tok)) {
+      const err = classifyDigitError(tok);
+      if (err) {
+        errors.push(err);
+        errorSpans.push({ start, length: len, token: tok, message: err });
+        continue;
+      }
+      if (tok[0] === '3') {
+        if (!seenDn.has(tok)) {
+          seenDn.add(tok);
+          dnList.push(tok);
+          tokens.push({ number: tok, kind: 'DN' });
+        }
+      } else {
+        if (!seenCti.has(tok)) {
+          seenCti.add(tok);
+          ctiList.push(tok);
+          tokens.push({ number: tok, kind: 'CTI' });
+        }
+      }
+    } else {
+      const msg = `형식 오류: '${tok}' (숫자, 공백, 줄바꿈, 쉼표(,) 및 범위 '~'만 사용하세요)`;
+      errors.push(msg);
+      errorSpans.push({ start, length: len, token: tok, message: msg });
+    }
+  }
+
+  return {
+    ok: errors.length === 0 && (dnList.length > 0 || ctiList.length > 0),
+    dnRaw: dnList.join(' '),
+    ctiRaw: ctiList.join(' '),
+    dnList,
+    ctiList,
+    tokens,
+    errors,
+    errorSpans,
+  };
+}
+
+function summarizeNumbers(nums: string[], limit = 16): string {
+  if (nums.length <= limit) return nums.join(', ');
+  return `${nums.slice(0, limit).join(', ')} 외 ${nums.length - limit}건`;
+}
+
+interface PillSwitchProps {
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  subLabel?: string;
+  onChange: (next: boolean) => void;
+}
+
+const PillSwitch: React.FC<PillSwitchProps> = ({ checked, disabled, label, subLabel, onChange }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    className={`prov-switch ${checked && !disabled ? 'is-on' : ''}`}
+    onClick={() => !disabled && onChange(!checked)}
+  >
+    <span className="prov-switch-track">
+      <span className="prov-switch-thumb" />
+    </span>
+    <span className="prov-switch-label">{label}</span>
+    {subLabel && (
+      <span className="mono" style={{ fontSize: 11, opacity: 0.78 }}>
+        {subLabel}
+      </span>
+    )}
+  </button>
+);
+
+export const ProvisionPage: React.FC<Props> = ({
+  customers,
+  prefill,
+  canWrite = true,
+  isVisible = true,
+  onOpenInfraSettings,
+}) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -61,72 +252,69 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = 
     return customers;
   }, [customers, user]);
 
-  // Customer selection
+  // Step 1: Center
   const [custSearch, setCustSearch] = useState('');
   const [selectedCustomerName, setSelectedCustomerName] = useState('');
   const [showCenterPaths, setShowCenterPaths] = useState(false);
 
-  // VQueue / IVR per-customer toggles
-  const [optVQueue, setOptVQueue] = useState(false);
-  const [optIvr, setOptIvr] = useState(false);
-  const [optSyncMsg, setOptSyncMsg] = useState('');
+  // OXE SSH live config status
+  const [sshStatus, setSshStatus] = useState<OxeSshStatusResponse | null>(null);
 
-  // DN & CTI
-  const [dnRaw, setDnRaw] = useState('');
-  const [ctiRaw, setCtiRaw] = useState('');
-  const [validation, setValidation] = useState<OxeValidateResponse | null>(null);
+  // Step 2: Unified Number Input
+  const [unifiedRaw, setUnifiedRaw] = useState('');
+  const parsed = useMemo(() => parseUnifiedClient(unifiedRaw), [unifiedRaw]);
 
-  // OXE Params
+  // OXE Params (auto-populated from center preset & infrastructure defaults)
   const [presetIdx, setPresetIdx] = useState<string>('');
   const [entityNo, setEntityNo] = useState('');
   const [agentPg, setAgentPg] = useState('');
-  const [profExt, setProfExt] = useState('31001');
-  const [profLogin, setProfLogin] = useState('71001');
+  const [profExt, setProfExt] = useState('31090');
+  const [profLogin, setProfLogin] = useState('71090');
   const [nodeNumber, setNodeNumber] = useState('1');
+  const [editOxeParams, setEditOxeParams] = useState(false);
 
-  // Config checkboxes (tucked inside advanced inline section)
+  // Step 3: Workflow State
+  const [flow, setFlow] = useState<FlowMode>('input');
+  const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
+
+  // Lookup state
+  const [pbxCheckRes, setPbxCheckRes] = useState<OxeCheckResponse | null>(null);
+  const [cmCheckRes, setCmCheckRes] = useState<BatchCheckResponse | null>(null);
+  const [cmCheckError, setCmCheckError] = useState('');
+
+  // Create flow state
+  const [dupModalConflicts, setDupModalConflicts] = useState<{
+    pbx: OxeCheckItemDto[];
+    cm: CmFindResultItem[];
+  } | null>(null);
+  const [pbxDoneSummary, setPbxDoneSummary] = useState<string | null>(null);
+  const [pbxExecRes, setPbxExecRes] = useState<OxeExecuteResponse | null>(null);
+  const [manualOxeScript, setManualOxeScript] = useState('');
+
+  // Config toggles (Create & Delete)
   const [doAgentDn, setDoAgentDn] = useState(true);
   const [doPlace, setDoPlace] = useState(true);
   const [doAgentLogin, setDoAgentLogin] = useState(true);
   const [doAcdPosition, setDoAcdPosition] = useState(true);
-  const [skipDup, setSkipDup] = useState(false);
+  const [cmDoneSummary, setCmDoneSummary] = useState<string | null>(null);
+  const [cmActionResults, setCmActionResults] = useState<BatchActionItemResult[]>([]);
 
-  // Progressive Disclosure toggles
-  const [configOpen, setConfigOpen] = useState(true);
-  const [showConfigAdvanced, setShowConfigAdvanced] = useState(false);
-  const [oxeOpen, setOxeOpen] = useState(false);
-  const [showOxeDelete, setShowOxeDelete] = useState(false);
-  const [onlyProblemRows, setOnlyProblemRows] = useState(false);
-  const [showLogsDrawer, setShowLogsDrawer] = useState(false);
+  // Delete flow state
+  const [deleteReady, setDeleteReady] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [delCmDoneSummary, setDelCmDoneSummary] = useState<string | null>(null);
+  const [delPbxDoneSummary, setDelPbxDoneSummary] = useState<string | null>(null);
+  const [manualDeleteScript, setManualDeleteScript] = useState('');
 
-  // Results & Script Preview (shown inline only after execution)
-  const [resultMode, setResultMode] = useState<'none' | 'check' | 'action'>('none');
-  const [actionVerb, setActionVerb] = useState<'생성' | '삭제'>('생성');
-  const [findResults, setFindResults] = useState<CmFindResultItem[]>([]);
-  const [actionResults, setActionResults] = useState<BatchActionItemResult[]>([]);
-  const [actionMeta, setActionMeta] = useState<{
-    created: number;
-    deleted: number;
-    skipped: number;
-    failed: number;
-    elapsed: number;
-  } | null>(null);
-
-  const [oxeScript, setOxeScript] = useState('');
-  const [oxeModeLabel, setOxeModeLabel] = useState('');
-  const [logs, setLogs] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-
-  // Track pending DialPlan prefill overrides so customer preset defaults do not clobber them
   const pendingPrefillRef = useRef<ProvisionPrefill | null>(null);
 
   const filteredCustomers = useMemo(() => {
     const q = custSearch.trim().toLowerCase();
     if (!q) return allowedCustomers;
     return allowedCustomers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.floor || '').toLowerCase().includes(q)
+      (c) => c.name.toLowerCase().includes(q) || (c.floor || '').toLowerCase().includes(q)
     );
   }, [allowedCustomers, custSearch]);
 
@@ -135,44 +323,74 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = 
     [allowedCustomers, selectedCustomerName]
   );
 
-  // Auto-select when user only has access to 1 center
+  const sshReady = Boolean(sshStatus?.sshEnabled && sshStatus?.sshConfigured);
+
+  // Refresh SSH status whenever tab opens
+  const refreshSshStatus = () => {
+    api
+      .getOxeSshStatus()
+      .then((s) => {
+        setSshStatus(s);
+        if (s.defaultNode > 0) setNodeNumber((prev) => (prev === '1' ? String(s.defaultNode) : prev));
+        if (s.profExt) setProfExt((prev) => (prev === '31090' ? s.profExt : prev));
+        if (s.profLogin) setProfLogin((prev) => (prev === '71090' ? s.profLogin : prev));
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (isVisible) refreshSshStatus();
+  }, [isVisible]);
+
+  // Auto-select single allowed center
   useEffect(() => {
     if (!selectedCustomerName && allowedCustomers.length === 1) {
       setSelectedCustomerName(allowedCustomers[0].name);
     }
   }, [allowedCustomers, selectedCustomerName]);
 
-  // Apply external prefill (e.g. from DialPlan)
+  const resetWorkflowState = () => {
+    setFlow('input');
+    setBusy(false);
+    setBusyLabel('');
+    setPbxCheckRes(null);
+    setCmCheckRes(null);
+    setCmCheckError('');
+    setDupModalConflicts(null);
+    setPbxDoneSummary(null);
+    setPbxExecRes(null);
+    setManualOxeScript('');
+    setCmDoneSummary(null);
+    setCmActionResults([]);
+    setDeleteReady(false);
+    setDeleteConfirmOpen(false);
+    setDeleteConfirmText('');
+    setDelCmDoneSummary(null);
+    setDelPbxDoneSummary(null);
+    setManualDeleteScript('');
+    setEditOxeParams(false);
+  };
+
+  // Apply DialPlan prefill cleanly into unified input
   useEffect(() => {
     if (!prefill) return;
     pendingPrefillRef.current = prefill;
     if (prefill.customerName) setSelectedCustomerName(prefill.customerName);
-    if (prefill.dnSpec !== undefined) setDnRaw(prefill.dnSpec);
-    if (prefill.ctiSpec !== undefined) setCtiRaw(prefill.ctiSpec);
+    const merged = [prefill.dnSpec?.trim(), prefill.ctiSpec?.trim()].filter(Boolean).join('\n');
+    if (merged) setUnifiedRaw(merged);
     if (prefill.entityNo !== undefined) setEntityNo(prefill.entityNo);
     if (prefill.agentPg !== undefined) setAgentPg(prefill.agentPg);
+    resetWorkflowState();
   }, [prefill]);
 
-  // Sync customer defaults on customer change
+  // Sync preset & reset flow when center changes
   useEffect(() => {
-    setResultMode('none');
-    setFindResults([]);
-    setActionResults([]);
-    setActionMeta(null);
-    setOxeScript('');
-    setOxeModeLabel('');
-    setShowLogsDrawer(false);
-    setOnlyProblemRows(false);
-
+    resetWorkflowState();
+    setShowCenterPaths(false);
     if (!selectedCustomer) {
-      setOptSyncMsg('');
       setPresetIdx('');
       return;
     }
-
-    setOptVQueue(Boolean(selectedCustomer.useVQueue));
-    setOptIvr(Boolean(selectedCustomer.useIvr));
-    setOptSyncMsg('카탈로그 기준');
 
     const pf = pendingPrefillRef.current;
     pendingPrefillRef.current = null;
@@ -186,26 +404,18 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = 
       if (p.sampleLoginId) setProfLogin(p.sampleLoginId);
     } else {
       setPresetIdx('');
-      if (pf?.entityNo !== undefined) setEntityNo(pf.entityNo);
-      if (pf?.agentPg !== undefined) setAgentPg(pf.agentPg);
+      setEntityNo(pf?.entityNo !== undefined ? pf.entityNo : '');
+      setAgentPg(pf?.agentPg !== undefined ? pf.agentPg : '');
     }
   }, [selectedCustomer]);
 
-  // Debounced live validation of DN/CTI inputs
+  // Keep Config toggle switches aligned to present DN / CTI numbers
   useEffect(() => {
-    if (!dnRaw.trim() && !ctiRaw.trim()) {
-      setValidation(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      api.validateOxe(dnRaw, ctiRaw).then(setValidation).catch(() => {});
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [dnRaw, ctiRaw]);
-
-  const appendLogs = (lines: string[]) => {
-    setLogs((prev) => [...prev.slice(-300), ...lines]);
-  };
+    setDoAgentDn(parsed.dnList.length > 0);
+    setDoPlace(parsed.dnList.length > 0);
+    setDoAgentLogin(parsed.ctiList.length > 0);
+    setDoAcdPosition(parsed.ctiList.length > 0);
+  }, [parsed.dnList.length, parsed.ctiList.length]);
 
   const applyPreset = (idxStr: string) => {
     setPresetIdx(idxStr);
@@ -218,343 +428,462 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = 
     if (p.sampleLoginId) setProfLogin(p.sampleLoginId);
   };
 
-  const fillPresetRanges = () => {
-    const idx = parseInt(presetIdx, 10);
-    const p = selectedCustomer?.oxePresets?.[idx] || selectedCustomer?.oxePresets?.[0];
-    if (!p) return;
-    if (p.dnRange) setDnRaw(p.dnRange);
-    if (p.ctiRange) setCtiRaw(p.ctiRange);
-    notify('센터 프리셋 대역(DN/CTI)이 입력되었습니다.', 'info');
+  // Run simultaneous PBX + Config check
+  const runSimultaneousCheck = async (): Promise<{
+    pbx: OxeCheckResponse | null;
+    cm: BatchCheckResponse | null;
+    cmErr: string;
+  }> => {
+    const custName = selectedCustomer?.name || '';
+    const hasDn = parsed.dnList.length > 0;
+    const hasCti = parsed.ctiList.length > 0;
+
+    const [pbxSettled, cmSettled] = await Promise.allSettled([
+      api.checkOxePbx({
+        unifiedRaw,
+        nodeNumber: parseInt(nodeNumber, 10) || 1,
+      }),
+      api.checkBatch({
+        customerName: custName,
+        dnSpec: parsed.dnRaw,
+        ctiSpec: parsed.ctiRaw,
+        doAgentDn: hasDn,
+        doPlace: hasDn,
+        doAgentLogin: hasCti,
+        doAcdPosition: hasCti,
+        skipDuplicateCheck: true,
+      }),
+    ]);
+
+    const pbx =
+      pbxSettled.status === 'fulfilled'
+        ? pbxSettled.value
+        : ({
+            ok: false,
+            sshEnabled: Boolean(sshStatus?.sshEnabled),
+            sshConfigured: Boolean(sshStatus?.sshConfigured),
+            host: '',
+            nodeLabel: '',
+            elapsedSeconds: 0,
+            dnList: parsed.dnList,
+            ctiList: parsed.ctiList,
+            items: [],
+            error: pbxSettled.reason?.message || 'PBX 조회 오류',
+            rawOutput: '',
+          } as OxeCheckResponse);
+
+    const cm = cmSettled.status === 'fulfilled' ? cmSettled.value : null;
+    const cmErr = cmSettled.status === 'rejected' ? cmSettled.reason?.message || 'Config 조회 오류' : '';
+
+    setPbxCheckRes(pbx);
+    setCmCheckRes(cm);
+    setCmCheckError(cmErr);
+    return { pbx, cm, cmErr };
   };
 
-  const handleCheckCenterOpts = async () => {
-    if (!selectedCustomer) return notify('먼저 센터를 선택하세요.', 'warn');
+  // ==================== Button 1: 조회하기 ====================
+  const handleStartLookup = async () => {
+    if (!selectedCustomer || !parsed.ok) return;
+    resetWorkflowState();
+    setFlow('lookup');
     setBusy(true);
+    setBusyLabel('PBX 및 Genesys Config 동시 조회 중...');
     try {
-      const resp = await api.getCenterStatus(selectedCustomer.name);
-      setOptVQueue(resp.vqueueExists);
-      setOptIvr(resp.ivrExists);
-      setOptSyncMsg(
-        `Config 실조회: VQueue=${resp.vqueueExists ? 'O' : 'X'}, IVR=${resp.ivrExists ? 'O' : 'X'}`
-      );
-      appendLogs(resp.logs);
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleApplyCenterOpts = async () => {
-    if (!selectedCustomer) return notify('먼저 센터를 선택하세요.', 'warn');
-    setBusy(true);
-    try {
-      const resp = await api.applyCenterOptions({
-        centerName: selectedCustomer.name,
-        applyVQueue: true,
-        wantVQueue: optVQueue,
-        applyIvr: true,
-        wantIvr: optIvr,
-      });
-      setOptVQueue(resp.vqueueExists);
-      setOptIvr(resp.ivrExists);
-      setOptSyncMsg(`반영 완료 (오류 ${resp.failedCount}건)`);
-      appendLogs(resp.logs);
-      notify('VQueue / IVR 옵션 반영 완료', resp.failedCount === 0 ? 'ok' : 'warn');
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copyText = async (txt: string, label: string) => {
-    await navigator.clipboard.writeText(txt);
-    notify(`${label} 클립보드 복사됨`, 'ok');
-  };
-
-  const handleOxeCheckCmd = async () => {
-    setBusy(true);
-    try {
-      const res = await api.buildOxeCheckCmd(dnRaw, ctiRaw, parseInt(nodeNumber, 10) || 1);
-      if (!res.ok) {
-        appendLogs(['[OXE 검증 오류]', ...res.errors]);
-        notify(res.errors[0] || '번호 검증 실패', 'err');
+      const u = await api.validateOxeUnified(unifiedRaw);
+      if (!u.ok) {
+        notify(u.errors[0] || '입력 번호 문법 오류를 확인하세요.', 'err');
+        setFlow('input');
         return;
       }
-      setOxeScript(res.command);
-      setOxeModeLabel('OXE 검색 명령어 (mgr 조회)');
-      setOxeOpen(true);
-      await copyText(res.command, 'OXE 검색 명령');
-      appendLogs([`[OXE 검색명령 생성] DN ${res.dnList.length}개, CTI ${res.ctiList.length}개`]);
+      await runSimultaneousCheck();
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
       setBusy(false);
+      setBusyLabel('');
     }
   };
 
-  const handleGenerateOxe = async (mode: 'create' | 'delete', downloadSh = false) => {
-    if (
-      mode === 'delete' &&
-      !window.confirm('OXE 삭제 스크립트를 생성하시겠습니까?\n(대상 PBX에 직접 붙여넣으면 내선/Login이 삭제됩니다.)')
-    ) {
+  // ==================== Button 2: 생성하기 ====================
+  const handleStartCreate = async () => {
+    if (!selectedCustomer || !parsed.ok || !canWrite) return;
+    resetWorkflowState();
+    setFlow('create');
+    setBusy(true);
+    setBusyLabel('PBX · Config 중복 검사 실행 중...');
+
+    try {
+      const u = await api.validateOxeUnified(unifiedRaw);
+      if (!u.ok) {
+        notify(u.errors[0] || '입력 번호 문법 오류를 확인하세요.', 'err');
+        setFlow('input');
+        return;
+      }
+
+      const { pbx, cm, cmErr } = await runSimultaneousCheck();
+      if (cmErr) {
+        notify(`Config 중복 검사 오류: ${cmErr}`, 'err');
+        return;
+      }
+
+      const pbxConflicts = (pbx?.ok ? pbx.items : []).filter((it) => it.exists);
+      const cmConflicts = (cm?.findResults || []).filter((fr) => fr.count > 0);
+
+      if (pbxConflicts.length > 0 || cmConflicts.length > 0) {
+        setDupModalConflicts({ pbx: pbxConflicts, cm: cmConflicts });
+      } else {
+        if (pbx && !pbx.ok && (!pbx.sshEnabled || !pbx.sshConfigured)) {
+          notify('Config 중복 없음 확인 완료 (PBX는 SSH 미연동으로 조회 생략)', 'info');
+        } else {
+          notify('중복 없음 확인 완료 — PBX 생성 단계로 진행합니다.', 'ok');
+        }
+      }
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+      setBusyLabel('');
+    }
+  };
+
+  const handleExecutePbxCreate = async () => {
+    if (!selectedCustomer || !parsed.ok || !canWrite) return;
+
+    if (parsed.ctiList.length > 0 && (!entityNo.trim() || !agentPg.trim())) {
+      setEditOxeParams(true);
+      notify('CTI(7XXXX) 생성을 위해 Entity NO와 Agent PG를 입력하세요.', 'warn');
       return;
     }
+
     setBusy(true);
+    setBusyLabel('PBX (OXE) 생성 스크립트 자동 전송 중...');
     try {
-      const res = await api.generateOxe({
-        mode,
-        customerName: selectedCustomerName,
-        dnRaw,
-        ctiRaw,
+      const res = await api.executeOxePbx({
+        mode: 'create',
+        customerName: selectedCustomer.name,
+        unifiedRaw,
+        dnRaw: parsed.dnRaw,
+        ctiRaw: parsed.ctiRaw,
         entityNo: entityNo.trim(),
         agentPg: agentPg.trim(),
         profileExt: profExt.trim(),
         profileLogin: profLogin.trim(),
         nodeNumber: parseInt(nodeNumber, 10) || 1,
-        deliveryMode: downloadSh ? 'SAVE_SH' : 'COPY',
       });
+
+      setPbxExecRes(res);
+      if (res.ok) {
+        const parts: string[] = [];
+        if (res.dnList.length > 0) parts.push(`내선 ${res.dnList.length}건`);
+        if (res.ctiList.length > 0) parts.push(`CTI ${res.ctiList.length}건`);
+        setPbxDoneSummary(`${parts.join(' · ')} (${res.nodeLabel || 'OXE SSH'})`);
+        notify(res.message || 'PBX 생성 완료', 'ok');
+      } else {
+        if (res.executionMode === 'MANUAL_COPY' && res.script) {
+          setManualOxeScript(res.script);
+        }
+        notify(res.message || 'PBX 생성 실패', 'err');
+      }
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+      setBusyLabel('');
+    }
+  };
+
+  const handleManualCopyAndAdvancePbx = async () => {
+    if (!selectedCustomer || !parsed.ok) return;
+    if (parsed.ctiList.length > 0 && (!entityNo.trim() || !agentPg.trim())) {
+      setEditOxeParams(true);
+      notify('CTI(7XXXX) 생성을 위해 Entity NO와 Agent PG를 입력하세요.', 'warn');
+      return;
+    }
+    try {
+      const res = await api.generateOxe(
+        {
+          mode: 'create',
+          customerName: selectedCustomer.name,
+          dnRaw: parsed.dnRaw,
+          ctiRaw: parsed.ctiRaw,
+          entityNo: entityNo.trim(),
+          agentPg: agentPg.trim(),
+          profileExt: profExt.trim(),
+          profileLogin: profLogin.trim(),
+          nodeNumber: parseInt(nodeNumber, 10) || 1,
+          deliveryMode: 'COPY',
+        },
+        true
+      );
       if (!res.ok) {
-        appendLogs(['[OXE 생성 오류]', ...res.errors]);
         notify(res.errors[0] || '스크립트 생성 실패', 'err');
         return;
       }
-      setOxeScript(res.script);
-      setOxeModeLabel(
-        mode === 'create'
-          ? `OXE 생성 스크립트 (${res.lineCount}줄)`
-          : `OXE 삭제 스크립트 (${res.lineCount}줄)`
-      );
-      setOxeOpen(true);
-      appendLogs([res.message]);
-
-      if (downloadSh) {
-        const blob = new Blob([res.script + '\n'], { type: 'text/x-shellscript;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `oxe_${mode}_${selectedCustomerName || 'script'}.sh`;
-        a.click();
-        URL.revokeObjectURL(url);
-        notify('.sh 파일 다운로드 완료', 'ok');
-      } else {
-        await copyText(res.script, mode === 'create' ? 'OXE 생성 스크립트' : 'OXE 삭제 스크립트');
-      }
+      setManualOxeScript(res.script);
+      await navigator.clipboard.writeText(res.script).catch(() => {});
+      const parts: string[] = [];
+      if (res.dnList.length > 0) parts.push(`내선 ${res.dnList.length}건`);
+      if (res.ctiList.length > 0) parts.push(`CTI ${res.ctiList.length}건`);
+      setPbxDoneSummary(`${parts.join(' · ')} (스크립트 복사 완료)`);
+      notify('PBX 생성 스크립트를 클립보드에 복사했습니다. 터미널 반영 후 아래 Config 생성을 진행하세요.', 'info');
     } catch (e: any) {
       notify(e.message, 'err');
-    } finally {
-      setBusy(false);
     }
   };
 
-  const dnCount = validation?.dn.items.length ?? 0;
-  const ctiCount = validation?.cti.items.length ?? 0;
-  const dnErrors = validation?.dn.errors ?? [];
-  const ctiErrors = validation?.cti.errors ?? [];
-  const hasAnyValidNum = (dnCount > 0 || ctiCount > 0) && dnErrors.length === 0 && ctiErrors.length === 0;
-
-  const runBatchAction = async (kind: 'check' | 'create' | 'delete') => {
-    if (!selectedCustomerName) return notify('센터를 선택하세요.', 'warn');
-    if (dnErrors.length > 0 || ctiErrors.length > 0) {
-      return notify('입력 번호 형식을 먼저 수정해 주세요.', 'warn');
-    }
-    if (dnCount === 0 && ctiCount === 0) {
-      return notify('내선번호 또는 CTI 번호를 먼저 입력하세요.', 'warn');
-    }
-
-    if (kind === 'delete') {
-      if (
-        !window.confirm(
-          `[${selectedCustomerName}] Genesys Config 객체를 삭제하시겠습니까?\n전화기 내선(DN/Place): ${dnCount}건 · 로그인(Login/ACD): ${ctiCount}건`
-        )
-      ) {
-        return;
-      }
-    } else if (kind === 'create') {
-      const total = dnCount + ctiCount;
-      if (total > 50 && !window.confirm(`총 ${total}건을 Config에 생성하시겠습니까?`)) return;
+  const handleExecuteCmCreate = async () => {
+    if (!selectedCustomer || !parsed.ok || !canWrite) return;
+    const activeDn = parsed.dnList.length > 0 && (doAgentDn || doPlace);
+    const activeCti = parsed.ctiList.length > 0 && (doAgentLogin || doAcdPosition);
+    if (!activeDn && !activeCti) {
+      notify('생성할 Config 항목(내선/Place/Login/ACD)을 하나 이상 켜주세요.', 'warn');
+      return;
     }
 
     setBusy(true);
+    setBusyLabel('Genesys Config 객체 생성 중...');
     try {
-      const payload = {
-        customerName: selectedCustomerName,
-        dnSpec: dnRaw,
-        ctiSpec: ctiRaw,
-        doAgentDn,
-        doPlace,
-        doAgentLogin,
-        doAcdPosition,
-        skipDuplicateCheck: skipDup,
-      };
-      if (kind === 'check') {
-        const res = await api.checkBatch(payload);
-        // Surface existing/conflicting rows at the top for instant visibility
-        const sorted = [...res.findResults].sort((a, b) => (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0));
-        setFindResults(sorted);
-        setActionResults([]);
-        setActionMeta(null);
-        setResultMode('check');
-        setOnlyProblemRows(false);
-        setConfigOpen(true);
-        appendLogs(res.logs);
-        const dupCnt = sorted.filter((x) => x.count > 0).length;
-        notify(
-          dupCnt > 0 ? `사전 점검: 기존 중복 ${dupCnt}건 발견` : `사전 점검 완료 (${sorted.length}건 모두 신규 가능)`,
-          dupCnt > 0 ? 'warn' : 'ok'
-        );
-      } else if (kind === 'create') {
-        const res = await api.createBatch(payload);
-        setActionResults(res.results);
-        setFindResults([]);
-        setActionMeta({
-          created: res.createdCount,
-          deleted: res.deletedCount,
-          skipped: res.skippedCount,
-          failed: res.failedCount,
-          elapsed: res.elapsedSeconds,
-        });
-        setActionVerb('생성');
-        setResultMode('action');
-        setOnlyProblemRows(false);
-        setConfigOpen(true);
-        appendLogs(res.logs);
-        notify(
-          `Config 생성 완료 (생성 ${res.createdCount}, 건너뜀 ${res.skippedCount}, 실패 ${res.failedCount})`,
-          res.failedCount === 0 ? 'ok' : 'warn'
-        );
+      const res = await api.createBatch({
+        customerName: selectedCustomer.name,
+        dnSpec: parsed.dnRaw,
+        ctiSpec: parsed.ctiRaw,
+        doAgentDn: parsed.dnList.length > 0 && doAgentDn,
+        doPlace: parsed.dnList.length > 0 && doPlace,
+        doAgentLogin: parsed.ctiList.length > 0 && doAgentLogin,
+        doAcdPosition: parsed.ctiList.length > 0 && doAcdPosition,
+        skipDuplicateCheck: false,
+      });
+      setCmActionResults(res.results || []);
+      if (res.ok && res.failedCount === 0) {
+        setCmDoneSummary(`생성 ${res.createdCount}건 (${res.elapsedSeconds}초)`);
+        notify(`Genesys Config 생성 완료 (${res.createdCount}건)`, 'ok');
       } else {
-        const res = await api.deleteBatch(payload);
-        setActionResults(res.results);
-        setFindResults([]);
-        setActionMeta({
-          created: res.createdCount,
-          deleted: res.deletedCount,
-          skipped: res.skippedCount,
-          failed: res.failedCount,
-          elapsed: res.elapsedSeconds,
-        });
-        setActionVerb('삭제');
-        setResultMode('action');
-        setOnlyProblemRows(false);
-        setConfigOpen(true);
-        appendLogs(res.logs);
-        notify(
-          `Config 삭제 완료 (삭제 ${res.deletedCount}, 건너뜀 ${res.skippedCount}, 실패 ${res.failedCount})`,
-          res.failedCount === 0 ? 'ok' : 'warn'
-        );
+        notify(`Config 생성 중 일부 실패 (${res.failedCount}건)`, 'err');
       }
     } catch (e: any) {
-      appendLogs([`[오류] ${e.message}`]);
       notify(e.message, 'err');
     } finally {
       setBusy(false);
+      setBusyLabel('');
     }
   };
 
-  // Plain-language explanation of what Config will create for the current input
-  const configAutoSummary = useMemo(() => {
-    if (dnCount === 0 && ctiCount === 0) {
-      return '위에서 번호를 입력하면 필요한 Genesys Config 항목(내선·Place·Login·ACD)을 자동으로 구성합니다.';
-    }
-    const parts: string[] = [];
-    if (dnCount > 0) {
-      const dnTargets = [doAgentDn && 'Agent DN', doPlace && 'Place'].filter(Boolean).join(' · ');
-      if (dnTargets) parts.push(`내선 ${dnCount}개(${dnTargets})`);
-    }
-    if (ctiCount > 0) {
-      const ctiTargets = [doAgentLogin && 'Agent Login', doAcdPosition && 'ACD Position']
-        .filter(Boolean)
-        .join(' · ');
-      if (ctiTargets) parts.push(`CTI ${ctiCount}개(${ctiTargets})`);
-    }
-    return parts.length > 0
-      ? `${parts.join(' + ')} 항목을 대상으로 중복 확인 및 생성이 준비되었습니다.`
-      : '생성할 세부 항목이 모두 꺼져 있습니다. 아래 세부 항목 설정에서 최소 1개 이상 선택하세요.';
-  }, [dnCount, ctiCount, doAgentDn, doPlace, doAgentLogin, doAcdPosition]);
+  // ==================== Button 3: 삭제하기 ====================
+  const handleStartDelete = async () => {
+    if (!selectedCustomer || !parsed.ok || !canWrite) return;
+    resetWorkflowState();
+    setFlow('delete');
+    setBusy(true);
+    setBusyLabel('삭제할 Config 및 PBX 대상 조회 중...');
 
-  const checkConflictCount = useMemo(
-    () => findResults.filter((r) => r.count > 0).length,
-    [findResults]
-  );
+    try {
+      const u = await api.validateOxeUnified(unifiedRaw);
+      if (!u.ok) {
+        notify(u.errors[0] || '입력 번호 문법 오류를 확인하세요.', 'err');
+        setFlow('input');
+        return;
+      }
 
-  const visibleFindRows = useMemo(
-    () => (onlyProblemRows ? findResults.filter((r) => r.count > 0) : findResults),
-    [findResults, onlyProblemRows]
-  );
+      const { cm, cmErr } = await runSimultaneousCheck();
+      if (cmErr) {
+        notify(`삭제 대상 조회 오류: ${cmErr}`, 'err');
+        return;
+      }
+      if (cm) {
+        const hitCats = new Set((cm.findResults || []).filter((r) => r.count > 0).map((r) => r.category));
+        if (parsed.dnList.length > 0 && hitCats.size > 0) {
+          setDoAgentDn(hitCats.has('Agent DN'));
+          setDoPlace(hitCats.has('Place'));
+        }
+        if (parsed.ctiList.length > 0 && hitCats.size > 0) {
+          setDoAgentLogin(hitCats.has('Agent Login'));
+          setDoAcdPosition(hitCats.has('ACD Position'));
+        }
+      }
+      setDeleteReady(true);
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+      setBusyLabel('');
+    }
+  };
 
-  const visibleActionRows = useMemo(() => {
-    if (!onlyProblemRows) return actionResults;
-    return actionResults.filter((r) => {
-      const u = (r.status || '').toUpperCase();
-      return u === 'FAILED' || u === 'ERROR' || u === 'SKIPPED';
+  const handleConfirmAndRunDelete = async () => {
+    if (!selectedCustomer || !canWrite || deleteConfirmText.trim() !== '삭제한다') return;
+    const anyCmSelected =
+      (parsed.dnList.length > 0 && (doAgentDn || doPlace)) ||
+      (parsed.ctiList.length > 0 && (doAgentLogin || doAcdPosition));
+
+    setDeleteConfirmOpen(false);
+    setBusy(true);
+
+    try {
+      // 1) Delete Genesys Config 4 types FIRST
+      if (anyCmSelected) {
+        setBusyLabel('1/2 Genesys Config 4종 삭제 중...');
+        const cmRes = await api.deleteBatch({
+          customerName: selectedCustomer.name,
+          dnSpec: parsed.dnRaw,
+          ctiSpec: parsed.ctiRaw,
+          doAgentDn: parsed.dnList.length > 0 && doAgentDn,
+          doPlace: parsed.dnList.length > 0 && doPlace,
+          doAgentLogin: parsed.ctiList.length > 0 && doAgentLogin,
+          doAcdPosition: parsed.ctiList.length > 0 && doAcdPosition,
+          skipDuplicateCheck: false,
+        });
+        setCmActionResults(cmRes.results || []);
+        if (!cmRes.ok || cmRes.failedCount > 0) {
+          notify(`Config 삭제 중 오류(${cmRes.failedCount}건)가 발생해 PBX 삭제를 중단했습니다.`, 'err');
+          return;
+        }
+        setDelCmDoneSummary(`삭제 ${cmRes.deletedCount}건 · 건너뜀 ${cmRes.skippedCount}건 (${cmRes.elapsedSeconds}초)`);
+      } else {
+        setDelCmDoneSummary('선택 항목 없음 (건너뜀)');
+      }
+
+      // 2) Delete PBX SECOND
+      setBusyLabel('2/2 PBX (OXE) 삭제 실행 중...');
+      const oxeRes = await api.executeOxePbx({
+        mode: 'delete',
+        customerName: selectedCustomer.name,
+        unifiedRaw,
+        dnRaw: parsed.dnRaw,
+        ctiRaw: parsed.ctiRaw,
+        nodeNumber: parseInt(nodeNumber, 10) || 1,
+      });
+      setPbxExecRes(oxeRes);
+
+      if (oxeRes.ok) {
+        const parts: string[] = [];
+        if (oxeRes.dnList.length > 0) parts.push(`내선 ${oxeRes.dnList.length}건`);
+        if (oxeRes.ctiList.length > 0) parts.push(`CTI ${oxeRes.ctiList.length}건`);
+        setDelPbxDoneSummary(`${parts.join(' · ')} (${oxeRes.nodeLabel || 'OXE SSH'})`);
+        notify('Config 4종 및 PBX 삭제가 모두 완료되었습니다.', 'ok');
+      } else if (oxeRes.executionMode === 'MANUAL_COPY' && oxeRes.script) {
+        setManualDeleteScript(oxeRes.script);
+        await navigator.clipboard.writeText(oxeRes.script).catch(() => {});
+        setDelPbxDoneSummary('SSH 미연동 — 삭제 스크립트 복사 완료 (수동 실행 필요)');
+        notify('Config 4종 삭제 완료 · PBX 삭제 스크립트가 복사되었습니다.', 'warn');
+      } else {
+        notify(oxeRes.message || 'PBX 삭제 실패', 'err');
+      }
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+      setBusyLabel('');
+    }
+  };
+
+  // Unified row list for Lookup / Delete preview
+  const unifiedLookupRows = useMemo(() => {
+    const pbxByKey = new Map<string, OxeCheckItemDto>();
+    if (pbxCheckRes?.items) {
+      for (const it of pbxCheckRes.items) {
+        pbxByKey.set(`${it.kind}|${it.number}`, it);
+      }
+    }
+    const cmByKey = new Map<string, CmFindResultItem>();
+    if (cmCheckRes?.findResults) {
+      for (const fr of cmCheckRes.findResults) {
+        cmByKey.set(`${fr.category}|${fr.name}`, fr);
+      }
+    }
+
+    return parsed.tokens.map((t) => {
+      const pbxItem = pbxByKey.get(`${t.kind === 'DN' ? 'E' : 'C'}|${t.number}`) || null;
+      const cmPrimary =
+        t.kind === 'DN'
+          ? cmByKey.get(`Agent DN|${t.number}`) || null
+          : cmByKey.get(`Agent Login|${t.number}`) || null;
+      const cmSecondary =
+        t.kind === 'DN'
+          ? cmByKey.get(`Place|P${t.number}`) || null
+          : cmByKey.get(`ACD Position|${t.number}`) || null;
+      return {
+        number: t.number,
+        kind: t.kind,
+        pbxItem,
+        cmPrimary,
+        cmSecondary,
+      };
     });
-  }, [actionResults, onlyProblemRows]);
+  }, [parsed.tokens, pbxCheckRes, cmCheckRes]);
 
-  const selectedPreset = useMemo(() => {
+  const activePreset = useMemo(() => {
     const idx = parseInt(presetIdx, 10);
     return selectedCustomer?.oxePresets?.[idx] || selectedCustomer?.oxePresets?.[0] || null;
   }, [selectedCustomer, presetIdx]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Slim Clean Sub-Header */}
+      {/* Clean Top Sub-Header */}
       <div className="sub-header">
         <div className="block-title-group">
           <span className="block-accent" />
           <span className="block-title">내선 · CTI</span>
 
-          <select
-            className="select sm"
-            style={{ width: 220 }}
-            value={selectedCustomerName}
-            onChange={(e) => setSelectedCustomerName(e.target.value)}
-            disabled={allowedCustomers.length <= 1 && Boolean(selectedCustomerName)}
-          >
-            {allowedCustomers.length !== 1 && (
-              <option value="">-- 센터 선택 ({allowedCustomers.length}개) --</option>
-            )}
-            {allowedCustomers.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.name} {c.floor ? `(${c.floor})` : ''}
-              </option>
-            ))}
-          </select>
-
           {selectedCustomer && (
-            <button
-              type="button"
-              className={`btn xs ${showCenterPaths ? 'primary' : ''}`}
-              onClick={() => setShowCenterPaths((v) => !v)}
-              title="센터의 Genesys Config 저장 폴더 및 VQueue / IVR 옵션 확인"
-            >
-              <FolderCog size={12} />
-              <span>센터 폴더 · 옵션</span>
-              {showCenterPaths ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-            </button>
+            <>
+              <select
+                className="select sm"
+                style={{ width: 220 }}
+                value={selectedCustomerName}
+                onChange={(e) => setSelectedCustomerName(e.target.value)}
+                disabled={allowedCustomers.length <= 1 || flow !== 'input'}
+              >
+                {allowedCustomers.length !== 1 && (
+                  <option value="">-- 센터 선택 ({allowedCustomers.length}개) --</option>
+                )}
+                {allowedCustomers.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} {c.floor ? `(${c.floor})` : ''}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                className={`btn xs ${showCenterPaths ? 'primary' : ''}`}
+                onClick={() => setShowCenterPaths((v) => !v)}
+              >
+                <FolderCog size={12} />
+                <span>센터 경로</span>
+              </button>
+            </>
           )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {selectedCustomer && (entityNo || agentPg) && (
-            <span className="block-subtitle mono">
-              Entity {entityNo || '-'} · Agent PG {agentPg || '-'}
+          {sshStatus && (
+            <span className={`pill ${sshReady ? 'ok' : 'warn'}`}>
+              <Server size={11} />
+              {sshReady
+                ? `OXE SSH 연결됨 (Node ${sshStatus.activeNode}: ${
+                    sshStatus.activeNode === 'B' ? sshStatus.sshHostB : sshStatus.sshHostA
+                  })`
+                : 'OXE SSH 미연동'}
             </span>
           )}
-          {!canWrite && <span className="pill warn">조회/OXE 전용</span>}
+          {!sshReady && onOpenInfraSettings && (
+            <button type="button" className="btn xs" onClick={onOpenInfraSettings}>
+              <Settings size={11} /> SSH 설정
+            </button>
+          )}
+          {!canWrite && <span className="pill warn">조회 전용</span>}
         </div>
       </div>
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCustomer ? (
-          /* Step 0: Friendly Center Picker */
+          /* STEP 1: Friendly Center Picker */
           <div className="card" style={{ maxWidth: 880, margin: '18px auto', padding: 20 }}>
             <div className="block-header" style={{ marginBottom: 12 }}>
               <div className="block-title-group">
                 <Building2 size={16} style={{ color: 'var(--primary)' }} />
-                <span className="block-title">어느 센터의 내선 · CTI 번호를 생성하시겠습니까?</span>
+                <span className="block-title">센터를 선택하세요</span>
               </div>
               <span className="block-subtitle">{allowedCustomers.length}개 센터</span>
             </div>
@@ -592,548 +921,813 @@ export const ProvisionPage: React.FC<Props> = ({ customers, prefill, canWrite = 
             )}
           </div>
         ) : (
-          /* Centered Progressive Disclosure Workflow */
-          <div className="ag-accordion-stack" style={{ maxWidth: 1080 }}>
-            {/* Inline Center Paths & Options Drawer (Progressive Disclosure: Hidden unless clicked) */}
+          <div className="prov-flow-stack">
+            {/* Optional Config Path Drawer (Hidden unless requested) */}
             {showCenterPaths && (
               <div className="card" style={{ background: 'var(--surface-alt)', padding: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700 }}>
-                    {selectedCustomer.name} — Genesys Config 저장 경로 및 옵션
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <strong style={{ fontSize: 12.5 }}>{selectedCustomer.name} — Genesys Config 저장 경로</strong>
                   <button type="button" className="btn xs" onClick={() => setShowCenterPaths(false)}>
                     <X size={11} /> 닫기
                   </button>
                 </div>
-
                 <div className="mono" style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.55 }}>
-                  <div>• Agent Login 폴더: {(selectedCustomer.agentLogin || []).join(' > ') || '-'}</div>
-                  <div>• ACD Position 폴더: {(selectedCustomer.acdPosition || []).join(' > ') || '-'}</div>
-                  <div>• Agent DN 폴더: {(selectedCustomer.agentDn || []).join(' > ') || '-'}</div>
-                  <div>• Place 폴더: {(selectedCustomer.place || []).join(' > ') || '-'}</div>
-                </div>
-                {selectedCustomer.note && (
-                  <div style={{ color: 'var(--warn-fg)', fontSize: 11.5, marginTop: 4 }}>{selectedCustomer.note}</div>
-                )}
-
-                <div
-                  style={{
-                    marginTop: 10,
-                    paddingTop: 8,
-                    borderTop: '1px solid var(--border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                    fontSize: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 14 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={optVQueue} onChange={(e) => setOptVQueue(e.target.checked)} />
-                      VQueue 사용
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={optIvr} onChange={(e) => setOptIvr(e.target.checked)} />
-                      IVR (Place Group)
-                    </label>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, color: 'var(--muted)' }}>{optSyncMsg}</span>
-                    <button type="button" className="btn xs" disabled={busy} onClick={handleCheckCenterOpts}>
-                      Config 실조회
-                    </button>
-                    {canWrite && (
-                      <button type="button" className="btn xs primary" disabled={busy} onClick={handleApplyCenterOpts}>
-                        옵션 적용
-                      </button>
-                    )}
-                  </div>
+                  <div>• Agent DN: {(selectedCustomer.agentDn || []).join(' > ') || '-'}</div>
+                  <div>• Place: {(selectedCustomer.place || []).join(' > ') || '-'}</div>
+                  <div>• Agent Login: {(selectedCustomer.agentLogin || []).join(' > ') || '-'}</div>
+                  <div>• ACD Position: {(selectedCustomer.acdPosition || []).join(' > ') || '-'}</div>
                 </div>
               </div>
             )}
 
-            {/* STEP 1: Number Input Card (Always Visible, Self-Explanatory) */}
-            <div className="card" style={{ padding: 14 }}>
-              <div className="block-header" style={{ marginBottom: 10 }}>
-                <div className="block-title-group">
-                  <span className="block-accent" />
-                  <span className="block-title">1. 번호 입력</span>
-                  <span className="block-subtitle">생성하거나 확인할 5자리 번호를 입력하세요</span>
+            {/* STEP 2: Number Input (Editable in 'input' flow -> Compact numbers-only bar once advanced) */}
+            {flow === 'input' ? (
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="block-header" style={{ marginBottom: 0 }}>
+                  <div className="block-title-group">
+                    <span className="block-accent" />
+                    <span className="block-title">내선 · CTI 번호 입력</span>
+                  </div>
+                  <span className="block-subtitle">
+                    3XXXX = 내선 · 7XXXX = CTI ID 자동 인식 (공백 · 줄바꿈 · 쉼표 구분, 범위 ~)
+                  </span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {selectedPreset && (selectedPreset.dnRange || selectedPreset.ctiRange) && (
-                    <button
-                      type="button"
-                      className="btn xs"
-                      onClick={fillPresetRanges}
-                      title="선번장 기준 센터의 기존 번호 대역을 참고용으로 입력란에 채웁니다"
-                    >
-                      센터 예시 대역 채우기
-                    </button>
+
+                <textarea
+                  className="textarea mono"
+                  rows={5}
+                  value={unifiedRaw}
+                  onChange={(e) => setUnifiedRaw(e.target.value)}
+                  placeholder={'예) 31001~31005\n71001, 71002 71003'}
+                  autoFocus
+                  style={{ fontSize: 13.5, lineHeight: 1.6 }}
+                />
+
+                {/* Syntax Error Notice */}
+                {parsed.errors.length > 0 && (
+                  <div className="prov-error-banner">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                      <AlertTriangle size={14} />
+                      <span>입력 문법 오류가 있습니다 ({parsed.errors.length}건). 아래 오류를 수정하면 진행 버튼이 표시됩니다.</span>
+                    </div>
+                    <ul style={{ margin: '2px 0 0 18px', padding: 0, lineHeight: 1.5 }}>
+                      {parsed.errors.map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Valid Recognition Summary & Action Buttons */}
+                {parsed.ok && (
+                  <>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {parsed.dnList.length > 0 && (
+                        <span className="pill ok">
+                          내선 (3XXXX): <strong>{parsed.dnList.length}건</strong>
+                          <span className="mono" style={{ opacity: 0.85, marginLeft: 4 }}>
+                            [{summarizeNumbers(parsed.dnList, 6)}]
+                          </span>
+                        </span>
+                      )}
+                      {parsed.ctiList.length > 0 && (
+                        <span className="pill oxe">
+                          CTI ID (7XXXX): <strong>{parsed.ctiList.length}건</strong>
+                          <span className="mono" style={{ opacity: 0.85, marginLeft: 4 }}>
+                            [{summarizeNumbers(parsed.ctiList, 6)}]
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="prov-action-hero-row">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={busy}
+                        onClick={handleStartLookup}
+                      >
+                        <Search size={14} /> 조회하기
+                      </button>
+                      {canWrite && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn primary"
+                            disabled={busy}
+                            onClick={handleStartCreate}
+                          >
+                            <Play size={14} /> 생성하기
+                          </button>
+                          <button
+                            type="button"
+                            className="btn danger"
+                            disabled={busy}
+                            onClick={handleStartDelete}
+                          >
+                            <Trash2 size={14} /> 삭제하기
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              /* Compact Numbers-Only Read-Only Strip when flow > 'input' */
+              <div className="prov-frozen-bar">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span className={`pill ${flow === 'delete' ? 'err' : flow === 'create' ? 'oxe' : 'neutral'}`}>
+                    {flow === 'lookup' ? '조회' : flow === 'create' ? '생성' : '삭제'}
+                  </span>
+                  {parsed.dnList.length > 0 && (
+                    <span className="mono" style={{ fontSize: 12.5 }}>
+                      <strong>내선({parsed.dnList.length}):</strong> {summarizeNumbers(parsed.dnList)}
+                    </span>
                   )}
-                  {(dnRaw.trim() || ctiRaw.trim()) && (
+                  {parsed.ctiList.length > 0 && (
+                    <span className="mono" style={{ fontSize: 12.5 }}>
+                      <strong>CTI({parsed.ctiList.length}):</strong> {summarizeNumbers(parsed.ctiList)}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn xs"
+                  disabled={busy}
+                  onClick={resetWorkflowState}
+                >
+                  <RotateCcw size={11} /> 번호 수정
+                </button>
+              </div>
+            )}
+
+            {/* Global Inline Spinner Bar */}
+            {busy && (
+              <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
+                <Loader2 size={16} className="spin" style={{ color: 'var(--primary)' }} />
+                <span style={{ fontSize: 13, fontWeight: 600 }}>{busyLabel || '처리 중...'}</span>
+              </div>
+            )}
+
+            {/* ==================== FLOW A: 조회하기 (PBX + Config Simultaneous) ==================== */}
+            {flow === 'lookup' && !busy && (
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="block-header" style={{ marginBottom: 0 }}>
+                  <div className="block-title-group">
+                    <Search size={15} style={{ color: 'var(--primary)' }} />
+                    <span className="block-title">PBX · Genesys Config 통합 조회 결과</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {pbxCheckRes && (
+                      <span className={`pill ${pbxCheckRes.ok ? 'ok' : 'warn'}`}>
+                        PBX: {pbxCheckRes.ok ? `${pbxCheckRes.nodeLabel} (${pbxCheckRes.elapsedSeconds}초)` : '조회 미완료'}
+                      </span>
+                    )}
+                    <span className={`pill ${cmCheckError ? 'err' : 'ok'}`}>
+                      Config: {cmCheckError ? '오류' : `${cmCheckRes?.findResults?.length || 0}항목`}
+                    </span>
+                  </div>
+                </div>
+
+                {pbxCheckRes && !pbxCheckRes.ok && (
+                  <div className="prov-error-banner" style={{ background: 'var(--warn-bg)', borderColor: 'var(--warn-border)', color: 'var(--warn-fg)' }}>
+                    <strong>PBX(OXE) 안내:</strong> {pbxCheckRes.error}
+                  </div>
+                )}
+                {cmCheckError && (
+                  <div className="prov-error-banner">
+                    <strong>Genesys Config 오류:</strong> {cmCheckError}
+                  </div>
+                )}
+
+                <div className="table-wrap" style={{ maxHeight: 380 }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>번호</th>
+                        <th>구분</th>
+                        <th>PBX (OXE)</th>
+                        <th>Genesys Config (1차)</th>
+                        <th>Genesys Config (2차)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unifiedLookupRows.map((row) => (
+                        <tr key={row.number}>
+                          <td className="mono" style={{ fontWeight: 700 }}>{row.number}</td>
+                          <td>
+                            <span className={`pill ${row.kind === 'DN' ? 'ok' : 'oxe'}`}>
+                              {row.kind === 'DN' ? '내선' : 'CTI ID'}
+                            </span>
+                          </td>
+                          <td>
+                            {!pbxCheckRes?.ok ? (
+                              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>미조회 (SSH 필요)</span>
+                            ) : row.pbxItem?.exists ? (
+                              <span className="pill warn">
+                                사용 중 · {row.pbxItem.customerName || 'unknown'}
+                                {row.pbxItem.entityNo ? ` (E:${row.pbxItem.entityNo}` : ' ('}
+                                {row.pbxItem.pgs && row.pbxItem.pgs.length > 0 ? ` PG:${row.pbxItem.pgs.join(',')})` : ')'}
+                              </span>
+                            ) : (
+                              <span className="pill ok">미사용</span>
+                            )}
+                          </td>
+                          <td>
+                            {row.cmPrimary ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                <span className={`pill ${row.cmPrimary.count > 0 ? 'warn' : 'ok'}`}>
+                                  {row.cmPrimary.category}: {row.cmPrimary.count > 0 ? `존재 (${row.cmPrimary.count})` : '미사용'}
+                                </span>
+                                {row.cmPrimary.matches?.length > 0 && (
+                                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                                    {row.cmPrimary.matches.join(' | ')}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td>
+                            {row.cmSecondary ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                <span className={`pill ${row.cmSecondary.count > 0 ? 'warn' : 'ok'}`}>
+                                  {row.cmSecondary.category}: {row.cmSecondary.count > 0 ? `존재 (${row.cmSecondary.count})` : '미사용'}
+                                </span>
+                                {row.cmSecondary.matches?.length > 0 && (
+                                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                                    {row.cmSecondary.matches.join(' | ')}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {canWrite && (
+                  <div className="prov-action-hero-row">
+                    <button type="button" className="btn primary" onClick={handleStartCreate}>
+                      <Play size={13} /> 이 번호로 생성하기
+                    </button>
+                    <button type="button" className="btn danger" onClick={handleStartDelete}>
+                      <Trash2 size={13} /> 이 번호로 삭제하기
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ==================== FLOW B: 생성하기 (Duplicate -> PBX -> Config) ==================== */}
+            {flow === 'create' && (
+              <>
+                {/* STEP B2: PBX Create UI First */}
+                {pbxDoneSummary ? (
+                  <div className="prov-trail-done">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                      <CheckCircle2 size={16} />
+                      <span>PBX 생성 ---생성됨</span>
+                      <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({pbxDoneSummary})</span>
+                    </div>
+                  </div>
+                ) : (
+                  !busy &&
+                  !dupModalConflicts && (
+                    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="block-header" style={{ marginBottom: 0 }}>
+                        <div className="block-title-group">
+                          <span className="block-accent oxe" />
+                          <Terminal size={15} />
+                          <span className="block-title">1단계 · PBX (OXE) 먼저 생성</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn xs"
+                          onClick={() => setEditOxeParams((v) => !v)}
+                        >
+                          <Edit3 size={11} /> {editOxeParams ? '파라미터 닫기' : 'Entity/PG 확인'}
+                        </button>
+                      </div>
+
+                      <div className="prov-param-strip mono">
+                        <span>
+                          프리셋: <strong>{activePreset?.label || '기본값'}</strong> · Entity{' '}
+                          <strong>{entityNo || '미지정'}</strong> · Agent PG <strong>{agentPg || '미지정'}</strong> · Node{' '}
+                          <strong>{nodeNumber}</strong>
+                        </span>
+                        <span style={{ color: 'var(--muted)' }}>
+                          기준 Profile: 내선 {profExt} / Login {profLogin}
+                        </span>
+                      </div>
+
+                      {(editOxeParams ||
+                        (parsed.ctiList.length > 0 && (!entityNo.trim() || !agentPg.trim())) ||
+                        (selectedCustomer.oxePresets || []).length > 1) && (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.7fr 0.7fr 0.8fr 0.8fr 0.55fr', gap: 8 }}>
+                          <div>
+                            <label className="field-label">센터 OXE 프리셋</label>
+                            <select className="select sm" value={presetIdx} onChange={(e) => applyPreset(e.target.value)}>
+                              <option value="">-- 직접 입력 --</option>
+                              {(selectedCustomer.oxePresets || []).map((p, idx) => (
+                                <option key={idx} value={String(idx)}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="field-label">Entity NO</label>
+                            <input className="input sm mono" value={entityNo} onChange={(e) => setEntityNo(e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="field-label">Agent PG</label>
+                            <input className="input sm mono" value={agentPg} onChange={(e) => setAgentPg(e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="field-label">기준 내선</label>
+                            <input className="input sm mono" value={profExt} onChange={(e) => setProfExt(e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="field-label">기준 Login</label>
+                            <input className="input sm mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="field-label">Node</label>
+                            <input className="input sm mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
+                          </div>
+                        </div>
+                      )}
+
+                      {pbxExecRes && !pbxExecRes.ok && (
+                        <div className="prov-error-banner">
+                          <strong>{pbxExecRes.message}</strong>
+                          {(pbxExecRes.stdoutText || pbxExecRes.stderrText) && (
+                            <pre className="console-box" style={{ maxHeight: 110, margin: 0 }}>
+                              {[pbxExecRes.stderrText, pbxExecRes.stdoutText].filter(Boolean).join('\n')}
+                            </pre>
+                          )}
+                        </div>
+                      )}
+
+                      {sshReady ? (
+                        <div className="prov-action-hero-row">
+                          <button type="button" className="btn oxe" onClick={handleExecutePbxCreate}>
+                            <Play size={14} /> PBX 생성 자동 전송
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div className="prov-error-banner" style={{ background: 'var(--warn-bg)', borderColor: 'var(--warn-border)', color: 'var(--warn-fg)' }}>
+                            <span>
+                              현재 OXE SSH 자동연동이 설정되지 않았습니다. [시스템 · 관리자 &gt; 인프라 · Config 설정]에서 OXE SSH 계정을 설정하거나, 임시로 아래 버튼으로 생성 스크립트를 복사할 수 있습니다.
+                            </span>
+                          </div>
+                          {manualOxeScript && (
+                            <pre className="console-box" style={{ maxHeight: 150, margin: 0 }}>
+                              {manualOxeScript}
+                            </pre>
+                          )}
+                          <div className="prov-action-hero-row">
+                            {onOpenInfraSettings && (
+                              <button type="button" className="btn sm" onClick={onOpenInfraSettings}>
+                                <Settings size={12} /> OXE SSH 설정 이동
+                              </button>
+                            )}
+                            <button type="button" className="btn oxe" onClick={handleManualCopyAndAdvancePbx}>
+                              <Copy size={13} /> 생성 스크립트 복사 후 다음 단계
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+
+                {/* STEP B3: Genesys Config Create UI (ONLY shown after PBX completed!) */}
+                {pbxDoneSummary &&
+                  (cmDoneSummary ? (
+                    <div className="prov-trail-done">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                        <CheckCircle2 size={16} />
+                        <span>Genesys Config ---생성됨</span>
+                        <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({cmDoneSummary})</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn xs"
+                        onClick={() => {
+                          setUnifiedRaw('');
+                          resetWorkflowState();
+                        }}
+                      >
+                        새 번호 작업하기
+                      </button>
+                    </div>
+                  ) : (
+                    !busy && (
+                      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div className="block-header" style={{ marginBottom: 0 }}>
+                          <div className="block-title-group">
+                            <span className="block-accent" />
+                            <span className="block-title">2단계 · Genesys Config 생성</span>
+                          </div>
+                          <span className="block-subtitle">생성할 항목만 토글로 켜고 끄세요</span>
+                        </div>
+
+                        <div className="prov-toggle-grid">
+                          <PillSwitch
+                            checked={doAgentDn}
+                            disabled={parsed.dnList.length === 0}
+                            label="내선 (Agent DN)"
+                            subLabel={parsed.dnList.length > 0 ? `${parsed.dnList.length}건` : '없음'}
+                            onChange={setDoAgentDn}
+                          />
+                          <PillSwitch
+                            checked={doPlace}
+                            disabled={parsed.dnList.length === 0}
+                            label="Place"
+                            subLabel={parsed.dnList.length > 0 ? `${parsed.dnList.length}건` : '없음'}
+                            onChange={setDoPlace}
+                          />
+                          <PillSwitch
+                            checked={doAgentLogin}
+                            disabled={parsed.ctiList.length === 0}
+                            label="Login"
+                            subLabel={parsed.ctiList.length > 0 ? `${parsed.ctiList.length}건` : '없음'}
+                            onChange={setDoAgentLogin}
+                          />
+                          <PillSwitch
+                            checked={doAcdPosition}
+                            disabled={parsed.ctiList.length === 0}
+                            label="ACD"
+                            subLabel={parsed.ctiList.length > 0 ? `${parsed.ctiList.length}건` : '없음'}
+                            onChange={setDoAcdPosition}
+                          />
+                        </div>
+
+                        <div className="prov-action-hero-row">
+                          <button type="button" className="btn primary" onClick={handleExecuteCmCreate}>
+                            <Play size={14} /> Config 생성
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  ))}
+              </>
+            )}
+
+            {/* ==================== FLOW C: 삭제하기 (Query -> Confirm -> Config 4종 -> PBX) ==================== */}
+            {flow === 'delete' && deleteReady && (
+              <>
+                {delCmDoneSummary ? (
+                  <div className="prov-trail-done del">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                      <CheckCircle2 size={16} />
+                      <span>Genesys Config 4종 ---삭제됨</span>
+                      <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delCmDoneSummary})</span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {delPbxDoneSummary ? (
+                  <div className="prov-trail-done del">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                      <CheckCircle2 size={16} />
+                      <span>PBX (OXE) ---삭제됨</span>
+                      <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delPbxDoneSummary})</span>
+                    </div>
                     <button
                       type="button"
                       className="btn xs"
                       onClick={() => {
-                        setDnRaw('');
-                        setCtiRaw('');
-                        setValidation(null);
+                        setUnifiedRaw('');
+                        resetWorkflowState();
                       }}
                     >
-                      지우기
+                      새 번호 작업하기
                     </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="ag-split-grid">
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                    <div>
-                      <strong style={{ fontSize: 12.5 }}>전화기 내선번호 (3xxxx)</strong>
-                      <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6 }}>
-                        내선 · Place 생성용
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {dnCount > 0 && <span className="pill ok mono">{dnCount}건</span>}
-                      {dnErrors.length > 0 && <span className="pill err">형식 오류 {dnErrors.length}</span>}
-                    </div>
                   </div>
-                  <textarea
-                    className="textarea mono"
-                    rows={3}
-                    value={dnRaw}
-                    onChange={(e) => setDnRaw(e.target.value)}
-                    placeholder={'예: 39950~39955 또는 39950, 39951\n공백, 줄바꿈, 쉼표 구분 (둘 중 하나만 입력 가능)'}
-                  />
-                  {dnErrors.length > 0 && (
-                    <div style={{ fontSize: 11.5, color: 'var(--err-fg)', marginTop: 4 }}>
-                      {dnErrors.slice(0, 2).join(' / ')}
-                    </div>
-                  )}
-                </div>
+                ) : null}
 
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                    <div>
-                      <strong style={{ fontSize: 12.5 }}>CTI 로그인 ID (7xxxx)</strong>
-                      <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6 }}>
-                        Agent Login · ACD 큐 생성용
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {ctiCount > 0 && <span className="pill ok mono">{ctiCount}건</span>}
-                      {ctiErrors.length > 0 && <span className="pill err">형식 오류 {ctiErrors.length}</span>}
-                    </div>
-                  </div>
-                  <textarea
-                    className="textarea mono"
-                    rows={3}
-                    value={ctiRaw}
-                    onChange={(e) => setCtiRaw(e.target.value)}
-                    placeholder={'예: 79950~79955 또는 79950, 79951\n공백, 줄바꿈, 쉼표 구분 (둘 중 하나만 입력 가능)'}
-                  />
-                  {ctiErrors.length > 0 && (
-                    <div style={{ fontSize: 11.5, color: 'var(--err-fg)', marginTop: 4 }}>
-                      {ctiErrors.slice(0, 2).join(' / ')}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* STEP 2: Genesys Config Inline Card (Simple Primary Flow + Expandable Advanced/Results) */}
-            <div className={`card ag-card ${configOpen ? 'is-expanded' : ''}`}>
-              <div className="ag-card-header" onClick={() => setConfigOpen((v) => !v)}>
-                <div className="ag-card-head-left">
-                  <span className="ag-chevron">
-                    {configOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                  </span>
-                  <span className="ag-group-name">2. Genesys Config 자동 반영</span>
-                  {resultMode === 'check' && (
-                    <span className={`pill ${checkConflictCount > 0 ? 'warn' : 'ok'}`}>
-                      사전 점검: {checkConflictCount > 0 ? `중복 ${checkConflictCount}건` : '모두 신규 가능'}
-                    </span>
-                  )}
-                  {resultMode === 'action' && actionMeta && (
-                    <span className={`pill ${actionMeta.failed > 0 ? 'err' : 'ok'}`}>
-                      {actionVerb} 완료: {actionVerb === '생성' ? actionMeta.created : actionMeta.deleted}건
-                    </span>
-                  )}
-                </div>
-                <div className="ag-card-head-right">
-                  <span className="block-subtitle">내선·Place + Login·ACD 일괄 처리</span>
-                </div>
-              </div>
-
-              {configOpen && (
-                <div className="ag-card-body">
-                  <div className="prov-action-row">
-                    <div style={{ fontSize: 12.5, color: 'var(--text)' }}>{configAutoSummary}</div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {manualDeleteScript && (
+                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 12.5 }}>PBX 수동 삭제 스크립트 (복사됨)</strong>
                       <button
                         type="button"
-                        className="btn"
-                        disabled={busy || !hasAnyValidNum}
-                        onClick={() => runBatchAction('check')}
+                        className="btn xs"
+                        onClick={() => {
+                          navigator.clipboard.writeText(manualDeleteScript);
+                          notify('삭제 스크립트를 다시 복사했습니다.', 'ok');
+                        }}
                       >
-                        <CheckSquare size={13} /> 1. 중복 확인 (안전 점검)
-                      </button>
-
-                      {canWrite && (
-                        <button
-                          type="button"
-                          className="btn primary"
-                          disabled={busy || !hasAnyValidNum}
-                          onClick={() => runBatchAction('create')}
-                        >
-                          <Play size={13} /> 2. Config 바로 생성
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => setShowConfigAdvanced((v) => !v)}
-                        title="특정 Config 항목만 선택하거나 기존 번호를 삭제할 때 사용"
-                      >
-                        {showConfigAdvanced ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                        세부 항목 선택 · 삭제
+                        <Copy size={11} /> 복사
                       </button>
                     </div>
+                    <pre className="console-box" style={{ maxHeight: 140, margin: 0 }}>
+                      {manualDeleteScript}
+                    </pre>
                   </div>
+                )}
 
-                  {/* Progressive Disclosure: Object Checkboxes & Destructive Delete tucked safely inside */}
-                  {showConfigAdvanced && (
-                    <div className="prov-adv-tray">
-                      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <strong style={{ fontSize: 12, color: 'var(--muted)' }}>처리 항목:</strong>
-                        <label className="ag-toggle-check">
-                          <input type="checkbox" checked={doAgentDn} onChange={(e) => setDoAgentDn(e.target.checked)} />
-                          Agent DN (내선)
-                        </label>
-                        <label className="ag-toggle-check">
-                          <input type="checkbox" checked={doPlace} onChange={(e) => setDoPlace(e.target.checked)} />
-                          Place (단말)
-                        </label>
-                        <label className="ag-toggle-check">
-                          <input type="checkbox" checked={doAgentLogin} onChange={(e) => setDoAgentLogin(e.target.checked)} />
-                          Agent Login
-                        </label>
-                        <label className="ag-toggle-check">
-                          <input type="checkbox" checked={doAcdPosition} onChange={(e) => setDoAcdPosition(e.target.checked)} />
-                          ACD Position
-                        </label>
-                        <label className="ag-toggle-check" style={{ color: 'var(--muted)' }}>
-                          <input type="checkbox" checked={skipDup} onChange={(e) => setSkipDup(e.target.checked)} />
-                          중복체크 건너뛰기
-                        </label>
+                {!delPbxDoneSummary && !busy && (
+                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div className="block-header" style={{ marginBottom: 0 }}>
+                      <div className="block-title-group">
+                        <Trash2 size={15} style={{ color: 'var(--err-fg)' }} />
+                        <span className="block-title">삭제 대상 조회 결과 (삭제 순서: Config 4종 → PBX)</span>
                       </div>
-
-                      {canWrite && (
-                        <button
-                          type="button"
-                          className="btn sm danger"
-                          disabled={busy || !hasAnyValidNum}
-                          onClick={() => runBatchAction('delete')}
-                        >
-                          <Trash2 size={12} /> 선택 항목 Config 삭제
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Progressive Disclosure: Inline Results Table (Shown ONLY after Check / Create / Delete) */}
-                  {resultMode !== 'none' && (
-                    <div className="card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          {resultMode === 'check' ? (
-                            <>
-                              <strong style={{ fontSize: 12.5 }}>중복 확인 결과 ({findResults.length}건)</strong>
-                              <span className={`pill ${checkConflictCount > 0 ? 'warn' : 'ok'}`}>
-                                {checkConflictCount > 0
-                                  ? `기존 존재 ${checkConflictCount}건 · 신규 가능 ${findResults.length - checkConflictCount}건`
-                                  : '모두 미사용 · 바로 생성 가능'}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <strong style={{ fontSize: 12.5 }}>
-                                Config {actionVerb} 결과 ({actionResults.length}건)
-                              </strong>
-                              {actionMeta && (
-                                <span className={`pill ${actionMeta.failed > 0 ? 'err' : 'ok'}`}>
-                                  {actionVerb === '생성' ? `생성 ${actionMeta.created}` : `삭제 ${actionMeta.deleted}`} · 건너뜀 {actionMeta.skipped} · 실패 {actionMeta.failed} ({actionMeta.elapsed}초)
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <label className="ag-toggle-check">
-                            <input
-                              type="checkbox"
-                              checked={onlyProblemRows}
-                              onChange={(e) => setOnlyProblemRows(e.target.checked)}
-                            />
-                            <span>{resultMode === 'check' ? '중복 항목만 보기' : '건너뜀·실패만 보기'}</span>
-                          </label>
-                          {logs.length > 0 && (
-                            <button
-                              type="button"
-                              className={`btn xs ${showLogsDrawer ? 'primary' : ''}`}
-                              onClick={() => setShowLogsDrawer((v) => !v)}
-                            >
-                              <Terminal size={11} /> 실행 로그 ({logs.length})
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn xs"
-                            onClick={() => setResultMode('none')}
-                            title="결과 패널 접기"
-                          >
-                            <X size={11} />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="table-wrap" style={{ maxHeight: 280 }}>
-                        {resultMode === 'check' ? (
-                          <table className="data-table">
-                            <thead>
-                              <tr>
-                                <th>구분</th>
-                                <th>번호 / 이름</th>
-                                <th>상태</th>
-                                <th>기존 Config 위치</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {visibleFindRows.length === 0 ? (
-                                <tr>
-                                  <td colSpan={4} style={{ textAlign: 'center', color: 'var(--muted)', padding: 16 }}>
-                                    표시할 항목이 없습니다.
-                                  </td>
-                                </tr>
-                              ) : (
-                                visibleFindRows.map((r, i) => (
-                                  <tr key={i}>
-                                    <td>{r.category}</td>
-                                    <td className="mono" style={{ fontWeight: 700 }}>{r.name}</td>
-                                    <td>
-                                      <span className={`pill ${r.count > 0 ? 'warn' : 'ok'}`}>
-                                        {r.count > 0 ? `이미 존재 (${r.count})` : '신규 가능'}
-                                      </span>
-                                    </td>
-                                    <td className="mono" style={{ fontSize: 11 }}>
-                                      {r.matches && r.matches.length > 0 ? r.matches.join(' | ') : '-'}
-                                    </td>
-                                  </tr>
-                                ))
-                              )}
-                            </tbody>
-                          </table>
-                        ) : (
-                          <table className="data-table">
-                            <thead>
-                              <tr>
-                                <th>구분</th>
-                                <th>이름 / 번호</th>
-                                <th>결과</th>
-                                <th>DBID</th>
-                                <th>Config 경로</th>
-                                <th>상세</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {visibleActionRows.length === 0 ? (
-                                <tr>
-                                  <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: 16 }}>
-                                    표시할 항목이 없습니다.
-                                  </td>
-                                </tr>
-                              ) : (
-                                visibleActionRows.map((r, i) => {
-                                  const badge = normalizeStatusBadge(r.status);
-                                  return (
-                                    <tr key={i}>
-                                      <td>{r.category}</td>
-                                      <td className="mono" style={{ fontWeight: 700 }}>{r.name}</td>
-                                      <td>
-                                        <span className={`pill ${badge.cls}`}>{badge.label}</span>
-                                      </td>
-                                      <td className="mono">{r.dbid || '-'}</td>
-                                      <td className="mono" style={{ fontSize: 11 }}>{r.path}</td>
-                                      <td style={{ fontSize: 11.5 }}>{r.detail || '-'}</td>
-                                    </tr>
-                                  );
-                                })
-                              )}
-                            </tbody>
-                          </table>
-                        )}
-                      </div>
-
-                      {showLogsDrawer && logs.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>상세 실행 로그</span>
-                            <button type="button" className="btn xs" onClick={() => copyText(logs.join('\n'), '실행 로그')}>
-                              <Copy size={11} /> 로그 복사
-                            </button>
-                          </div>
-                          <div className="console-box" style={{ maxHeight: 160 }}>
-                            {logs.join('\n')}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* STEP 3: Alcatel OXE (PBX) Inline Accordion (Collapsed by default for clean focus) */}
-            <div className={`card ag-card ${oxeOpen ? 'is-expanded' : ''}`}>
-              <div className="ag-card-header" onClick={() => setOxeOpen((v) => !v)}>
-                <div className="ag-card-head-left">
-                  <span className="ag-chevron">
-                    {oxeOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                  </span>
-                  <span className="block-accent oxe" style={{ height: 13 }} />
-                  <span className="ag-group-name">3. PBX (Alcatel OXE) 명령어 · 스크립트 생성</span>
-                  {selectedPreset?.label && <span className="chip">{selectedPreset.label}</span>}
-                </div>
-                <div className="ag-card-head-right">
-                  <span className="block-subtitle mono">
-                    Entity {entityNo || '미입력'} · Agent PG {agentPg || '미입력'} · Node {nodeNumber}
-                  </span>
-                </div>
-              </div>
-
-              {oxeOpen && (
-                <div className="ag-card-body">
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 0.7fr 0.7fr 0.8fr 0.8fr 0.55fr', gap: 8 }}>
-                    <div>
-                      <label className="field-label">센터 OXE 프리셋</label>
-                      <select
-                        className="select sm"
-                        value={presetIdx}
-                        onChange={(e) => applyPreset(e.target.value)}
-                      >
-                        <option value="">-- 직접 입력 / 프리셋 선택 --</option>
-                        {(selectedCustomer.oxePresets || []).map((p, idx) => (
-                          <option key={idx} value={String(idx)}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="field-label">Entity NO</label>
-                      <input className="input sm mono" value={entityNo} onChange={(e) => setEntityNo(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="field-label">Agent PG</label>
-                      <input className="input sm mono" value={agentPg} onChange={(e) => setAgentPg(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="field-label">기준 Profile 내선</label>
-                      <input className="input sm mono" value={profExt} onChange={(e) => setProfExt(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="field-label">기준 Profile Login</label>
-                      <input className="input sm mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="field-label">Node</label>
-                      <input className="input sm mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      <button type="button" className="btn sm" disabled={busy || !hasAnyValidNum} onClick={handleOxeCheckCmd}>
-                        <Search size={12} /> OXE 조회 명령 복사
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm oxe"
-                        disabled={busy || !hasAnyValidNum}
-                        onClick={() => handleGenerateOxe('create', false)}
-                      >
-                        <FileCode2 size={12} /> 생성 스크립트 복사
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        disabled={busy || !hasAnyValidNum}
-                        onClick={() => handleGenerateOxe('create', true)}
-                      >
-                        <Download size={12} /> .sh 저장
-                      </button>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      {showOxeDelete ? (
-                        <button
-                          type="button"
-                          className="btn sm danger"
-                          disabled={busy || !hasAnyValidNum}
-                          onClick={() => handleGenerateOxe('delete', false)}
-                        >
-                          <Trash2 size={12} /> 삭제 스크립트 생성·복사
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn xs"
-                          onClick={() => setShowOxeDelete(true)}
-                        >
-                          ▸ 삭제 스크립트
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {oxeScript && (
-                    <div className="card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: 12, fontWeight: 700 }}>
-                          {oxeModeLabel}
-                        </span>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button type="button" className="btn xs oxe" onClick={() => copyText(oxeScript, 'OXE 스크립트')}>
-                            <Copy size={11} /> 복사
-                          </button>
-                          <button type="button" className="btn xs" onClick={() => setOxeScript('')}>
-                            <X size={11} /> 닫기
-                          </button>
-                        </div>
-                      </div>
-                      <textarea
-                        className="console-box"
-                        rows={10}
-                        style={{ width: '100%', resize: 'vertical' }}
-                        readOnly
-                        value={oxeScript}
+                    <div className="prov-toggle-grid">
+                      <PillSwitch
+                        checked={doAgentDn}
+                        disabled={parsed.dnList.length === 0}
+                        label="내선 (Agent DN)"
+                        onChange={setDoAgentDn}
+                      />
+                      <PillSwitch
+                        checked={doPlace}
+                        disabled={parsed.dnList.length === 0}
+                        label="Place"
+                        onChange={setDoPlace}
+                      />
+                      <PillSwitch
+                        checked={doAgentLogin}
+                        disabled={parsed.ctiList.length === 0}
+                        label="Login"
+                        onChange={setDoAgentLogin}
+                      />
+                      <PillSwitch
+                        checked={doAcdPosition}
+                        disabled={parsed.ctiList.length === 0}
+                        label="ACD"
+                        onChange={setDoAcdPosition}
                       />
                     </div>
-                  )}
+
+                    <div className="table-wrap" style={{ maxHeight: 280 }}>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>번호</th>
+                            <th>구분</th>
+                            <th>Genesys Config 삭제 대상</th>
+                            <th>PBX 삭제 대상</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {unifiedLookupRows.map((row) => {
+                            const cmHits = [row.cmPrimary, row.cmSecondary].filter(
+                              (x): x is CmFindResultItem => Boolean(x && x.count > 0)
+                            );
+                            return (
+                              <tr key={row.number}>
+                                <td className="mono" style={{ fontWeight: 700 }}>{row.number}</td>
+                                <td>{row.kind === 'DN' ? '내선' : 'CTI ID'}</td>
+                                <td>
+                                  {cmHits.length > 0 ? (
+                                    <span className="pill warn">
+                                      {cmHits.map((h) => `${h.category}(${h.count})`).join(' · ')}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>Config 미존재</span>
+                                  )}
+                                </td>
+                                <td>
+                                  {!pbxCheckRes?.ok ? (
+                                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                      Subscriber {row.number}
+                                    </span>
+                                  ) : row.pbxItem?.exists ? (
+                                    <span className="pill warn">
+                                      사용 중 · {row.pbxItem.customerName || 'unknown'}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>PBX 미존재</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="prov-action-hero-row">
+                      <button
+                        type="button"
+                        className="btn danger"
+                        onClick={() => {
+                          setDeleteConfirmText('');
+                          setDeleteConfirmOpen(true);
+                        }}
+                      >
+                        <Trash2 size={14} /> 삭제 실행 (Config → PBX)
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Compact Config Execution Failures Table if any failure happened */}
+            {cmActionResults.some((r) => (r.status || '').toUpperCase() === 'FAILED') && (
+              <div className="card" style={{ padding: 10 }}>
+                <strong style={{ fontSize: 12.5, color: 'var(--err-fg)' }}>Config 실패 상세 내역</strong>
+                <div className="table-wrap" style={{ maxHeight: 200, marginTop: 6 }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>구분</th>
+                        <th>이름</th>
+                        <th>상태</th>
+                        <th>경로</th>
+                        <th>상세</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cmActionResults.map((r, i) => (
+                        <tr key={i}>
+                          <td>{r.category}</td>
+                          <td className="mono">{r.name}</td>
+                          <td>
+                            <span className={`pill ${(r.status || '').toUpperCase() === 'FAILED' ? 'err' : 'ok'}`}>
+                              {r.status}
+                            </span>
+                          </td>
+                          <td className="mono" style={{ fontSize: 11 }}>{r.path}</td>
+                          <td style={{ fontSize: 11.5 }}>{r.detail || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {/* Duplicate Detection Warning Alert Modal (Create Flow) */}
+      {dupModalConflicts && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            setDupModalConflicts(null);
+            setFlow('input');
+          }}
+        >
+          <div className="modal-card" style={{ width: 620 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--warn-fg)' }}>
+                <AlertTriangle size={18} />
+                <span style={{ fontWeight: 700 }}>중복 번호가 감지되었습니다</span>
+              </div>
+              <button
+                className="btn xs"
+                onClick={() => {
+                  setDupModalConflicts(null);
+                  setFlow('input');
+                }}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                이미 사용 중인 번호가 있어 그대로 생성하면 충돌이 발생할 수 있습니다.
+              </div>
+
+              {dupModalConflicts.pbx.length > 0 && (
+                <div className="card" style={{ padding: 10, background: 'var(--surface-alt)' }}>
+                  <strong style={{ fontSize: 12 }}>PBX(OXE) 사용 중 ({dupModalConflicts.pbx.length}건)</strong>
+                  <div className="mono" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>
+                    {dupModalConflicts.pbx.map((p) => (
+                      <div key={`${p.kind}-${p.number}`}>
+                        • {p.kind === 'E' ? '내선' : 'CTI'} <strong>{p.number}</strong> — {p.customerName || 'unknown'}
+                        {p.entityNo ? ` (Entity ${p.entityNo}` : ' ('}
+                        {p.pgs?.length ? `, PG ${p.pgs.join(',')})` : ')'}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {dupModalConflicts.cm.length > 0 && (
+                <div className="card" style={{ padding: 10, background: 'var(--surface-alt)' }}>
+                  <strong style={{ fontSize: 12 }}>Genesys Config 이미 존재 ({dupModalConflicts.cm.length}건)</strong>
+                  <div className="mono" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>
+                    {dupModalConflicts.cm.map((c, idx) => (
+                      <div key={idx}>
+                        • {c.category} <strong>{c.name}</strong> ({c.count}건) — {(c.matches || []).join(' | ')}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() => {
+                  setDupModalConflicts(null);
+                  setFlow('input');
+                }}
+              >
+                번호 수정하기
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setDupModalConflicts(null)}
+              >
+                경고 확인 후 계속 진행
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Typed Confirmation Modal ("삭제한다") */}
+      {deleteConfirmOpen && (
+        <div className="modal-backdrop" onClick={() => setDeleteConfirmOpen(false)}>
+          <div className="modal-card" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--err-fg)' }}>
+                <AlertTriangle size={18} />
+                <span style={{ fontWeight: 700 }}>정말 삭제하시겠습니까?</span>
+              </div>
+              <button className="btn xs" onClick={() => setDeleteConfirmOpen(false)}>
+                취소
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="prov-error-banner">
+                <strong>실행 순서:</strong>
+                <span>1) Genesys Config 4종 먼저 삭제</span>
+                <span>2) 이후 PBX (Alcatel OXE) 삭제</span>
+              </div>
+
+              <div className="mono" style={{ fontSize: 12, lineHeight: 1.6 }}>
+                {parsed.dnList.length > 0 && (
+                  <div>
+                    • 대상 내선 ({parsed.dnList.length}건): {summarizeNumbers(parsed.dnList, 10)}
+                  </div>
+                )}
+                {parsed.ctiList.length > 0 && (
+                  <div>
+                    • 대상 CTI ({parsed.ctiList.length}건): {summarizeNumbers(parsed.ctiList, 10)}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="field-label" style={{ color: 'var(--err-fg)' }}>
+                  계속하려면 아래 입력창에 <strong>삭제한다</strong> 를 정확히 입력하세요.
+                </label>
+                <input
+                  className="input"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && deleteConfirmText.trim() === '삭제한다') {
+                      handleConfirmAndRunDelete();
+                    }
+                  }}
+                  placeholder="삭제한다"
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn sm danger"
+                disabled={deleteConfirmText.trim() !== '삭제한다'}
+                onClick={handleConfirmAndRunDelete}
+              >
+                <Trash2 size={13} /> 최종 삭제 실행
+              </button>
+              <button type="button" className="btn sm" onClick={() => setDeleteConfirmOpen(false)}>
+                취소
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

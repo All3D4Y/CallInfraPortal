@@ -716,6 +716,16 @@ body,
   color: var(--err-fg);
   border-color: var(--err-border);
 }
+.pill.oxe {
+  background: color-mix(in srgb, var(--oxe) 14%, var(--surface));
+  color: var(--oxe);
+  border-color: color-mix(in srgb, var(--oxe) 42%, var(--border));
+}
+.pill.neutral {
+  background: var(--surface-alt);
+  color: var(--text);
+  border-color: var(--border);
+}
 
 /* Tables */
 .table-wrap {
@@ -1774,4 +1784,151 @@ th.ccp-preview-col-off {
   border-radius: 7px;
   background: var(--surface);
   border: 1px dashed var(--border);
+}
+
+/* ==================== Provisioning Step Flow & Non-Checkbox Pill Switches ==================== */
+.prov-flow-stack {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prov-frozen-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.prov-trail-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-fg);
+}
+
+.prov-trail-done.del {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-fg);
+}
+
+.prov-action-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.prov-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  user-select: none;
+}
+
+.prov-switch:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.prov-switch.is-on {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.prov-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.prov-switch-track {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 0.14s ease;
+  flex-shrink: 0;
+}
+
+.prov-switch.is-on .prov-switch-track {
+  background: var(--primary);
+}
+
+.prov-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.14s ease;
+}
+
+.prov-switch.is-on .prov-switch-thumb {
+  transform: translateX(13px);
+}
+
+.prov-switch-label {
+  white-space: nowrap;
+}
+
+.prov-toggle-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.prov-error-banner {
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--err-bg);
+  border: 1px solid var(--err-border);
+  color: var(--err-fg);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.prov-param-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 12px;
 }

@@ -154,6 +154,103 @@ export interface OxeCheckCmdResponse {
   ctiList: string[];
 }
 
+export interface OxeUnifiedTokenDto {
+  number: string;
+  kind: 'DN' | 'CTI';
+}
+
+export interface OxeUnifiedValidateResponse {
+  ok: boolean;
+  dnRaw: string;
+  ctiRaw: string;
+  dnList: string[];
+  ctiList: string[];
+  tokens: OxeUnifiedTokenDto[];
+  errors: string[];
+  errorSpans: NumberErrorSpan[];
+}
+
+export interface OxeCheckItemDto {
+  kind: 'E' | 'C';
+  number: string;
+  exists: boolean;
+  entityNo: string;
+  pgs: string[];
+  customerName: string;
+}
+
+export interface OxeCheckResponse {
+  ok: boolean;
+  sshEnabled: boolean;
+  sshConfigured: boolean;
+  host: string;
+  nodeLabel: string;
+  elapsedSeconds: number;
+  dnList: string[];
+  ctiList: string[];
+  items: OxeCheckItemDto[];
+  error: string;
+  rawOutput: string;
+}
+
+export interface OxeExecuteRequest {
+  mode: 'create' | 'delete';
+  customerName?: string;
+  unifiedRaw?: string;
+  dnRaw?: string;
+  ctiRaw?: string;
+  entityNo?: string;
+  agentPg?: string;
+  profileExt?: string;
+  profileLogin?: string;
+  nodeNumber?: number;
+  targetNode?: 'A' | 'B' | '';
+}
+
+export interface OxeExecuteResponse {
+  ok: boolean;
+  sshExecuted: boolean;
+  sshConfigured: boolean;
+  executionMode: 'SSH_AUTO' | 'MANUAL_COPY' | string;
+  host: string;
+  nodeLabel: string;
+  elapsedSeconds: number;
+  errors: string[];
+  dnList: string[];
+  ctiList: string[];
+  script: string;
+  lineCount: number;
+  stdoutText: string;
+  stderrText: string;
+  message: string;
+}
+
+export interface OxeSshStatusResponse {
+  sshEnabled: boolean;
+  sshConfigured: boolean;
+  activeNode: 'A' | 'B';
+  sshHostA: string;
+  sshHostB: string;
+  sshPort: number;
+  sshUsername: string;
+  sshAuthMode: 'PASSWORD' | 'KEY';
+  hasSshPassword: boolean;
+  hasSshPrivateKey: boolean;
+  defaultNode: number;
+  profExt: string;
+  profLogin: string;
+}
+
+export interface OxeSshTestResponse {
+  ok: boolean;
+  host: string;
+  port: number;
+  username: string;
+  elapsedSeconds: number;
+  output: string;
+  error: string;
+}
+
 export interface BatchRequest {
   customerName: string;
   dnSpec: string;
@@ -779,6 +876,17 @@ export interface PortalSettingsResponse {
     sshHostA: string;
     sshHostB: string;
     sshEnabled: boolean;
+    sshConfigured?: boolean;
+    activeNode?: 'A' | 'B';
+    sshPort?: number;
+    sshUsername?: string;
+    sshAuthMode?: 'PASSWORD' | 'KEY';
+    hasSshPassword?: boolean;
+    hasSshPrivateKey?: boolean;
+    sshPassword?: string;
+    sshPrivateKey?: string;
+    clearSshPassword?: boolean;
+    clearSshPrivateKey?: boolean;
     profExt?: string;
     profLogin?: string;
     warnThreshold?: number;

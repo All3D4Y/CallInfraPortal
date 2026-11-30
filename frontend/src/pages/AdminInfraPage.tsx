@@ -46,13 +46,24 @@ export const AdminInfraPage: React.FC = () => {
   const [warnMaxWaitSeconds, setWarnMaxWaitSeconds] = useState('30');
   const [warnSlaPercent, setWarnSlaPercent] = useState('85');
 
-  // OXE defaults
+  // OXE defaults & SSH automation
   const [nodeNumber, setNodeNumber] = useState('1');
-  const [profExt, setProfExt] = useState('31001');
-  const [profLogin, setProfLogin] = useState('71001');
+  const [profExt, setProfExt] = useState('31090');
+  const [profLogin, setProfLogin] = useState('71090');
   const [warnThreshold, setWarnThreshold] = useState('50');
   const [sshHostA, setSshHostA] = useState('10.62.130.34');
   const [sshHostB, setSshHostB] = useState('10.62.130.36');
+  const [sshEnabled, setSshEnabled] = useState(false);
+  const [activeNode, setActiveNode] = useState<'A' | 'B'>('A');
+  const [sshPort, setSshPort] = useState('22');
+  const [sshUsername, setSshUsername] = useState('');
+  const [sshAuthMode, setSshAuthMode] = useState<'PASSWORD' | 'KEY'>('PASSWORD');
+  const [sshPassword, setSshPassword] = useState('');
+  const [sshPrivateKey, setSshPrivateKey] = useState('');
+  const [hasSshPassword, setHasSshPassword] = useState(false);
+  const [hasSshPrivateKey, setHasSshPrivateKey] = useState(false);
+  const [sshTestBusy, setSshTestBusy] = useState(false);
+  const [sshTestMsg, setSshTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadAll = async () => {
     setLoading(true);
@@ -93,6 +104,13 @@ export const AdminInfraPage: React.FC = () => {
         if (s.oxe.profLogin) setProfLogin(String(s.oxe.profLogin));
         if (s.oxe.sshHostA) setSshHostA(s.oxe.sshHostA);
         if (s.oxe.sshHostB) setSshHostB(s.oxe.sshHostB);
+        setSshEnabled(Boolean(s.oxe.sshEnabled));
+        setActiveNode(s.oxe.activeNode === 'B' ? 'B' : 'A');
+        setSshPort(String(s.oxe.sshPort || 22));
+        setSshUsername(s.oxe.sshUsername || '');
+        setSshAuthMode(s.oxe.sshAuthMode === 'KEY' ? 'KEY' : 'PASSWORD');
+        setHasSshPassword(Boolean(s.oxe.hasSshPassword));
+        setHasSshPrivateKey(Boolean(s.oxe.hasSshPrivateKey));
       }
       if (s.ui?.bulkWarnThreshold) {
         setWarnThreshold(String(s.ui.bulkWarnThreshold));
@@ -147,23 +165,37 @@ export const AdminInfraPage: React.FC = () => {
 
       const ssPayload = statServerPayload();
 
-      await api.updateSettings({
+      const oxePayload: Record<string, unknown> = {
+        defaultNode: parseInt(nodeNumber, 10) || 1,
+        profExt: profExt.trim(),
+        profLogin: profLogin.trim(),
+        sshHostA: sshHostA.trim(),
+        sshHostB: sshHostB.trim(),
+        sshEnabled,
+        activeNode,
+        sshPort: parseInt(sshPort, 10) || 22,
+        sshUsername: sshUsername.trim(),
+        sshAuthMode,
+      };
+      if (sshPassword) oxePayload.sshPassword = sshPassword;
+      if (sshPrivateKey.trim()) oxePayload.sshPrivateKey = sshPrivateKey.trim();
+
+      const saved = await api.updateSettings({
         genesys: genesysPayload as any,
         statServer: ssPayload as any,
-        oxe: {
-          defaultNode: parseInt(nodeNumber, 10) || 1,
-          profExt: profExt.trim(),
-          profLogin: profLogin.trim(),
-          sshHostA: sshHostA.trim(),
-          sshHostB: sshHostB.trim(),
-          sshEnabled: false,
-        },
+        oxe: oxePayload as any,
         ui: {
           defaultTheme: 'antigravity-light',
           bulkWarnThreshold: parseInt(warnThreshold, 10) || 50,
         },
       });
       setCmPassword('');
+      setSshPassword('');
+      setSshPrivateKey('');
+      if (saved.oxe) {
+        setHasSshPassword(Boolean(saved.oxe.hasSshPassword));
+        setHasSshPrivateKey(Boolean(saved.oxe.hasSshPrivateKey));
+      }
 
       if (reconnectAfter) {
         const res = await api.connect(genesysPayload as any);
@@ -568,18 +600,32 @@ export const AdminInfraPage: React.FC = () => {
           )}
         </div>
 
-        {/* OXE Server & Script Defaults */}
+        {/* OXE Server & SSH Automation */}
         <div className="card">
           <div className="block-header">
             <div className="block-title-group">
               <span className="block-accent oxe" />
               <Terminal size={15} />
-              <span className="block-title">Alcatel OXE 기본 파라미터 & SSH 확장 설정</span>
+              <span className="block-title">Alcatel OXE 기본 파라미터 & SSH 직접 연동</span>
+              <span className={`pill ${sshEnabled && (sshUsername.trim() && (sshAuthMode === 'KEY' ? (hasSshPrivateKey || !!sshPrivateKey.trim()) : (hasSshPassword || !!sshPassword))) ? 'ok' : 'neutral'}`}>
+                {sshEnabled ? `SSH 자동연동 활성 (Node ${activeNode})` : '수동 복사 모드'}
+              </span>
             </div>
-            <span className="chip">1차: 스크립트 검증/복사 · 2차: SSH 자동실행 준비됨</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sshEnabled}
+              className={`prov-switch ${sshEnabled ? 'is-on' : ''}`}
+              onClick={() => setSshEnabled((v) => !v)}
+            >
+              <span className="prov-switch-track">
+                <span className="prov-switch-thumb" />
+              </span>
+              <span className="prov-switch-label">{sshEnabled ? 'SSH 자동 조회·전송 ON' : 'SSH 자동 조회·전송 OFF'}</span>
+            </button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 10 }}>
             <div>
               <label className="field-label">OXE Node 번호</label>
               <input className="input mono" value={nodeNumber} onChange={(e) => setNodeNumber(e.target.value)} />
@@ -592,22 +638,136 @@ export const AdminInfraPage: React.FC = () => {
               <label className="field-label">기본 기준 Profile Login</label>
               <input className="input mono" value={profLogin} onChange={(e) => setProfLogin(e.target.value)} />
             </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-            <div>
-              <label className="field-label">OXE Node A (SSH 예정)</label>
-              <input className="input mono" value={sshHostA} onChange={(e) => setSshHostA(e.target.value)} />
-            </div>
-            <div>
-              <label className="field-label">OXE Node B (SSH 예정)</label>
-              <input className="input mono" value={sshHostB} onChange={(e) => setSshHostB(e.target.value)} />
-            </div>
             <div>
               <label className="field-label">대량 생성 경고 임계치 (건)</label>
               <input className="input mono" value={warnThreshold} onChange={(e) => setWarnThreshold(e.target.value)} />
             </div>
           </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.2fr 0.8fr 0.7fr', gap: 10, marginBottom: 10 }}>
+            <div>
+              <label className="field-label">OXE Node A Host</label>
+              <input className="input mono" value={sshHostA} onChange={(e) => setSshHostA(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">OXE Node B Host</label>
+              <input className="input mono" value={sshHostB} onChange={(e) => setSshHostB(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">기본 실행 노드</label>
+              <select className="select" value={activeNode} onChange={(e) => setActiveNode(e.target.value === 'B' ? 'B' : 'A')}>
+                <option value="A">Node A ({sshHostA || '10.62.130.34'})</option>
+                <option value="B">Node B ({sshHostB || '10.62.130.36'})</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label">SSH Port</label>
+              <input className="input mono" value={sshPort} onChange={(e) => setSshPort(e.target.value)} />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.9fr 1.5fr auto', gap: 10, alignItems: 'end' }}>
+            <div>
+              <label className="field-label">OXE SSH 계정</label>
+              <input
+                className="input mono"
+                placeholder="예: mtcl"
+                value={sshUsername}
+                onChange={(e) => setSshUsername(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="field-label">인증 방식</label>
+              <select
+                className="select"
+                value={sshAuthMode}
+                onChange={(e) => setSshAuthMode(e.target.value === 'KEY' ? 'KEY' : 'PASSWORD')}
+              >
+                <option value="PASSWORD">비밀번호</option>
+                <option value="KEY">SSH 개인 키</option>
+              </select>
+            </div>
+            <div>
+              {sshAuthMode === 'PASSWORD' ? (
+                <>
+                  <label className="field-label">
+                    SSH 비밀번호 {hasSshPassword && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                  </label>
+                  <input
+                    type="password"
+                    className="input"
+                    placeholder={hasSshPassword ? '저장된 비밀번호 유지 (변경 시 입력)' : 'OXE SSH 비밀번호 입력'}
+                    value={sshPassword}
+                    onChange={(e) => setSshPassword(e.target.value)}
+                  />
+                </>
+              ) : (
+                <>
+                  <label className="field-label">
+                    SSH 개인 키 (PEM/OpenSSH) {hasSshPrivateKey && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                  </label>
+                  <textarea
+                    className="textarea mono"
+                    rows={2}
+                    placeholder={hasSshPrivateKey ? '저장된 개인 키 유지 (교체 시 붙여넣기)' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
+                    value={sshPrivateKey}
+                    onChange={(e) => setSshPrivateKey(e.target.value)}
+                  />
+                </>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="btn sm oxe"
+                disabled={sshTestBusy || !sshUsername.trim()}
+                onClick={async () => {
+                  setSshTestBusy(true);
+                  setSshTestMsg(null);
+                  try {
+                    const res = await api.testOxeSsh({
+                      targetNode: activeNode,
+                      host: activeNode === 'B' ? sshHostB.trim() : sshHostA.trim(),
+                      sshPort: parseInt(sshPort, 10) || 22,
+                      sshUsername: sshUsername.trim(),
+                      sshAuthMode,
+                      sshPassword: sshPassword || undefined,
+                      sshPrivateKey: sshPrivateKey.trim() || undefined,
+                    });
+                    if (res.ok) {
+                      setSshTestMsg({ ok: true, text: `Node ${activeNode} (${res.host}:${res.port}) 연결 성공 (${res.elapsedSeconds}초) · ${res.output}` });
+                      notify('OXE SSH 연결 테스트 성공', 'ok');
+                    } else {
+                      setSshTestMsg({ ok: false, text: `연결 실패 (${res.host}:${res.port}): ${res.error || res.output}` });
+                      notify('OXE SSH 연결 테스트 실패', 'err');
+                    }
+                  } catch (e: any) {
+                    setSshTestMsg({ ok: false, text: e.message });
+                    notify(e.message, 'err');
+                  } finally {
+                    setSshTestBusy(false);
+                  }
+                }}
+              >
+                <PlugZap size={13} /> {sshTestBusy ? '테스트 중...' : `Node ${activeNode} 연결 테스트`}
+              </button>
+            </div>
+          </div>
+
+          {sshTestMsg && (
+            <div
+              className="console-box"
+              style={{
+                marginTop: 10,
+                maxHeight: 90,
+                borderColor: sshTestMsg.ok ? 'var(--ok-border)' : 'var(--err-border)',
+                background: sshTestMsg.ok ? 'var(--ok-bg)' : 'var(--err-bg)',
+                color: sshTestMsg.ok ? 'var(--ok-fg)' : 'var(--err-fg)',
+              }}
+            >
+              {sshTestMsg.text}
+            </div>
+          )}
         </div>
       </div>
 

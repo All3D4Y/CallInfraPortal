@@ -482,6 +482,8 @@ export const PortalShell: React.FC = () => {
                 customers={customers}
                 prefill={provisionPrefill}
                 canWrite={hasPerm('provision.write')}
+                isVisible={activeTab === 'provision'}
+                onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
               />
             </div>
           )}

@@ -26,8 +26,14 @@ import {
   LookupSearchResponse,
   MyPermissionsResponse,
   OxeCheckCmdResponse,
+  OxeCheckResponse,
+  OxeExecuteRequest,
+  OxeExecuteResponse,
   OxeScriptRequest,
   OxeScriptResponse,
+  OxeSshStatusResponse,
+  OxeSshTestResponse,
+  OxeUnifiedValidateResponse,
   OxeValidateResponse,
   PersonCheckSummary,
   PersonCreateSummary,
@@ -202,6 +208,41 @@ export const api = {
     requestJson<OxeCheckCmdResponse>('/api/oxe/check-cmd', {
       method: 'POST',
       body: JSON.stringify({ dnRaw, ctiRaw, nodeNumber }),
+    }),
+  validateOxeUnified: (raw: string) =>
+    requestJson<OxeUnifiedValidateResponse>('/api/oxe/validate-unified', {
+      method: 'POST',
+      body: JSON.stringify({ raw }),
+    }),
+  getOxeSshStatus: () => requestJson<OxeSshStatusResponse>('/api/oxe/ssh-status'),
+  testOxeSsh: (payload: {
+    targetNode?: 'A' | 'B';
+    host?: string;
+    sshPort?: number;
+    sshUsername?: string;
+    sshAuthMode?: 'PASSWORD' | 'KEY';
+    sshPassword?: string;
+    sshPrivateKey?: string;
+  }) =>
+    requestJson<OxeSshTestResponse>('/api/oxe/ssh-test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  checkOxePbx: (payload: {
+    unifiedRaw?: string;
+    dnRaw?: string;
+    ctiRaw?: string;
+    nodeNumber?: number;
+    targetNode?: 'A' | 'B' | '';
+  }) =>
+    requestJson<OxeCheckResponse>('/api/oxe/check', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  executeOxePbx: (req: OxeExecuteRequest) =>
+    requestJson<OxeExecuteResponse>('/api/oxe/execute', {
+      method: 'POST',
+      body: JSON.stringify(req),
     }),
 
   // Config Extension Batch
