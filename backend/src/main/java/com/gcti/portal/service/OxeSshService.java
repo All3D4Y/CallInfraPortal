@@ -222,7 +222,7 @@ public class OxeSshService {
         resp.username = username;
 
         try {
-            String probeCmd = "echo \"__OXE_SSH_OK__\" && hostname && whoami && command -v mgr || true\n";
+            String probeCmd = "echo \"__OXE_SSH_OK__\" && hostname && whoami && (command -v mgr || echo \"mgr_not_found\") && (role 2>/dev/null | head -n 1 || true)\n";
             SshExecResult res = runSshScript(host, port, username, authMode, password, privateKey, probeCmd, 15);
             resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
             resp.output = res.stdout.trim();
@@ -230,7 +230,8 @@ public class OxeSshService {
                 resp.ok = true;
             } else {
                 resp.ok = false;
-                resp.error = notEmpty(res.stderr) ? res.stderr.trim() : ("SSH 종료 코드 " + res.exitCode);
+                resp.error = notEmpty(res.stderr) ? res.stderr.trim()
+                        : (notEmpty(res.stdout) ? res.stdout.trim() : ("SSH 종료 코드 " + res.exitCode));
             }
         } catch (Exception ex) {
             resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
@@ -647,8 +648,7 @@ public class OxeSshService {
 
         SshExecResult res = invokeSshOnce(host, port, username, useKey, password, privateKey, scriptContent, timeoutSeconds, false);
         String combinedErr = (res.stderr + "\n" + res.stdout).toLowerCase(Locale.ROOT);
-        if (res.exitCode != 0 && (combinedErr.contains("no matching host key type")
-                || combinedErr.contains("no matching key exchange method")
+        if (res.exitCode != 0 && (combinedErr.contains("no matching key exchange method")
                 || combinedErr.contains("unable to negotiate"))) {
             res = invokeSshOnce(host, port, username, useKey, password, privateKey, scriptContent, timeoutSeconds, true);
         }
@@ -664,16 +664,24 @@ public class OxeSshService {
             String privateKey,
             String scriptContent,
             int timeoutSeconds,
-            boolean legacyAlgoFallback) throws Exception {
+            boolean legacyKexFallback) throws Exception {
 
         Path tempDir = Files.createTempDirectory("oxe-ssh-");
         try {
+            // Per-process OpenSSL config enabling SHA-1 signatures for legacy OXE OpenSSH_5.3 without altering OS policy
+            Path opensslConf = tempDir.resolve("openssl_sha1.cnf");
+            String opensslBody =
+                    "openssl_conf = openssl_init\n"
+                    + "[openssl_init]\n"
+                    + "alg_section = evp_properties\n"
+                    + "[evp_properties]\n"
+                    + "rh-allow-sha1-signatures = yes\n";
+            Files.write(opensslConf, opensslBody.getBytes(StandardCharsets.UTF_8));
+
             List<String> cmd = new ArrayList<>();
-            boolean hasSetsid = new File("/usr/bin/setsid").canExecute();
-            if (!useKey && hasSetsid) {
-                cmd.add("/usr/bin/setsid");
-            }
             cmd.add(new File("/usr/bin/ssh").canExecute() ? "/usr/bin/ssh" : "ssh");
+            cmd.add("-F");
+            cmd.add("/dev/null");
             cmd.add("-T");
             cmd.add("-o");
             cmd.add("StrictHostKeyChecking=no");
@@ -685,12 +693,12 @@ public class OxeSshService {
             cmd.add("ServerAliveInterval=15");
             cmd.add("-o");
             cmd.add("LogLevel=ERROR");
+            cmd.add("-o");
+            cmd.add("HostKeyAlgorithms=+ssh-rsa");
 
-            if (legacyAlgoFallback) {
+            if (legacyKexFallback) {
                 cmd.add("-o");
-                cmd.add("HostKeyAlgorithms=+ssh-rsa");
-                cmd.add("-o");
-                cmd.add("KexAlgorithms=+diffie-hellman-group14-sha1");
+                cmd.add("KexAlgorithms=+diffie-hellman-group-exchange-sha1,diffie-hellman-group14-sha1");
             }
 
             Path askpassPath = null;
@@ -730,8 +738,10 @@ public class OxeSshService {
             cmd.add("/bin/sh -s");
 
             ProcessBuilder pb = new ProcessBuilder(cmd);
+            Map<String, String> env = pb.environment();
+            env.put("OPENSSL_CONF", opensslConf.toAbsolutePath().toString());
+            env.put("OPENSSL_ENABLE_SHA1_SIGNATURES", "1");
             if (!useKey && askpassPath != null) {
-                Map<String, String> env = pb.environment();
                 env.put("SSH_ASKPASS", askpassPath.toAbsolutePath().toString());
                 env.put("SSH_ASKPASS_REQUIRE", "force");
                 env.put("DISPLAY", ":0");
@@ -750,7 +760,7 @@ public class OxeSshService {
                         "[ -f /etc/profile ] && . /etc/profile >/dev/null 2>&1 || true\n"
                         + "[ -f \"$HOME/.profile\" ] && . \"$HOME/.profile\" >/dev/null 2>&1 || true\n"
                         + "[ -f \"$HOME/.bash_profile\" ] && . \"$HOME/.bash_profile\" >/dev/null 2>&1 || true\n"
-                        + "PATH=\"$PATH:/usr2/oneshot/mtcl:/usr2/oneshot/bin:/usr/sbin:/sbin\"\n"
+                        + "PATH=\"$PATH:/DHS3bin/oneshot/mtcl:/DHS3bin/servers:/DHS3bin/x25:/DHS3bin/mtcl:/usr2/oneshot/mtcl:/usr2/oneshot/bin:/usr/sbin:/sbin\"\n"
                         + "export PATH\n";
                 String lfScript = envPrelude + (scriptContent != null ? scriptContent : "").replace("\r\n", "\n");
                 if (!lfScript.endsWith("\n")) lfScript += "\n";
