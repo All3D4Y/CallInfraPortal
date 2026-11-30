@@ -4123,5 +4123,98 @@ td.is-dirty-cell .input {
   }
 }
 
+/* CCP 3-Zone Header & Tactile Widget CTA */
+.sub-header.ccp-sub-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.ccp-sub-header-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ccp-sub-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ccp-widget-cta {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(135deg, #059669 0%, #0d9488 52%, #0284c7 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 5px 15px rgba(13, 148, 136, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.ccp-widget-cta::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -65%;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  transition: left 0.45s ease;
+  pointer-events: none;
+}
+
+.ccp-widget-cta:hover {
+  transform: translateY(-1.5px) scale(1.025);
+  filter: brightness(1.06);
+  box-shadow: 0 9px 22px rgba(13, 148, 136, 0.46), 0 0 0 3px rgba(13, 148, 136, 0.22);
+}
+
+.ccp-widget-cta:hover::after {
+  left: 125%;
+}
+
+.ccp-widget-cta:active {
+  transform: translateY(0) scale(0.985);
+}
+
+@media (max-width: 1080px) {
+  .sub-header.ccp-sub-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .ccp-sub-header-center {
+    order: 3;
+    width: 100%;
+    padding-top: 2px;
+  }
+}
+
+
 
 

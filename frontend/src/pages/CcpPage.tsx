@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, BarChart3, GitCompare, Pin, RefreshCw } from 'lucide-react';
+import { ArrowLeft, BarChart3, GitCompare, Pin, RefreshCw, Sparkles } from 'lucide-react';
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -237,8 +237,8 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <div className="sub-header">
-        <div className="block-title-group">
+      <div className="sub-header ccp-sub-header">
+        <div className="block-title-group" style={{ minWidth: 0, flexWrap: 'wrap' }}>
           <span className="block-accent oxe" />
           <span className="block-title">실시간 CCP</span>
           <span className={`pill ${summary?.statServerConnected && streamConnected ? 'ok' : 'warn'}`}>
@@ -261,7 +261,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
 
           <select
             className="select sm"
-            style={{ width: 200 }}
+            style={{ width: 190 }}
             value={selectedCenter}
             onChange={(e) => handleSelectCenter(e.target.value)}
             disabled={Boolean(summary?.restrictedToAssigned && (summary?.centers.length || 0) <= 1)}
@@ -277,14 +277,33 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
           </select>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div className="ccp-sub-header-center">
           <button
             type="button"
-            className={`btn sm ${showCharts ? 'primary' : ''}`}
+            className="ccp-widget-cta"
+            onClick={openWidgetWindow}
+            title="항상 위(Always-on-Top) 독립 CCP 위젯 창 띄우기"
+          >
+            <Pin size={15} strokeWidth={2.4} />
+            <span>CCP 위젯 창 띄우기</span>
+            <Sparkles size={13} />
+          </button>
+        </div>
+
+        <div className="ccp-sub-header-right">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showCharts}
+            className={`prov-switch sm ${showCharts ? 'is-on' : ''}`}
             onClick={() => onSavePrefs({ ...prefs, ccpShowCharts: !showCharts })}
             title="실시간 추이 · 상담사 상태 도넛 · 대기/SLA 비교 그래프 켜기/끄기"
           >
-            <BarChart3 size={12} /> 시각화 그래프 {showCharts ? 'ON' : 'OFF'}
+            <BarChart3 size={12} />
+            <span className="prov-switch-label">시각화 그래프</span>
+            <span className="prov-switch-track">
+              <span className="prov-switch-thumb" />
+            </span>
           </button>
 
           {verifyEnabled && (
@@ -296,10 +315,6 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs }) => {
               <GitCompare size={12} /> 비교 검증
             </button>
           )}
-
-          <button type="button" className="btn sm oxe" onClick={openWidgetWindow}>
-            <Pin size={12} /> 위젯 창
-          </button>
 
           <button type="button" className="btn sm" onClick={reloadOnce} title="새로고침">
             <RefreshCw size={12} />
