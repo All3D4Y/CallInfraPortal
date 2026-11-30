@@ -3748,3 +3748,112 @@ td.is-dirty-cell .input {
   background: rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
 }
+
+/* ==================== Staff Temp Edit Permission & Admin Request UI ==================== */
+.nav-pending-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warn, #d97706);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.person-temp-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.person-temp-banner.is-active {
+  border-color: rgba(22, 163, 74, 0.42);
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.person-temp-banner.is-pending {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.person-temp-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.input.sm.is-locked-input,
+.person-prop-input.is-locked {
+  background: var(--surface-alt);
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+.temp-req-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.temp-req-card.is-pending {
+  border-left: 3px solid var(--warn, #d97706);
+}
+
+.temp-req-card.is-active {
+  border-left: 3px solid #16a34a;
+}
+
+.temp-req-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 240px;
+  flex: 1;
+}
+
+.temp-req-reason {
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.temp-req-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+[data-theme="dark"] .person-temp-countdown {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.18);
+}
+
+[data-theme="dark"] .input.sm.is-locked-input,
+[data-theme="dark"] .person-prop-input.is-locked {
+  background: rgba(255, 255, 255, 0.03);
+}

@@ -36,9 +36,14 @@ public class AuthService {
         public String role;
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
+        public boolean allowAgentGroup;
+
+        public boolean isStaff() {
+            return "STAFF".equalsIgnoreCase(role);
+        }
 
         public boolean isUnrestricted() {
-            return "ADMIN".equalsIgnoreCase(role) || !restrictToAssigned;
+            return "ADMIN".equalsIgnoreCase(role) || (!restrictToAssigned && !isStaff());
         }
 
         public boolean canAccessCustomer(String customerName) {
@@ -69,7 +74,7 @@ public class AuthService {
         }
         String uname = req.username.trim();
         List<UserRow> found = jdbc.query(
-                "SELECT id, username, password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, last_login_at, created_at FROM users WHERE username = ?",
+                "SELECT id, username, password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE username = ?",
                 this::mapUserRow,
                 uname);
 
@@ -101,7 +106,7 @@ public class AuthService {
 
     public UserInfoDto getUserInfo(String username) {
         List<UserRow> found = jdbc.query(
-                "SELECT id, username, password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, last_login_at, created_at FROM users WHERE username = ?",
+                "SELECT id, username, password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE username = ?",
                 this::mapUserRow,
                 username);
         if (found.isEmpty()) throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
@@ -116,7 +121,7 @@ public class AuthService {
             return sc;
         }
         List<UserRow> found = jdbc.query(
-                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, last_login_at, created_at FROM users WHERE username = ?",
+                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE username = ?",
                 this::mapUserRow,
                 username.trim());
         if (found.isEmpty()) {
@@ -126,7 +131,8 @@ public class AuthService {
         UserRow row = found.get(0);
         sc.role = row.role != null ? row.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
         sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
-        sc.restrictToAssigned = !"ADMIN".equals(sc.role) && row.restrictToAssigned;
+        sc.allowAgentGroup = row.allowAgentGroup;
+        sc.restrictToAssigned = "STAFF".equals(sc.role) || (!"ADMIN".equals(sc.role) && row.restrictToAssigned);
         return sc;
     }
 
@@ -149,7 +155,7 @@ public class AuthService {
 
     public List<UserInfoDto> listUsers() {
         return jdbc.query(
-                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, last_login_at, created_at FROM users ORDER BY id",
+                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users ORDER BY id",
                 (rs, rn) -> toDto(mapUserRow(rs, rn)));
     }
 
@@ -163,32 +169,45 @@ public class AuthService {
         if (cnt != null && cnt > 0) {
             throw new IllegalStateException("이미 존재하는 사용자 ID입니다: " + uname);
         }
-        String role = isBlank(req.role) ? "OPERATOR" : req.role.trim().toUpperCase();
+        String role = normalizeRole(isBlank(req.role) ? "OPERATOR" : req.role);
         String dname = isBlank(req.displayName) ? uname : req.displayName.trim();
         String assignedJson = toJsonList(req.assignedCustomers);
-        boolean restrict = !"ADMIN".equals(role) && Boolean.TRUE.equals(req.restrictToAssigned);
+        boolean restrict = "STAFF".equals(role) || (!"ADMIN".equals(role) && Boolean.TRUE.equals(req.restrictToAssigned));
+        boolean allowAg = "STAFF".equals(role) && Boolean.TRUE.equals(req.allowAgentGroup);
         jdbc.update(
-                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned) VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?)",
-                uname, passwordEncoder.encode(req.password), dname, role, assignedJson, restrict);
+                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned, allow_agent_group) VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?, ?)",
+                uname, passwordEncoder.encode(req.password), dname, role, assignedJson, restrict, allowAg);
         auditService.recordSimple("CREATE", "Auth", "User", uname, "", "",
-                "계정 생성 role=" + role + (req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : ""));
+                "계정 생성 role=" + role
+                        + (req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
+                        + ("STAFF".equals(role) ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : ""));
         return getUserInfo(uname);
     }
 
     @Transactional
     public UserInfoDto updateUser(long id, UpdateUserRequest req) {
-        List<String> names = jdbc.query("SELECT username FROM users WHERE id = ?", (rs, rn) -> rs.getString("username"), id);
-        if (names.isEmpty()) throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
-        String uname = names.get(0);
+        List<UserRow> rows = jdbc.query(
+                "SELECT id, username, '' AS password_hash, display_name, role, is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, last_login_at, created_at FROM users WHERE id = ?",
+                this::mapUserRow, id);
+        if (rows.isEmpty()) throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
+        UserRow existing = rows.get(0);
+        String uname = existing.username;
+        String effectiveRole = existing.role != null ? existing.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
 
         if (req.displayName != null && !req.displayName.trim().isEmpty()) {
             jdbc.update("UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?", req.displayName.trim(), id);
         }
         if (req.role != null && !req.role.trim().isEmpty()) {
-            String nextRole = req.role.trim().toUpperCase();
+            String nextRole = normalizeRole(req.role);
+            if ("admin".equalsIgnoreCase(uname) && !"ADMIN".equals(nextRole)) {
+                throw new IllegalArgumentException("기본 admin 계정의 권한은 변경할 수 없습니다.");
+            }
+            effectiveRole = nextRole;
             jdbc.update("UPDATE users SET role = ?, updated_at = NOW() WHERE id = ?", nextRole, id);
             if ("ADMIN".equals(nextRole)) {
-                jdbc.update("UPDATE users SET restrict_to_assigned = FALSE WHERE id = ?", id);
+                jdbc.update("UPDATE users SET restrict_to_assigned = FALSE, allow_agent_group = FALSE WHERE id = ?", id);
+            } else if ("STAFF".equals(nextRole)) {
+                jdbc.update("UPDATE users SET restrict_to_assigned = TRUE WHERE id = ?", id);
             }
         }
         if (req.isActive != null) {
@@ -206,11 +225,25 @@ public class AuthService {
                     toJsonList(req.assignedCustomers), id);
         }
         if (req.restrictToAssigned != null) {
-            boolean restrict = !"admin".equalsIgnoreCase(uname) && req.restrictToAssigned;
+            boolean restrict = "STAFF".equals(effectiveRole)
+                    || (!"ADMIN".equals(effectiveRole) && !"admin".equalsIgnoreCase(uname) && req.restrictToAssigned);
             jdbc.update("UPDATE users SET restrict_to_assigned = ?, updated_at = NOW() WHERE id = ?", restrict, id);
         }
-        auditService.recordSimple("UPDATE", "Auth", "User", uname, "", "", "계정 정보 수정");
+        if (req.allowAgentGroup != null) {
+            boolean allowAg = !"ADMIN".equals(effectiveRole) && Boolean.TRUE.equals(req.allowAgentGroup);
+            jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
+        }
+        auditService.recordSimple("UPDATE", "Auth", "User", uname, "", "",
+                "계정 정보 수정" + (req.allowAgentGroup != null ? " (AgentGroup배정=" + (Boolean.TRUE.equals(req.allowAgentGroup) ? "ON" : "OFF") + ")" : ""));
         return getUserInfo(uname);
+    }
+
+    private static String normalizeRole(String raw) {
+        String r = raw != null ? raw.trim().toUpperCase(Locale.ROOT) : "";
+        if ("ADMIN".equals(r) || "OPERATOR".equals(r) || "STAFF".equals(r) || "VIEWER".equals(r)) {
+            return r;
+        }
+        throw new IllegalArgumentException("지원하지 않는 권한 등급입니다: " + raw);
     }
 
     private UserRow mapUserRow(ResultSet rs, int rn) throws SQLException {
@@ -223,6 +256,7 @@ public class AuthService {
         u.isActive = rs.getBoolean("is_active");
         u.assignedCustomers = parseJsonList(rs.getString("assigned_customers"));
         u.restrictToAssigned = rs.getBoolean("restrict_to_assigned");
+        u.allowAgentGroup = rs.getBoolean("allow_agent_group");
         u.lastLoginAt = rs.getTimestamp("last_login_at");
         u.createdAt = rs.getTimestamp("created_at");
         return u;
@@ -262,7 +296,8 @@ public class AuthService {
         d.role = u.role;
         d.isActive = u.isActive;
         d.assignedCustomers = u.assignedCustomers != null ? new ArrayList<>(u.assignedCustomers) : Collections.emptyList();
-        d.restrictToAssigned = u.restrictToAssigned;
+        d.restrictToAssigned = "STAFF".equalsIgnoreCase(u.role) || u.restrictToAssigned;
+        d.allowAgentGroup = u.allowAgentGroup;
         d.lastLoginAt = u.lastLoginAt != null ? sdf.format(u.lastLoginAt) : "";
         d.createdAt = u.createdAt != null ? sdf.format(u.createdAt) : "";
         return d;
@@ -279,6 +314,7 @@ public class AuthService {
         boolean isActive;
         List<String> assignedCustomers = new ArrayList<>();
         boolean restrictToAssigned;
+        boolean allowAgentGroup;
         Timestamp lastLoginAt;
         Timestamp createdAt;
     }

@@ -1,6 +1,7 @@
 package com.gcti.portal.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gcti.portal.dto.RbacDtos.ExternalResourceConnectorDto;
 import com.gcti.portal.dto.RbacDtos.MyPermissionsResponse;
@@ -36,20 +37,22 @@ public class RbacAndPrefsService {
 
     public static List<RbacPermissionRowDto> defaultMatrix() {
         return Arrays.asList(
-            new RbacPermissionRowDto("dashboard", "대시보드 (역할별 위젯)", "홈", true, true, true),
-            new RbacPermissionRowDto("ccp", "실시간 CCP · 미니 위젯", "홈", true, true, true),
-            new RbacPermissionRowDto("provision.read", "내선 · CTI 조회 / OXE 스크립트 생성", "프로비저닝", true, true, false),
-            new RbacPermissionRowDto("provision.write", "내선 · CTI Config 생성 / 삭제 실행", "프로비저닝", true, true, false),
-            new RbacPermissionRowDto("person.manage", "Person 등록 / 수정 / 삭제", "프로비저닝", true, true, false),
-            new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정 (Shortcut)", "프로비저닝", true, true, false),
-            new RbacPermissionRowDto("dialplan.read", "선번장 조회 / Excel 내보내기", "센터 관리", true, true, true),
-            new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 백업 복원", "센터 관리", true, true, false),
-            new RbacPermissionRowDto("lookup", "통합 조회 · 센터 정합성 감사", "점검", true, true, true),
-            new RbacPermissionRowDto("snapshots.read", "스냅샷 조회 · Diff 비교", "점검", true, true, false),
-            new RbacPermissionRowDto("snapshots.restore", "스냅샷 캡처 · 삭제 · Config 실복원", "점검", true, false, false),
-            new RbacPermissionRowDto("audit", "운영 감사 로그 열람", "관리", true, false, false),
-            new RbacPermissionRowDto("admin.users", "계정 · 권한 관리 (관리자 전용)", "관리", true, false, false),
-            new RbacPermissionRowDto("admin.infra", "인프라 · Config 연결 설정 (관리자 전용)", "관리", true, false, false)
+            new RbacPermissionRowDto("dashboard", "대시보드 (역할별 위젯)", "홈", true, true, true, true),
+            new RbacPermissionRowDto("ccp", "실시간 CCP · 미니 위젯", "홈", true, true, true, true),
+            new RbacPermissionRowDto("provision.read", "내선 · CTI 조회 / OXE 스크립트 생성", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("provision.write", "내선 · CTI Config 생성 / 삭제 실행", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("person.read", "Person 조회 (소속 센터 확인)", "프로비저닝", true, true, true, false),
+            new RbacPermissionRowDto("person.manage", "Person 등록 / 수정 / 삭제", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정 (계정별 ON/OFF 가능)", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("dialplan.read", "선번장 조회 / Excel 내보내기", "센터 관리", true, true, false, true),
+            new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 백업 복원", "센터 관리", true, true, false, false),
+            new RbacPermissionRowDto("lookup", "통합 조회 · 센터 정합성 감사", "점검", true, true, false, true),
+            new RbacPermissionRowDto("snapshots.read", "스냅샷 조회 · Diff 비교", "점검", true, true, false, false),
+            new RbacPermissionRowDto("snapshots.restore", "스냅샷 캡처 · 삭제 · Config 실복원", "점검", true, false, false, false),
+            new RbacPermissionRowDto("person.temp_grant", "임시 수정 권한 부여 · 요청 관리 (Person First/User Name)", "관리", true, false, false, false),
+            new RbacPermissionRowDto("audit", "운영 감사 로그 열람", "관리", true, false, false, false),
+            new RbacPermissionRowDto("admin.users", "계정 · 권한 관리 (관리자 전용)", "관리", true, false, false, false),
+            new RbacPermissionRowDto("admin.infra", "인프라 · Config 연결 설정 (관리자 전용)", "관리", true, false, false, false)
         );
     }
 
@@ -61,22 +64,32 @@ public class RbacAndPrefsService {
         if (rows.isEmpty()) return defaults;
 
         try {
-            List<RbacPermissionRowDto> saved = mapper.readValue(rows.get(0), new TypeReference<List<RbacPermissionRowDto>>() {});
-            Map<String, RbacPermissionRowDto> byKey = new LinkedHashMap<>();
-            for (RbacPermissionRowDto s : saved) {
-                if (s != null && s.key != null) byKey.put(s.key, s);
+            JsonNode arr = mapper.readTree(rows.get(0));
+            Map<String, JsonNode> byKey = new LinkedHashMap<>();
+            if (arr != null && arr.isArray()) {
+                for (JsonNode s : arr) {
+                    if (s != null && s.has("key") && !s.get("key").asText("").isEmpty()) {
+                        byKey.put(s.get("key").asText(), s);
+                    }
+                }
             }
             List<RbacPermissionRowDto> merged = new ArrayList<>();
             for (RbacPermissionRowDto def : defaults) {
-                RbacPermissionRowDto hit = byKey.get(def.key);
+                JsonNode hit = byKey.get(def.key);
                 if (hit != null) {
                     def.admin = true;
-                    if (!def.key.startsWith("admin.")) {
-                        def.operator = hit.operator;
-                        def.viewer = hit.viewer;
-                    } else {
+                    if (def.key.startsWith("admin.")) {
                         def.operator = false;
+                        def.staff = false;
                         def.viewer = false;
+                    } else if ("person.temp_grant".equals(def.key)) {
+                        if (hit.has("operator")) def.operator = hit.get("operator").asBoolean(def.operator);
+                        def.staff = false;
+                        def.viewer = false;
+                    } else {
+                        if (hit.has("operator")) def.operator = hit.get("operator").asBoolean(def.operator);
+                        if (hit.has("staff")) def.staff = hit.get("staff").asBoolean(def.staff);
+                        if (hit.has("viewer")) def.viewer = hit.get("viewer").asBoolean(def.viewer);
                     }
                 }
                 merged.add(def);
@@ -100,7 +113,13 @@ public class RbacAndPrefsService {
             RbacPermissionRowDto hit = incomingMap.get(def.key);
             if (hit != null && !def.key.startsWith("admin.")) {
                 def.operator = hit.operator;
-                def.viewer = hit.viewer;
+                if ("person.temp_grant".equals(def.key)) {
+                    def.staff = false;
+                    def.viewer = false;
+                } else {
+                    def.staff = hit.staff;
+                    def.viewer = hit.viewer;
+                }
             }
             def.admin = true;
         }
@@ -119,42 +138,79 @@ public class RbacAndPrefsService {
         return defaults;
     }
 
-    public String currentRole() {
+    private static class UserAccessInfo {
+        String role = "VIEWER";
+        boolean allowAgentGroup = false;
+    }
+
+    private UserAccessInfo currentUserAccess() {
+        UserAccessInfo info = new UserAccessInfo();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || auth.getPrincipal() == null) return "VIEWER";
+        if (auth == null || auth.getPrincipal() == null) return info;
         String uname = String.valueOf(auth.getPrincipal());
         if (!uname.isEmpty() && !"anonymousUser".equals(uname)) {
-            List<String> roles = jdbc.query(
-                    "SELECT role FROM users WHERE username = ?",
-                    (rs, rn) -> rs.getString("role"), uname);
-            if (!roles.isEmpty() && roles.get(0) != null) {
-                return roles.get(0).trim().toUpperCase(Locale.ROOT);
-            }
+            List<UserAccessInfo> found = jdbc.query(
+                    "SELECT role, allow_agent_group FROM users WHERE username = ?",
+                    (rs, rn) -> {
+                        UserAccessInfo u = new UserAccessInfo();
+                        String r = rs.getString("role");
+                        u.role = r != null ? r.trim().toUpperCase(Locale.ROOT) : "VIEWER";
+                        u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+                        return u;
+                    }, uname);
+            if (!found.isEmpty()) return found.get(0);
         }
         for (GrantedAuthority ga : auth.getAuthorities()) {
             String a = ga.getAuthority();
-            if (a != null && a.startsWith("ROLE_")) return a.substring(5).toUpperCase(Locale.ROOT);
+            if (a != null && a.startsWith("ROLE_")) {
+                info.role = a.substring(5).toUpperCase(Locale.ROOT);
+                return info;
+            }
         }
-        return "VIEWER";
+        return info;
+    }
+
+    public String currentRole() {
+        return currentUserAccess().role;
     }
 
     public MyPermissionsResponse getMyPermissions() {
         MyPermissionsResponse resp = new MyPermissionsResponse();
+        UserAccessInfo access = currentUserAccess();
         resp.username = auditService.currentUsername();
-        resp.role = currentRole();
-        for (RbacPermissionRowDto row : getMatrix()) {
-            resp.permissions.put(row.key, evalRole(row, resp.role));
+        resp.role = access.role;
+        resp.allowAgentGroup = access.allowAgentGroup;
+
+        List<RbacPermissionRowDto> matrix = getMatrix();
+        boolean canManagePerson = false;
+        for (RbacPermissionRowDto row : matrix) {
+            boolean allowed = evalAccess(row, access);
+            resp.permissions.put(row.key, allowed);
+            if ("person.manage".equals(row.key) && allowed) {
+                canManagePerson = true;
+            }
+        }
+        if (canManagePerson) {
+            resp.permissions.put("person.read", Boolean.TRUE);
         }
         return resp;
     }
 
     public boolean hasPermission(String permKey) {
-        String role = currentRole();
-        if ("ADMIN".equals(role)) return true;
+        UserAccessInfo access = currentUserAccess();
+        if ("ADMIN".equals(access.role)) return true;
         if (permKey != null && permKey.startsWith("admin.")) return false;
-        for (RbacPermissionRowDto row : getMatrix()) {
+        if ("person.temp_grant".equals(permKey) && !"OPERATOR".equals(access.role)) return false;
+
+        List<RbacPermissionRowDto> matrix = getMatrix();
+        if ("person.read".equals(permKey)) {
+            for (RbacPermissionRowDto row : matrix) {
+                if ("person.manage".equals(row.key) && evalAccess(row, access)) return true;
+            }
+        }
+        for (RbacPermissionRowDto row : matrix) {
             if (row.key.equals(permKey)) {
-                return evalRole(row, role);
+                return evalAccess(row, access);
             }
         }
         return false;
@@ -166,9 +222,17 @@ public class RbacAndPrefsService {
         }
     }
 
+    private static boolean evalAccess(RbacPermissionRowDto row, UserAccessInfo access) {
+        if (evalRole(row, access.role)) return true;
+        return "agentgroup.manage".equals(row.key)
+                && "STAFF".equalsIgnoreCase(access.role)
+                && access.allowAgentGroup;
+    }
+
     private static boolean evalRole(RbacPermissionRowDto row, String role) {
         if ("ADMIN".equalsIgnoreCase(role)) return true;
         if ("OPERATOR".equalsIgnoreCase(role)) return row.operator;
+        if ("STAFF".equalsIgnoreCase(role)) return row.staff;
         if ("VIEWER".equalsIgnoreCase(role)) return row.viewer;
         return false;
     }

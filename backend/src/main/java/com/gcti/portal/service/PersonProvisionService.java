@@ -29,12 +29,14 @@ import com.gcti.portal.dto.PersonDtos.PersonManageListResponse;
 import com.gcti.portal.dto.PersonDtos.PersonManagePayloadItem;
 import com.gcti.portal.dto.PersonDtos.PersonUpdateResultItemDto;
 import com.gcti.portal.dto.PersonDtos.PersonUpdateSummary;
+import com.gcti.portal.dto.TempPermissionDtos.TempPermissionRequestDto;
 import com.gcti.portal.psdk.CmFolderResolver;
 import com.gcti.portal.psdk.CmFolderResolver.FolderIndex;
 import com.gcti.portal.psdk.CmFolderResolver.ResolvedFolder;
 import com.gcti.portal.psdk.CustomerCatalogService;
 import com.gcti.portal.psdk.CustomerCatalogService.CustomerRecord;
 import com.gcti.portal.psdk.GenesysSessionManager;
+import com.gcti.portal.service.AuthService.UserScope;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -46,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -54,16 +57,19 @@ public class PersonProvisionService {
     private final GenesysSessionManager sessionManager;
     private final CmFolderResolver folderResolver;
     private final CustomerCatalogService customerCatalog;
+    private final AuthService authService;
     private final AuditService auditService;
 
     public PersonProvisionService(
             GenesysSessionManager sessionManager,
             CmFolderResolver folderResolver,
             CustomerCatalogService customerCatalog,
+            AuthService authService,
             AuditService auditService) {
         this.sessionManager = sessionManager;
         this.folderResolver = folderResolver;
         this.customerCatalog = customerCatalog;
+        this.authService = authService;
         this.auditService = auditService;
     }
 
@@ -485,11 +491,21 @@ public class PersonProvisionService {
     }
 
     public PersonUpdateSummary updatePersons(PersonManageActionRequest req) throws Exception {
+        return updatePersons(req, false, null);
+    }
+
+    public PersonUpdateSummary updatePersons(
+            PersonManageActionRequest req,
+            boolean tempLimitedMode,
+            TempPermissionRequestDto activeGrant) throws Exception {
         long startNs = System.nanoTime();
         IConfService service = sessionManager.ensureConnected();
         CustomerRecord cust = requireCustomer(req != null ? req.customerName : null);
         List<PersonManagePayloadItem> rows = req != null && req.manageItems != null ? req.manageItems : Collections.emptyList();
         if (rows.isEmpty()) throw new IllegalArgumentException("수정할 Person 대상 목록이 비어 있습니다.");
+        if (tempLimitedMode && activeGrant == null) {
+            throw new AccessDeniedException("활성화된 임시 수정 권한이 없습니다.");
+        }
 
         FolderIndex folderIdx = folderResolver.loadIndex(service);
         ResolvedFolder pResolved = folderResolver.resolvePersonsFolder(folderIdx, cust);
@@ -500,7 +516,8 @@ public class PersonProvisionService {
         PersonUpdateSummary resp = new PersonUpdateSummary();
         resp.customer = cust.name;
         resp.folderPath = pResolved.displayPath;
-        resp.logs.add(String.format(Locale.ROOT, "[Person 수정] %s (대상 %d건)", pResolved.displayPath, rows.size()));
+        resp.logs.add(String.format(Locale.ROOT, "[Person %s] %s (대상 %d건)",
+                tempLimitedMode ? "임시 제한 수정" : "수정", pResolved.displayPath, rows.size()));
 
         Map<Integer, String> loginCodeByDbid = loadAllAgentLoginCodesByDbid(service);
         Map<String, CfgAgentLogin> allSwitchLoginsByCode = loadAllAgentLoginsByCode(service);
@@ -548,64 +565,86 @@ public class PersonProvisionService {
 
                 List<String> desiredLogins = parseAgentLoginTokens(row.agentLogin);
                 boolean curIsAgent = (target.getIsAgent() == CfgFlag.CFGTrue);
+                List<String> actualCurLogins = new ArrayList<>();
+                if (target.getAgentInfo() != null && target.getAgentInfo().getAgentLogins() != null) {
+                    for (CfgAgentLoginInfo ali : target.getAgentInfo().getAgentLogins()) {
+                        Integer lDbid = ali.getAgentLoginDBID();
+                        String code = lDbid != null ? loginCodeByDbid.get(lDbid) : null;
+                        if (code != null && !code.isEmpty()) actualCurLogins.add(code);
+                    }
+                }
                 List<String> removed = new ArrayList<>();
                 List<String> added = new ArrayList<>();
 
                 try {
-                    if (row.updateGeneral && row.isAgent != curIsAgent) {
-                        if (!curIsAgent) {
-                            throw new IllegalStateException("이미 생성된 비상담원(IsAgent=false) 계정은 Genesys Config 정책상 상담원(Agent)으로 전환할 수 없습니다.");
+                    if (tempLimitedMode) {
+                        String curLn = safeTrim(target.getLastName());
+                        String curEid = safeTrim(target.getEmployeeID());
+                        if (row.updateGeneral && row.isAgent != curIsAgent) {
+                            throw new AccessDeniedException("임시 수정 권한에서는 IsAgent 속성을 변경할 수 없습니다.");
                         }
-                        throw new IllegalStateException("이미 생성된 상담원(IsAgent=true) 계정의 IsAgent 속성은 Genesys Config 정책상 해제할 수 없습니다.");
-                    }
-                    if (row.updateAgentLogin && !desiredLogins.isEmpty() && !curIsAgent) {
-                        throw new IllegalStateException("비상담원(IsAgent=false) 계정은 Agent Login을 연결할 수 없습니다.");
-                    }
-
-                    if (row.updateGeneral) {
+                        if (row.updateGeneral && !newLn.equals(curLn)) {
+                            throw new AccessDeniedException("임시 수정 권한에서는 Last Name을 변경할 수 없습니다. (First Name · User Name만 허용)");
+                        }
+                        if (row.updateGeneral && !newEid.equals(curEid)) {
+                            throw new AccessDeniedException("임시 수정 권한에서는 Employee ID를 변경할 수 없습니다. (First Name · User Name만 허용)");
+                        }
+                        if (row.updateAgentLogin && !sameStringSetsIgnoreCase(actualCurLogins, desiredLogins)) {
+                            throw new AccessDeniedException("임시 수정 권한에서는 Agent Login을 변경할 수 없습니다. (First Name · User Name만 허용)");
+                        }
                         target.setFirstName(newFn);
-                        target.setLastName(newLn);
-                        target.setEmployeeID(newEid);
                         target.setUserName(newUn);
-                    }
-
-                    if (row.updateAgentLogin && curIsAgent) {
-                        CfgAgentInfo info = target.getAgentInfo();
-                        if (info == null) {
-                            info = new CfgAgentInfo(service, target);
-                            target.setAgentInfo(info);
-                        }
-                        List<String> curCodes = new ArrayList<>();
-                        if (info.getAgentLogins() != null) {
-                            for (CfgAgentLoginInfo ali : info.getAgentLogins()) {
-                                Integer lDbid = ali.getAgentLoginDBID();
-                                String code = lDbid != null ? loginCodeByDbid.get(lDbid) : null;
-                                if (code != null && !code.isEmpty()) curCodes.add(code);
+                        newLn = curLn;
+                        newEid = curEid;
+                        desiredLogins = new ArrayList<>(actualCurLogins);
+                    } else {
+                        if (row.updateGeneral && row.isAgent != curIsAgent) {
+                            if (!curIsAgent) {
+                                throw new IllegalStateException("이미 생성된 비상담원(IsAgent=false) 계정은 Genesys Config 정책상 상담원(Agent)으로 전환할 수 없습니다.");
                             }
+                            throw new IllegalStateException("이미 생성된 상담원(IsAgent=true) 계정의 IsAgent 속성은 Genesys Config 정책상 해제할 수 없습니다.");
+                        }
+                        if (row.updateAgentLogin && !desiredLogins.isEmpty() && !curIsAgent) {
+                            throw new IllegalStateException("비상담원(IsAgent=false) 계정은 Agent Login을 연결할 수 없습니다.");
                         }
 
-                        Set<String> desiredLower = new LinkedHashSet<>();
-                        for (String dl : desiredLogins) desiredLower.add(dl.toLowerCase(Locale.ROOT));
-                        Set<String> curLower = new LinkedHashSet<>();
-                        for (String cl : curCodes) curLower.add(cl.toLowerCase(Locale.ROOT));
-
-                        for (String cl : curCodes) {
-                            if (!desiredLower.contains(cl.toLowerCase(Locale.ROOT))) removed.add(cl);
-                        }
-                        for (String dl : desiredLogins) {
-                            if (!curLower.contains(dl.toLowerCase(Locale.ROOT))) added.add(dl);
+                        if (row.updateGeneral) {
+                            target.setFirstName(newFn);
+                            target.setLastName(newLn);
+                            target.setEmployeeID(newEid);
+                            target.setUserName(newUn);
                         }
 
-                        List<CfgAgentLoginInfo> newLoginInfos = new ArrayList<>();
-                        for (String dl : desiredLogins) {
-                            CfgAgentLogin al = customerLoginsByCode.get(dl);
-                            if (al == null) al = allSwitchLoginsByCode.get(dl);
-                            if (al == null) throw new IllegalStateException("Agent Logins에서 '" + dl + "'를 찾을 수 없습니다.");
-                            CfgAgentLoginInfo ali = new CfgAgentLoginInfo(service, target);
-                            ali.setAgentLoginDBID(al.getDBID());
-                            newLoginInfos.add(ali);
+                        if (row.updateAgentLogin && curIsAgent) {
+                            CfgAgentInfo info = target.getAgentInfo();
+                            if (info == null) {
+                                info = new CfgAgentInfo(service, target);
+                                target.setAgentInfo(info);
+                            }
+
+                            Set<String> desiredLower = new LinkedHashSet<>();
+                            for (String dl : desiredLogins) desiredLower.add(dl.toLowerCase(Locale.ROOT));
+                            Set<String> curLower = new LinkedHashSet<>();
+                            for (String cl : actualCurLogins) curLower.add(cl.toLowerCase(Locale.ROOT));
+
+                            for (String cl : actualCurLogins) {
+                                if (!desiredLower.contains(cl.toLowerCase(Locale.ROOT))) removed.add(cl);
+                            }
+                            for (String dl : desiredLogins) {
+                                if (!curLower.contains(dl.toLowerCase(Locale.ROOT))) added.add(dl);
+                            }
+
+                            List<CfgAgentLoginInfo> newLoginInfos = new ArrayList<>();
+                            for (String dl : desiredLogins) {
+                                CfgAgentLogin al = customerLoginsByCode.get(dl);
+                                if (al == null) al = allSwitchLoginsByCode.get(dl);
+                                if (al == null) throw new IllegalStateException("Agent Logins에서 '" + dl + "'를 찾을 수 없습니다.");
+                                CfgAgentLoginInfo ali = new CfgAgentLoginInfo(service, target);
+                                ali.setAgentLoginDBID(al.getDBID());
+                                newLoginInfos.add(ali);
+                            }
+                            info.setAgentLogins(newLoginInfos);
                         }
-                        info.setAgentLogins(newLoginInfos);
                     }
 
                     target.save();
@@ -636,10 +675,23 @@ public class PersonProvisionService {
                     evt.isAgent = Boolean.toString(curIsAgent);
                     evt.linkedLogins.addAll(added);
                     evt.unlinkedLogins.addAll(removed);
-                    if (!origUn.equals(newUn)) evt.detail = "이전User=" + origUn;
+                    StringBuilder detailSb = new StringBuilder();
+                    if (tempLimitedMode && activeGrant != null) {
+                        detailSb.append("임시수정권한#").append(activeGrant.id);
+                    }
+                    if (!origUn.equals(newUn)) {
+                        if (detailSb.length() > 0) detailSb.append(" · ");
+                        detailSb.append("이전User=").append(origUn);
+                    }
+                    evt.detail = detailSb.toString();
                     evt.customer = cust.name;
                     evt.path = pResolved.displayPath;
                     resp.auditEvents.add(evt);
+                } catch (AccessDeniedException ade) {
+                    AuditEventDto err = AuditEventDto.error("Update", "Person", origUn, cust.name, pResolved.displayPath, ade.getMessage());
+                    err.empId = newEid;
+                    resp.auditEvents.add(err);
+                    throw ade;
                 } catch (Exception ex) {
                     PersonManageFailureDto fail = new PersonManageFailureDto();
                     fail.originalUserName = origUn;
@@ -812,7 +864,23 @@ public class PersonProvisionService {
         if (cust == null) {
             throw new IllegalArgumentException("고객사 '" + customerName + "'를 센터 목록에서 찾을 수 없습니다.");
         }
+        UserScope scope = authService.getUserScope(auditService.currentUsername());
+        if (!scope.canAccessCustomer(cust.name)) {
+            throw new AccessDeniedException("해당 센터('" + cust.name + "')에 대한 접근 권한이 없습니다.");
+        }
         return cust;
+    }
+
+    private static boolean sameStringSetsIgnoreCase(List<String> a, List<String> b) {
+        Set<String> sa = new LinkedHashSet<>();
+        if (a != null) {
+            for (String s : a) if (s != null && !s.trim().isEmpty()) sa.add(s.trim().toLowerCase(Locale.ROOT));
+        }
+        Set<String> sb = new LinkedHashSet<>();
+        if (b != null) {
+            for (String s : b) if (s != null && !s.trim().isEmpty()) sb.add(s.trim().toLowerCase(Locale.ROOT));
+        }
+        return sa.equals(sb);
     }
 
     private Map<Integer, String> loadAllAgentLoginCodesByDbid(IConfService service) throws Exception {

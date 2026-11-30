@@ -45,9 +45,15 @@ export const DashboardPage: React.FC<Props> = ({
   const isAdmin = realRole === 'ADMIN';
   const can = (perm: string) => isAdmin || Boolean(permissions[perm]);
 
-  // Admin can preview what OPERATOR / VIEWER dashboards look like
-  const [previewRole, setPreviewRole] = useState<'ADMIN' | 'OPERATOR' | 'VIEWER'>(
-    realRole === 'ADMIN' ? 'ADMIN' : realRole === 'OPERATOR' ? 'OPERATOR' : 'VIEWER'
+  // Admin can preview what OPERATOR / STAFF / VIEWER dashboards look like
+  const [previewRole, setPreviewRole] = useState<'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER'>(
+    realRole === 'ADMIN'
+      ? 'ADMIN'
+      : realRole === 'OPERATOR'
+        ? 'OPERATOR'
+        : realRole === 'STAFF'
+          ? 'STAFF'
+          : 'VIEWER'
   );
 
   // Hero Top Unified Search State
@@ -133,7 +139,7 @@ export const DashboardPage: React.FC<Props> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', padding: 14, gap: 14 }}>
-      {/* TOP HERO UNIFIED SEARCH BAR */}
+      {/* TOP HERO UNIFIED SEARCH BAR (or compact scope header for Staff without global lookup) */}
       <form
         onSubmit={submitSearch}
         className="card"
@@ -143,12 +149,18 @@ export const DashboardPage: React.FC<Props> = ({
           background: 'var(--surface)',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: can('lookup') ? 10 : 0, flexWrap: 'wrap', gap: 8 }}>
           <div className="block-title-group">
             <LayoutDashboard size={17} style={{ color: 'var(--primary)' }} />
-            <span style={{ fontSize: 15, fontWeight: 800 }}>통합 검색 · 빠른 진입</span>
+            <span style={{ fontSize: 15, fontWeight: 800 }}>
+              {can('lookup') ? '통합 검색 · 빠른 진입' : '소속 센터 운영 대시보드'}
+            </span>
             <span className="block-subtitle">
-              내선번호, Login-ID, 상담사명, 대표번호, 착신번호, Entity NO 즉시 조회
+              {can('lookup')
+                ? '내선번호, Login-ID, 상담사명, 대표번호, 착신번호, Entity NO 즉시 조회'
+                : user?.assignedCustomers?.length
+                  ? `소속 센터: ${user.assignedCustomers.join(', ')}`
+                  : '소속 센터 실시간 현황 및 허용 기능 바로가기'}
             </span>
           </div>
 
@@ -156,7 +168,7 @@ export const DashboardPage: React.FC<Props> = ({
             <span className="chip">{previewRole} 대시보드</span>
             {isAdmin && (
               <div className="segmented" title="관리자 레이아웃 미리보기">
-                {(['ADMIN', 'OPERATOR', 'VIEWER'] as const).map((r) => (
+                {(['ADMIN', 'OPERATOR', 'STAFF', 'VIEWER'] as const).map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -171,47 +183,49 @@ export const DashboardPage: React.FC<Props> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="segmented">
-            {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
-              <button
-                key={sm}
-                type="button"
-                className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
-                onClick={() => setSourceMode(sm)}
-              >
-                {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
-              </button>
-            ))}
+        {can('lookup') && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="segmented">
+              {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
+                <button
+                  key={sm}
+                  type="button"
+                  className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
+                  onClick={() => setSourceMode(sm)}
+                >
+                  {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
+                </button>
+              ))}
+            </div>
+
+            <select
+              className="select"
+              style={{ width: 175 }}
+              value={custFilter}
+              onChange={(e) => setCustFilter(e.target.value)}
+            >
+              <option value="전체">전체 고객사</option>
+              {customers.map((c) => (
+                <option key={c.name} value={c.name}>{c.name}</option>
+              ))}
+            </select>
+
+            <div style={{ position: 'relative', flex: 1, minWidth: 260 }}>
+              <Search size={15} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
+              <input
+                className="input"
+                style={{ paddingLeft: 34, height: 34, fontSize: 13 }}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="번호·이름·센터명 입력 후 Enter (예: 31001, 더본, PTEST)"
+              />
+            </div>
+
+            <button type="submit" className="btn primary" style={{ height: 34, padding: '0 16px' }}>
+              <Search size={14} /> 통합 검색
+            </button>
           </div>
-
-          <select
-            className="select"
-            style={{ width: 175 }}
-            value={custFilter}
-            onChange={(e) => setCustFilter(e.target.value)}
-          >
-            <option value="전체">전체 고객사</option>
-            {customers.map((c) => (
-              <option key={c.name} value={c.name}>{c.name}</option>
-            ))}
-          </select>
-
-          <div style={{ position: 'relative', flex: 1, minWidth: 260 }}>
-            <Search size={15} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
-            <input
-              className="input"
-              style={{ paddingLeft: 34, height: 34, fontSize: 13 }}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="번호·이름·센터명 입력 후 Enter (예: 31001, 더본, PTEST)"
-            />
-          </div>
-
-          <button type="submit" className="btn primary" style={{ height: 34, padding: '0 16px' }}>
-            <Search size={14} /> 통합 검색
-          </button>
-        </div>
+        )}
       </form>
 
       {/* ROLE-SPECIFIC DASHBOARD SECTIONS */}
@@ -376,6 +390,9 @@ export const DashboardPage: React.FC<Props> = ({
               {can('lookup') && (
                 <button className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회 · 감사</button>
               )}
+              {can('person.temp_grant') && (
+                <button className="btn oxe" onClick={() => onNavigate('admin-requests')}><ShieldCheck size={14} /> 임시 권한 요청 관리</button>
+              )}
             </div>
           </div>
 
@@ -428,6 +445,68 @@ export const DashboardPage: React.FC<Props> = ({
                 })}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {previewRole === 'STAFF' && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="card">
+            <div className="block-header">
+              <div className="block-title-group">
+                <Activity size={15} style={{ color: 'var(--oxe)' }} />
+                <span className="block-title">
+                  소속 센터 실시간 CCP ({managerCenter?.customerName || user?.assignedCustomers?.[0] || '미지정'})
+                </span>
+                <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'warn'}`}>
+                  {ccpSummary?.statServerConnected ? '실시간 연동됨' : '대기'}
+                </span>
+              </div>
+              {can('ccp') && (
+                <button className="btn sm oxe" onClick={() => onNavigate('ccp')}>실시간 CCP 열기</button>
+              )}
+            </div>
+            {managerCenter ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, fontSize: 12 }}>
+                <div><div className="field-label">대기호</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.waitingCalls}</div></div>
+                <div><div className="field-label">대기 상담사</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.waitAgents}</div></div>
+                <div><div className="field-label">통화 / 후처리</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.onCallAgents} / {managerCenter.acwAgents}</div></div>
+                <div><div className="field-label">SLA</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.slaPercent}%</div></div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                소속 센터 배정 정보 또는 Stat Server 연결 상태를 확인하세요.
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="block-header">
+              <div className="block-title-group">
+                <Users size={15} style={{ color: 'var(--primary)' }} />
+                <span className="block-title">센터 매니저 작업 바로가기 (STAFF)</span>
+              </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {(can('person.read') || can('person.manage')) && (
+                  <button className="btn primary" onClick={() => onNavigate('person')}>
+                    <Users size={14} /> 소속 센터 Person 확인
+                  </button>
+                )}
+                {can('agentgroup.manage') && (
+                  <button className="btn oxe" onClick={() => onNavigate('agent-groups')}>
+                    <Users size={14} /> Agent Group 배정
+                  </button>
+                )}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
+                <div>• Person 정보는 확인 전용이며, First Name / User Name 수정이 필요할 경우 임시 권한을 요청해 승인을 받을 수 있습니다.</div>
+                {!can('agentgroup.manage') && (
+                  <div>• Agent Group 배정 기능은 기본적으로 꺼져 있으며, 관리자 계정 설정에서 허용 시 접근 가능합니다.</div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

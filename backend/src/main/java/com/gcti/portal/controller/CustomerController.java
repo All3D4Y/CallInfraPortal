@@ -3,7 +3,10 @@ package com.gcti.portal.controller;
 import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
 import com.gcti.portal.psdk.CustomerCatalogService;
 import com.gcti.portal.service.AuditService;
+import com.gcti.portal.service.AuthService;
+import com.gcti.portal.service.AuthService.UserScope;
 import com.gcti.portal.service.RbacAndPrefsService;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -20,21 +23,35 @@ import org.springframework.web.bind.annotation.RestController;
 public class CustomerController {
 
     private final CustomerCatalogService customerCatalog;
+    private final AuthService authService;
     private final AuditService auditService;
     private final RbacAndPrefsService rbac;
 
     public CustomerController(
             CustomerCatalogService customerCatalog,
+            AuthService authService,
             AuditService auditService,
             RbacAndPrefsService rbac) {
         this.customerCatalog = customerCatalog;
+        this.authService = authService;
         this.auditService = auditService;
         this.rbac = rbac;
     }
 
     @GetMapping
     public List<CustomerDto> list() {
-        return customerCatalog.loadAllDtos();
+        List<CustomerDto> all = customerCatalog.loadAllDtos();
+        UserScope scope = authService.getUserScope(auditService.currentUsername());
+        if (scope.isUnrestricted()) {
+            return all;
+        }
+        List<CustomerDto> filtered = new ArrayList<>();
+        for (CustomerDto c : all) {
+            if (c != null && scope.canAccessCustomer(c.name)) {
+                filtered.add(c);
+            }
+        }
+        return filtered;
     }
 
     @PostMapping

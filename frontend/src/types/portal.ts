@@ -8,6 +8,7 @@ export type NavTabId =
   | 'lookup'
   | 'snapshots'
   | 'audit'
+  | 'admin-requests'
   | 'admin-users'
   | 'admin-infra';
 
@@ -15,10 +16,11 @@ export interface UserInfo {
   id: number;
   username: string;
   displayName: string;
-  role: 'ADMIN' | 'OPERATOR' | 'VIEWER' | string;
+  role: 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER' | string;
   isActive: boolean;
   assignedCustomers?: string[];
   restrictToAssigned?: boolean;
+  allowAgentGroup?: boolean;
   lastLoginAt?: string;
   createdAt?: string;
 }
@@ -1048,13 +1050,69 @@ export interface RbacPermissionRowDto {
   group: string;
   admin: boolean;
   operator: boolean;
+  staff: boolean;
   viewer: boolean;
 }
 
 export interface MyPermissionsResponse {
   username: string;
   role: string;
+  allowAgentGroup?: boolean;
   permissions: Record<string, boolean>;
+}
+
+export interface TempPermissionRequestDto {
+  id: number;
+  requesterUsername: string;
+  requesterDisplayName: string;
+  customerName: string;
+  allowedFields: string[];
+  reason: string;
+  requestedMinutes: number;
+  status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'REVOKED' | 'EXPIRED' | 'CANCELLED' | string;
+  reviewedBy: string;
+  reviewNote: string;
+  grantedMinutes?: number | null;
+  grantedAt: string;
+  expiresAt: string;
+  remainingSeconds: number;
+  revokedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TempGrantUserOptionDto {
+  id: number;
+  username: string;
+  displayName: string;
+  role: string;
+  isActive: boolean;
+  assignedCustomers: string[];
+  restrictToAssigned: boolean;
+}
+
+export interface MyTempPermissionStatusResponse {
+  customerName: string;
+  canManageAll: boolean;
+  canRequestTempEdit: boolean;
+  durationPresets: number[];
+  activeGrant: TempPermissionRequestDto | null;
+  pendingRequest: TempPermissionRequestDto | null;
+  recentRequests: TempPermissionRequestDto[];
+}
+
+export interface TempPermissionAdminListResponse {
+  pendingCount: number;
+  activeCount: number;
+  durationPresets: number[];
+  items: TempPermissionRequestDto[];
+  users: TempGrantUserOptionDto[];
+  customers: string[];
+}
+
+export interface TempPermPendingCountResponse {
+  pendingCount: number;
+  activeCount: number;
 }
 
 export interface ExternalResourceConnectorDto {

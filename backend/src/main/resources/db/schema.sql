@@ -248,4 +248,26 @@ CREATE TABLE IF NOT EXISTS user_preferences (
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_customers JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS restrict_to_assigned BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_agent_group BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS person_edit_requests (
+    id                BIGSERIAL PRIMARY KEY,
+    requester_user    VARCHAR(64)  NOT NULL,
+    requester_name    VARCHAR(100) NOT NULL DEFAULT '',
+    customer_name     VARCHAR(160) NOT NULL,
+    allowed_fields    JSONB        NOT NULL DEFAULT '["firstName","userName"]'::jsonb,
+    reason            TEXT         NOT NULL DEFAULT '',
+    requested_minutes INT          NOT NULL DEFAULT 30,
+    status            VARCHAR(24)  NOT NULL DEFAULT 'PENDING',
+    reviewed_by       VARCHAR(64)  NOT NULL DEFAULT '',
+    review_note       TEXT         NOT NULL DEFAULT '',
+    granted_minutes   INT,
+    granted_at        TIMESTAMPTZ,
+    expires_at        TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_person_edit_req_status ON person_edit_requests(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_person_edit_req_user_cust ON person_edit_requests(requester_user, customer_name, status);
 

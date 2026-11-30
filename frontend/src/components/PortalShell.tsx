@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Cpu,
   History,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   LucideIcon,
@@ -35,6 +36,7 @@ import { DialPlanPage } from '../pages/DialPlanPage';
 import { LookupPage } from '../pages/LookupPage';
 import { SnapshotsPage } from '../pages/SnapshotsPage';
 import { AuditLogPage } from '../pages/AuditLogPage';
+import { AdminRequestsPage } from '../pages/AdminRequestsPage';
 import { AdminUsersPage } from '../pages/AdminUsersPage';
 import { AdminInfraPage } from '../pages/AdminInfraPage';
 import { SettingsModal } from './modals/SettingsModal';
@@ -68,7 +70,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     title: '인프라 프로비저닝',
     items: [
       { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
-      { id: 'person', label: 'Person 관리', icon: Users, permKey: 'person.manage' },
+      { id: 'person', label: 'Person 관리', icon: Users, permKey: 'person.read' },
       { id: 'agent-groups', label: 'Agent Group 배정', icon: UserCheck, permKey: 'agentgroup.manage' },
     ],
   },
@@ -86,6 +88,7 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     title: '시스템 · 관리자',
     items: [
+      { id: 'admin-requests', label: '임시 권한 요청', icon: KeyRound, permKey: 'person.temp_grant' },
       { id: 'audit', label: '감사 로그', icon: ScrollText, permKey: 'audit' },
       { id: 'admin-users', label: '계정 · 권한 관리', icon: ShieldCheck, permKey: 'admin.users', adminOnly: true },
       { id: 'admin-infra', label: '인프라 · Config 설정', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
@@ -93,22 +96,25 @@ const NAV_GROUPS: NavGroupDef[] = [
   },
 ];
 
-function fallbackPermsForRole(role?: string): Record<string, boolean> {
+function fallbackPermsForRole(role?: string, allowAgentGroup?: boolean): Record<string, boolean> {
   const r = (role || 'VIEWER').toUpperCase();
   const isAdmin = r === 'ADMIN';
   const isOp = r === 'OPERATOR' || isAdmin;
+  const isStaff = r === 'STAFF';
   return {
     dashboard: true,
     ccp: true,
     'provision.read': isOp,
     'provision.write': isOp,
+    'person.read': isOp || isStaff,
     'person.manage': isOp,
-    'agentgroup.manage': isOp,
-    'dialplan.read': true,
+    'agentgroup.manage': isOp || (isStaff && Boolean(allowAgentGroup)),
+    'dialplan.read': !isStaff,
     'dialplan.write': isOp,
-    lookup: true,
+    lookup: !isStaff,
     'snapshots.read': isOp,
     'snapshots.restore': isAdmin,
+    'person.temp_grant': isAdmin,
     audit: isAdmin,
     'admin.users': isAdmin,
     'admin.infra': isAdmin,
@@ -123,8 +129,9 @@ export const PortalShell: React.FC = () => {
 
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPrefs(user?.username));
   const [permissions, setPermissions] = useState<Record<string, boolean>>(() =>
-    fallbackPermsForRole(user?.role)
+    fallbackPermsForRole(user?.role, user?.allowAgentGroup)
   );
+  const [pendingTempCount, setPendingTempCount] = useState(0);
   const userNavigatedRef = useRef(false);
 
   const hasPerm = useCallback(
@@ -136,7 +143,19 @@ export const PortalShell: React.FC = () => {
     return NAV_GROUPS.filter((g) => !g.adminOnly || isAdmin)
       .map((g) => ({
         ...g,
-        items: g.items.filter((it) => (!it.adminOnly || isAdmin) && hasPerm(it.permKey)),
+        items: g.items
+          .filter((it) => {
+            if (it.adminOnly && !isAdmin) return false;
+            if (it.id === 'person') {
+              return hasPerm('person.read') || hasPerm('person.manage');
+            }
+            return hasPerm(it.permKey);
+          })
+          .map((it) =>
+            it.id === 'person' && !hasPerm('person.manage')
+              ? { ...it, label: 'Person 확인' }
+              : it
+          ),
       }))
       .filter((g) => g.items.length > 0);
   }, [isAdmin, hasPerm]);
@@ -165,6 +184,7 @@ export const PortalShell: React.FC = () => {
     lookup: initialTab === 'lookup',
     snapshots: initialTab === 'snapshots',
     audit: initialTab === 'audit',
+    'admin-requests': initialTab === 'admin-requests',
     'admin-users': initialTab === 'admin-users',
     'admin-infra': initialTab === 'admin-infra',
   }));
@@ -193,6 +213,27 @@ export const PortalShell: React.FC = () => {
       })
       .catch(() => {});
   }, []);
+
+  const refreshPendingTempCount = useCallback(() => {
+    if (!hasPerm('person.temp_grant')) {
+      setPendingTempCount(0);
+      return;
+    }
+    api
+      .getTempPermPendingCount()
+      .then((res) => setPendingTempCount(res?.pendingCount || 0))
+      .catch(() => {});
+  }, [hasPerm]);
+
+  useEffect(() => {
+    if (!hasPerm('person.temp_grant')) {
+      setPendingTempCount(0);
+      return;
+    }
+    refreshPendingTempCount();
+    const id = window.setInterval(refreshPendingTempCount, 25000);
+    return () => window.clearInterval(id);
+  }, [hasPerm, refreshPendingTempCount]);
 
   const loadCustomers = useCallback(() => {
     api
@@ -432,6 +473,9 @@ export const PortalShell: React.FC = () => {
                       >
                         <Icon size={16} />
                         {!sidebarCollapsed && <span>{item.label}</span>}
+                        {!sidebarCollapsed && item.id === 'admin-requests' && pendingTempCount > 0 && (
+                          <span className="nav-pending-badge">{pendingTempCount}</span>
+                        )}
                       </button>
                     );
                   })}
@@ -488,9 +532,9 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
 
-          {visitedTabs.person && hasPerm('person.manage') && (
+          {visitedTabs.person && (hasPerm('person.read') || hasPerm('person.manage')) && (
             <div style={{ display: activeTab === 'person' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <PersonPage customers={customers} />
+              <PersonPage customers={customers} canManage={hasPerm('person.manage')} />
             </div>
           )}
 
@@ -528,6 +572,12 @@ export const PortalShell: React.FC = () => {
           {visitedTabs.snapshots && hasPerm('snapshots.read') && (
             <div style={{ display: activeTab === 'snapshots' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <SnapshotsPage customers={customers} canRestore={hasPerm('snapshots.restore')} />
+            </div>
+          )}
+
+          {hasPerm('person.temp_grant') && visitedTabs['admin-requests'] && (
+            <div style={{ display: activeTab === 'admin-requests' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <AdminRequestsPage onChanged={refreshPendingTempCount} />
             </div>
           )}
 

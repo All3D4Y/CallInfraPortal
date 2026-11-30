@@ -328,8 +328,20 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       {/* Main Content */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
         {!selectedCenter ? (
-          /* Level 1: Minimal Spotlight Center Selector */
-          <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCenter} />
+          allowedCustomers.length === 0 ? (
+            <div className="center-hero-wrap">
+              <div className="card" style={{ padding: 28, textAlign: 'center', maxWidth: 460 }}>
+                <Lock size={26} style={{ color: 'var(--warn)', marginBottom: 8 }} />
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>배정된 소속 센터가 없습니다</div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                  관리자(ADMIN)에게 계정 · 권한 관리에서 소속 센터 지정을 요청해 주세요.
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Level 1: Minimal Spotlight Center Selector */
+            <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCenter} />
+          )
         ) : loading && !workspace ? (
           <div style={{ paddingTop: 32 }}>
             <div className="prov-busy-card">

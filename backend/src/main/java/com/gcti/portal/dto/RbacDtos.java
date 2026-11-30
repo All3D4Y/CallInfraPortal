@@ -14,6 +14,7 @@ public final class RbacDtos {
         public String group;
         public boolean admin;
         public boolean operator;
+        public boolean staff;
         public boolean viewer;
 
         public RbacPermissionRowDto() {}
@@ -24,12 +25,14 @@ public final class RbacDtos {
                 String group,
                 boolean admin,
                 boolean operator,
+                boolean staff,
                 boolean viewer) {
             this.key = key;
             this.label = label;
             this.group = group;
             this.admin = admin;
             this.operator = operator;
+            this.staff = staff;
             this.viewer = viewer;
         }
     }
@@ -37,6 +40,7 @@ public final class RbacDtos {
     public static class MyPermissionsResponse {
         public String username;
         public String role;
+        public boolean allowAgentGroup;
         public Map<String, Boolean> permissions = new LinkedHashMap<>();
     }
 

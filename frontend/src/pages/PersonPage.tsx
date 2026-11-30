@@ -8,17 +8,21 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   CreditCard,
   Edit3,
   Grid,
   GripVertical,
   Headphones,
+  KeyRound,
   LayoutGrid,
   Loader2,
+  Lock,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
+  Send,
   Sparkles,
   Table2,
   Trash2,
@@ -33,6 +37,7 @@ import { useToast } from '../components/Toast';
 import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
 import {
   CustomerDto,
+  MyTempPermissionStatusResponse,
   PersonBatchPayloadItem,
   PersonCheckSummary,
   PersonCreateSummary,
@@ -42,6 +47,7 @@ import {
 
 interface Props {
   customers: CustomerDto[];
+  canManage?: boolean;
 }
 
 interface EditablePersonRow extends PersonManageItem {
@@ -289,7 +295,7 @@ function validatePresetInputs(
   };
 }
 
-export const PersonPage: React.FC<Props> = ({ customers }) => {
+export const PersonPage: React.FC<Props> = ({ customers, canManage = true }) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -303,6 +309,18 @@ export const PersonPage: React.FC<Props> = ({ customers }) => {
 
   // ==================== 1. Main Lookup State (기본 화면 = Person 조회) ====================
   const [customerName, setCustomerName] = useState('');
+  const [tempStatus, setTempStatus] = useState<MyTempPermissionStatusResponse | null>(null);
+  const [tempDeadlineMs, setTempDeadlineMs] = useState<number | null>(null);
+  const [tempRemainingSec, setTempRemainingSec] = useState<number>(0);
+  const [tempReqModalOpen, setTempReqModalOpen] = useState(false);
+  const [tempReqReason, setTempReqReason] = useState('');
+  const [tempReqMinutes, setTempReqMinutes] = useState<number>(30);
+  const [tempReqBusy, setTempReqBusy] = useState(false);
+
+  const canFullEdit = Boolean(canManage);
+  const hasTempGrant = !canFullEdit && Boolean(tempStatus?.activeGrant && tempRemainingSec > 0);
+  const canEditLimited = canFullEdit || hasTempGrant;
+  const canEditStructural = canFullEdit;
 type PersonViewMode = 'excel' | 'icon' | 'card';
 
 interface PropertyModalState {
@@ -569,53 +587,194 @@ interface PropertyModalState {
   const dirtyCount = dirtyRows.length;
 
   const updateExistingRow = (rowKey: string, patch: Partial<EditablePersonRow>) => {
+    if (!canEditLimited) return;
     const cur = existingList.find((x) => x._rowKey === rowKey);
     if (!cur) return;
-    const updated = { ...cur, ...patch };
+    const safePatch: Partial<EditablePersonRow> = canEditStructural
+      ? patch
+      : {
+          ...(patch.firstName !== undefined ? { firstName: patch.firstName } : {}),
+          ...(patch.userName !== undefined ? { userName: patch.userName } : {}),
+        };
+    if (Object.keys(safePatch).length === 0) return;
+    const updated = { ...cur, ...safePatch };
     const dirty = isExistingRowDirty(updated);
     setExistingList((list) => list.map((x) => (x._rowKey === rowKey ? updated : x)));
-    setSelectedRowKeys((prev) => {
-      const next = { ...prev };
-      if (dirty) next[rowKey] = true;
-      else delete next[rowKey];
-      return next;
-    });
+    if (canEditStructural) {
+      setSelectedRowKeys((prev) => {
+        const next = { ...prev };
+        if (dirty) next[rowKey] = true;
+        else delete next[rowKey];
+        return next;
+      });
+    }
+  };
+
+  const loadTempStatus = async (cname: string) => {
+    if (canFullEdit || !cname) {
+      setTempStatus(null);
+      setTempDeadlineMs(null);
+      setTempRemainingSec(0);
+      return;
+    }
+    try {
+      const res = await api.getTempPermMyStatus(cname);
+      setTempStatus(res);
+      if (res.activeGrant && res.activeGrant.remainingSeconds > 0) {
+        setTempDeadlineMs(Date.now() + res.activeGrant.remainingSeconds * 1000);
+        setTempRemainingSec(res.activeGrant.remainingSeconds);
+      } else {
+        setTempDeadlineMs(null);
+        setTempRemainingSec(0);
+      }
+      if (res.durationPresets && res.durationPresets.length > 0 && !res.durationPresets.includes(tempReqMinutes)) {
+        setTempReqMinutes(res.durationPresets.includes(30) ? 30 : res.durationPresets[0]);
+      }
+    } catch {
+      // Ignore silent background sync errors
+    }
   };
 
   useEffect(() => {
     if (customerName) {
       loadPersons(customerName);
+      loadTempStatus(customerName);
     } else {
       setExistingList([]);
       setListError('');
+      setTempStatus(null);
+      setTempDeadlineMs(null);
+      setTempRemainingSec(0);
     }
-  }, [customerName]);
+  }, [customerName, canFullEdit]);
+
+  // 1-second local countdown for active temporary permission
+  useEffect(() => {
+    if (!tempDeadlineMs || canFullEdit) return;
+    const tick = () => {
+      const sec = Math.max(0, Math.ceil((tempDeadlineMs - Date.now()) / 1000));
+      setTempRemainingSec(sec);
+      if (sec <= 0) {
+        setTempDeadlineMs(null);
+        if (customerName) {
+          loadTempStatus(customerName);
+        }
+        notify('임시 수정 권한 시간이 만료되었습니다.', 'warn');
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [tempDeadlineMs, canFullEdit, customerName]);
+
+  // Lightweight background status poll while request is pending or active (picks up approval/extension/revoke live)
+  useEffect(() => {
+    if (canFullEdit || !customerName) return;
+    if (!tempStatus?.pendingRequest && !tempStatus?.activeGrant) return;
+    const id = window.setInterval(() => {
+      loadTempStatus(customerName);
+    }, 12000);
+    return () => window.clearInterval(id);
+  }, [canFullEdit, customerName, Boolean(tempStatus?.pendingRequest), Boolean(tempStatus?.activeGrant)]);
+
+  const handleSubmitTempRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customerName || !tempReqReason.trim()) {
+      return notify('요청 사유를 입력하세요.', 'warn');
+    }
+    setTempReqBusy(true);
+    try {
+      await api.createTempPermRequest({
+        customerName,
+        reason: tempReqReason.trim(),
+        requestedMinutes: tempReqMinutes,
+      });
+      setTempReqModalOpen(false);
+      setTempReqReason('');
+      await loadTempStatus(customerName);
+      notify('임시 수정 권한 요청이 등록되었습니다. 관리자 승인 시 First / User Name 수정이 활성화됩니다.', 'ok');
+    } catch (err: any) {
+      notify(err.message || '요청 등록 실패', 'err');
+    } finally {
+      setTempReqBusy(false);
+    }
+  };
+
+  const handleCancelPendingTempRequest = async () => {
+    const reqId = tempStatus?.pendingRequest?.id;
+    if (!reqId) return;
+    setTempReqBusy(true);
+    try {
+      await api.cancelTempPermRequest(reqId);
+      await loadTempStatus(customerName);
+      notify('대기 중인 임시 수정 권한 요청을 취소했습니다.', 'info');
+    } catch (err: any) {
+      notify(err.message || '요청 취소 실패', 'err');
+    } finally {
+      setTempReqBusy(false);
+    }
+  };
+
+  const formatCountdown = (totalSec: number) => {
+    const s = Math.max(0, Math.floor(totalSec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (h > 0) {
+      return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+    return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  };
+
+  const formatPresetDuration = (mins: number) =>
+    mins >= 60 && mins % 60 === 0 ? `${mins / 60}시간` : `${mins}분`;
 
   const handleUpdateExisting = async () => {
     const targets = dirtyRows.length > 0 ? dirtyRows : selectedExistingRows;
     if (!customerName || targets.length === 0) return;
+    if (!canEditLimited) {
+      notify('수정 권한이 없습니다. 임시 수정 권한을 요청해 승인을 받으세요.', 'warn');
+      return;
+    }
     setManageBusy(true);
     try {
-      const payload = targets.map((p) => ({
-        originalUserName: p._origUserName,
-        originalEmployeeId: p._origEmployeeId,
-        userName: p.userName,
-        firstName: p.firstName,
-        lastName: p.lastName,
-        employeeId: p.employeeId,
-        isAgent: p.isAgent,
-        agentLogin: p.agentLogin,
-        updateGeneral: true,
-        updateAgentLogin: p.isAgent,
-      }));
+      const payload = targets.map((p) =>
+        canFullEdit
+          ? {
+              originalUserName: p._origUserName,
+              originalEmployeeId: p._origEmployeeId,
+              userName: p.userName,
+              firstName: p.firstName,
+              lastName: p.lastName,
+              employeeId: p.employeeId,
+              isAgent: p.isAgent,
+              agentLogin: p.agentLogin,
+              updateGeneral: true,
+              updateAgentLogin: p.isAgent,
+            }
+          : {
+              originalUserName: p._origUserName,
+              originalEmployeeId: p._origEmployeeId,
+              userName: p.userName,
+              firstName: p.firstName,
+              lastName: p._origLastName,
+              employeeId: p._origEmployeeId,
+              isAgent: p.isAgent,
+              agentLogin: p._origAgentLogin,
+              updateGeneral: true,
+              updateAgentLogin: false,
+            }
+      );
       const res = await api.updatePersons(customerName, payload);
       notify(
         `Person 저장 완료 (${res.updatedItems.length}건${res.failed.length > 0 ? `, 실패 ${res.failed.length}건` : ''})`,
         res.failed.length === 0 ? 'ok' : 'warn'
       );
       await loadPersons(customerName);
+      if (!canFullEdit) await loadTempStatus(customerName);
     } catch (e: any) {
       notify(e.message, 'err');
+      if (!canFullEdit) await loadTempStatus(customerName);
     } finally {
       setManageBusy(false);
     }
@@ -674,26 +833,38 @@ interface PropertyModalState {
 
   const propertyModalValidation = useMemo(() => {
     if (!propertyModal) return { ok: false, message: '' };
-    if (!propertyModal.firstName.trim()) return { ok: false, message: 'First Name을 입력하세요.' };
-    if (!propertyModal.lastName.trim()) return { ok: false, message: 'Last Name을 입력하세요.' };
-    if (!propertyModal.employeeId.trim()) return { ok: false, message: 'Employee ID를 입력하세요.' };
-    if (!propertyModal.userName.trim()) return { ok: false, message: 'User Name을 입력하세요.' };
+    if (canEditLimited && !propertyModal.firstName.trim()) return { ok: false, message: 'First Name을 입력하세요.' };
+    if (canEditStructural && !propertyModal.lastName.trim()) return { ok: false, message: 'Last Name을 입력하세요.' };
+    if (canEditStructural && !propertyModal.employeeId.trim()) return { ok: false, message: 'Employee ID를 입력하세요.' };
+    if (canEditLimited && !propertyModal.userName.trim()) return { ok: false, message: 'User Name을 입력하세요.' };
     return { ok: true, message: '' };
-  }, [propertyModal]);
+  }, [propertyModal, canEditLimited, canEditStructural]);
 
   const handleConfirmPropertyModal = () => {
     if (!propertyModal) return;
+    if (!canEditLimited) {
+      setPropertyModal(null);
+      return;
+    }
     if (!propertyModalValidation.ok) {
       notify(propertyModalValidation.message, 'warn');
       return;
     }
-    const trimmed = {
-      firstName: propertyModal.firstName.trim(),
-      lastName: propertyModal.lastName.trim(),
-      employeeId: propertyModal.employeeId.trim(),
-      userName: propertyModal.userName.trim(),
-      agentLogin: propertyModal.isAgent ? propertyModal.agentLogin.trim() : '',
-    };
+    const trimmed = canFullEdit
+      ? {
+          firstName: propertyModal.firstName.trim(),
+          lastName: propertyModal.lastName.trim(),
+          employeeId: propertyModal.employeeId.trim(),
+          userName: propertyModal.userName.trim(),
+          agentLogin: propertyModal.isAgent ? propertyModal.agentLogin.trim() : '',
+        }
+      : {
+          firstName: propertyModal.firstName.trim(),
+          lastName: propertyModal.origLastName,
+          employeeId: propertyModal.originalEmployeeId,
+          userName: propertyModal.userName.trim(),
+          agentLogin: propertyModal.origAgentLogin,
+        };
     const rowBefore = existingList.find((r) => r._rowKey === propertyModal.rowKey);
     const nextDirty =
       trimmed.firstName !== propertyModal.origFirstName ||
@@ -738,7 +909,7 @@ interface PropertyModalState {
   };
 
   const handleViewFramePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || listBusy) return;
+    if (!canEditStructural || e.button !== 0 || listBusy) return;
     const targetEl = e.target as HTMLElement;
     if (targetEl.closest('input, button, label, a')) return;
     const frameEl = viewFrameRef.current;
@@ -1452,7 +1623,7 @@ interface PropertyModalState {
         </div>
 
         <div className="person-sub-header-center">
-          {selectedCustomer && (
+          {selectedCustomer && canEditStructural && (
             <button type="button" className="person-register-cta" onClick={openCreateModal}>
               <UserPlus size={15} strokeWidth={2.3} />
               <span>Person 신규 등록</span>
@@ -1461,7 +1632,21 @@ interface PropertyModalState {
           )}
         </div>
 
-        <div className="person-sub-header-right" aria-hidden="true" />
+        <div className="person-sub-header-right">
+          {selectedCustomer && !canFullEdit && (
+            hasTempGrant ? (
+              <span className="pill ok" style={{ fontSize: 11.5, gap: 5 }}>
+                <Clock size={12} />
+                임시 수정 가능 ({formatCountdown(tempRemainingSec)})
+              </span>
+            ) : (
+              <span className="pill neutral" style={{ fontSize: 11.5, gap: 5 }}>
+                <Lock size={12} />
+                확인 전용 (First / User Name 요청 가능)
+              </span>
+            )
+          )}
+        </div>
       </div>
 
       {/* Main Content Area = Person 조회 */}
@@ -1472,7 +1657,19 @@ interface PropertyModalState {
         }}
       >
         {!selectedCustomer ? (
-          <CenterSpotlightPicker customers={allowedCustomers} onSelect={setCustomerName} />
+          allowedCustomers.length === 0 ? (
+            <div className="center-hero-wrap">
+              <div className="card" style={{ padding: 28, textAlign: 'center', maxWidth: 460 }}>
+                <Lock size={26} style={{ color: 'var(--warn)', marginBottom: 8 }} />
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>배정된 소속 센터가 없습니다</div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                  관리자(ADMIN)에게 계정 · 권한 관리에서 소속 센터 지정을 요청해 주세요.
+                </div>
+              </div>
+            </div>
+          ) : (
+            <CenterSpotlightPicker customers={allowedCustomers} onSelect={setCustomerName} />
+          )
         ) : (
           <div
             style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}
@@ -1507,7 +1704,10 @@ interface PropertyModalState {
                   type="button"
                   className="btn sm"
                   disabled={listBusy || manageBusy}
-                  onClick={() => loadPersons(customerName)}
+                  onClick={() => {
+                    loadPersons(customerName);
+                    if (!canFullEdit) loadTempStatus(customerName);
+                  }}
                 >
                   <RefreshCw size={12} className={listBusy ? 'spin' : ''} /> 새로고침
                 </button>
@@ -1545,12 +1745,14 @@ interface PropertyModalState {
                     ? `총 ${existingList.length}명`
                     : `${filteredExisting.length} / ${existingList.length}명`}
                 </span>
-                {dirtyCount > 0 && <span className="pill warn">미저장 변경 {dirtyCount}명</span>}
+                {dirtyCount > 0 && canEditLimited && (
+                  <span className="pill warn">미저장 변경 {dirtyCount}명</span>
+                )}
               </div>
 
-              {(dirtyCount > 0 || selectedExistingRows.length > 0) && (
+              {((dirtyCount > 0 && canEditLimited) || (selectedExistingRows.length > 0 && canEditStructural)) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  {dirtyCount > 0 && (
+                  {dirtyCount > 0 && canEditLimited && (
                     <>
                       <button
                         type="button"
@@ -1572,7 +1774,7 @@ interface PropertyModalState {
                       </button>
                     </>
                   )}
-                  {selectedExistingRows.length > 0 && (
+                  {canEditStructural && selectedExistingRows.length > 0 && (
                     <>
                       <span className="pill ok">{selectedExistingRows.length}명 선택</span>
                       {selectedExistingAgentRows.length > 0 && (
@@ -1601,6 +1803,97 @@ interface PropertyModalState {
                 </div>
               )}
             </div>
+
+            {!canFullEdit && (
+              <div className={`person-temp-banner ${hasTempGrant ? 'is-active' : tempStatus?.pendingRequest ? 'is-pending' : 'is-readonly'}`}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+                  {hasTempGrant && tempStatus?.activeGrant ? (
+                    <>
+                      <span className="pill ok" style={{ gap: 5, fontWeight: 700 }}>
+                        <KeyRound size={12} /> 임시 수정 권한 활성
+                      </span>
+                      <span className="mono person-temp-countdown">
+                        <Clock size={12} /> 남은 시간 {formatCountdown(tempRemainingSec)}
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--text)' }}>
+                        허용 범위: <strong>First Name</strong> · <strong>User Name</strong>
+                        {tempStatus.activeGrant.reviewedBy ? ` (승인: ${tempStatus.activeGrant.reviewedBy})` : ''}
+                      </span>
+                    </>
+                  ) : tempStatus?.pendingRequest ? (
+                    <>
+                      <span className="pill warn" style={{ gap: 5, fontWeight: 700 }}>
+                        <Clock size={12} /> 임시 수정 권한 승인 대기 중
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--text)' }}>
+                        요청 시간: {formatPresetDuration(tempStatus.pendingRequest.requestedMinutes)} · 사유: {tempStatus.pendingRequest.reason}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="pill neutral" style={{ gap: 5, fontWeight: 700 }}>
+                        <Lock size={12} /> 확인 전용 (수정 불가)
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        Person의 <strong>First Name</strong> · <strong>User Name</strong> 수정이 필요하면 관리자에게 임시 권한을 요청하세요.
+                      </span>
+                      {tempStatus?.recentRequests?.[0]?.status === 'REJECTED' && (
+                        <span className="pill err" style={{ fontSize: 11 }}>
+                          최근 요청 반려{tempStatus.recentRequests[0].reviewNote ? `: ${tempStatus.recentRequests[0].reviewNote}` : ''}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {hasTempGrant ? (
+                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      만료 예정: {tempStatus?.activeGrant?.expiresAt}
+                    </span>
+                  ) : tempStatus?.pendingRequest ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn xs"
+                        disabled={tempReqBusy}
+                        onClick={() => loadTempStatus(customerName)}
+                      >
+                        <RefreshCw size={11} /> 상태 확인
+                      </button>
+                      <button
+                        type="button"
+                        className="btn xs danger"
+                        disabled={tempReqBusy}
+                        onClick={handleCancelPendingTempRequest}
+                      >
+                        요청 취소
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn sm oxe"
+                      onClick={() => {
+                        setTempReqReason('');
+                        setTempReqModalOpen(true);
+                      }}
+                    >
+                      <KeyRound size={13} /> 수정 임시 권한 요청
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {dirtyCount > 0 && !canEditLimited && (
+              <div className="prov-error-banner">
+                <strong>임시 권한 만료:</strong> 미저장 변경 {dirtyCount}건이 있으나 현재 활성화된 수정 권한이 없습니다.{' '}
+                <button type="button" className="btn xs" onClick={handleDiscardDirtyChanges}>
+                  변경 초기화
+                </button>
+              </div>
+            )}
 
             {listError && (
               <div className="prov-error-banner">
@@ -1645,37 +1938,43 @@ interface PropertyModalState {
 
                   <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      드래그: 다중 선택 · 클릭: 상세 편집
+                      {canEditStructural
+                        ? '드래그: 다중 선택 · 클릭: 상세 편집'
+                        : canEditLimited
+                          ? '클릭: First Name · User Name 수정'
+                          : '클릭: 상세 정보 확인'}
                     </span>
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        color: 'var(--text)',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={
-                          filteredExisting.length > 0 &&
-                          filteredExisting.every((p) => Boolean(selectedRowKeys[p._rowKey]))
-                        }
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          const next = { ...selectedRowKeys };
-                          filteredExisting.forEach((p) => {
-                            if (checked) next[p._rowKey] = true;
-                            else delete next[p._rowKey];
-                          });
-                          setSelectedRowKeys(next);
+                    {canEditStructural && (
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          color: 'var(--text)',
                         }}
-                      />
-                      <span>전체 선택</span>
-                    </label>
+                      >
+                        <input
+                          type="checkbox"
+                          checked={
+                            filteredExisting.length > 0 &&
+                            filteredExisting.every((p) => Boolean(selectedRowKeys[p._rowKey]))
+                          }
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            const next = { ...selectedRowKeys };
+                            filteredExisting.forEach((p) => {
+                              if (checked) next[p._rowKey] = true;
+                              else delete next[p._rowKey];
+                            });
+                            setSelectedRowKeys(next);
+                          }}
+                        />
+                        <span>전체 선택</span>
+                      </label>
+                    )}
                   </div>
                 </div>
 
@@ -1694,7 +1993,13 @@ interface PropertyModalState {
                       </div>
                     ) : filteredExisting.length === 0 ? (
                       <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', fontSize: 13 }}>
-                        조회된 Person이 없습니다. 상단 중앙 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                        {canEditStructural ? (
+                          <>
+                            조회된 Person이 없습니다. 상단 중앙 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                          </>
+                        ) : (
+                          '조회된 Person이 없습니다.'
+                        )}
                       </div>
                     ) : viewMode === 'icon' ? (
                       <div className="person-icon-grid">
@@ -1722,20 +2027,28 @@ interface PropertyModalState {
                                   openPropertyModal(p);
                                 }
                               }}
-                              title="클릭: 상세 편집 · 드래그: 다중 선택"
+                              title={
+                                canEditStructural
+                                  ? '클릭: 상세 편집 · 드래그: 다중 선택'
+                                  : canEditLimited
+                                    ? '클릭: First · User Name 수정'
+                                    : '클릭: 상세 정보 확인'
+                              }
                             >
-                              <label
-                                className="person-tile-check"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => e.stopPropagation()}
-                                title="다중 선택"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
-                                />
-                              </label>
+                              {canEditStructural && (
+                                <label
+                                  className="person-tile-check"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => e.stopPropagation()}
+                                  title="다중 선택"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
+                                  />
+                                </label>
+                              )}
                               {dirty && <span className="person-tile-dirty-pill" title="미저장 변경 사항 있음">변경</span>}
 
                               <div className={`person-cm-avatar is-lg ${p.isAgent ? 'is-agent' : 'is-general'}`}>
@@ -1801,21 +2114,29 @@ interface PropertyModalState {
                                   openPropertyModal(p);
                                 }
                               }}
-                              title="클릭: 상세 편집 · 드래그: 다중 선택"
+                              title={
+                                canEditStructural
+                                  ? '클릭: 상세 편집 · 드래그: 다중 선택'
+                                  : canEditLimited
+                                    ? '클릭: First · User Name 수정'
+                                    : '클릭: 상세 정보 확인'
+                              }
                             >
                               <div className="person-profile-head">
-                                <label
-                                  style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onClick={(e) => e.stopPropagation()}
-                                  title="다중 선택"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
-                                  />
-                                </label>
+                                {canEditStructural && (
+                                  <label
+                                    style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => e.stopPropagation()}
+                                    title="다중 선택"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={(e) => setRowChecked(p._rowKey, e.target.checked)}
+                                    />
+                                  </label>
+                                )}
                                 <div className={`person-cm-avatar ${p.isAgent ? 'is-agent' : 'is-general'}`}>
                                   {p.isAgent ? <Headphones size={19} /> : <User size={19} />}
                                 </div>
@@ -1878,7 +2199,7 @@ interface PropertyModalState {
                                   <span className="person-login-badge is-empty">Agent Login 미사용</span>
                                 )}
                                 <span style={{ fontSize: 11.5, color: dirty ? 'var(--warn-fg, #b45309)' : 'var(--primary)', fontWeight: 600 }}>
-                                  {dirty ? '미저장 미리보기 →' : '상세 편집 →'}
+                                  {dirty ? '미저장 미리보기 →' : canEditLimited ? '상세 편집 →' : '상세 확인 →'}
                                 </span>
                               </div>
                             </div>
@@ -1894,44 +2215,55 @@ interface PropertyModalState {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th style={{ width: 38, textAlign: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={
-                          filteredExisting.length > 0 &&
-                          filteredExisting.every((p) => Boolean(selectedRowKeys[p._rowKey]))
-                        }
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          const next = { ...selectedRowKeys };
-                          filteredExisting.forEach((p) => {
-                            if (checked) next[p._rowKey] = true;
-                            else delete next[p._rowKey];
-                          });
-                          setSelectedRowKeys(next);
-                        }}
-                      />
-                    </th>
+                    {canEditStructural && (
+                      <th style={{ width: 38, textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={
+                            filteredExisting.length > 0 &&
+                            filteredExisting.every((p) => Boolean(selectedRowKeys[p._rowKey]))
+                          }
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            const next = { ...selectedRowKeys };
+                            filteredExisting.forEach((p) => {
+                              if (checked) next[p._rowKey] = true;
+                              else delete next[p._rowKey];
+                            });
+                            setSelectedRowKeys(next);
+                          }}
+                        />
+                      </th>
+                    )}
                     {renderSortTh('Employee ID', 'employeeId')}
                     {renderSortTh('User Name', 'userName')}
                     {renderSortTh('First Name', 'firstName')}
                     {renderSortTh('Last Name', 'lastName')}
                     {renderSortTh('Agent', 'isAgent', { width: 78, textAlign: 'center' })}
-                    {renderSortTh('Agent Login (클릭하여 변경·삭제)', 'agentLogin')}
+                    {renderSortTh(
+                      canEditStructural ? 'Agent Login (클릭하여 변경·삭제)' : 'Agent Login',
+                      'agentLogin'
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {listBusy ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
+                      <td colSpan={canEditStructural ? 7 : 6} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
                         <Loader2 size={16} className="spin" style={{ verticalAlign: 'middle', marginRight: 6 }} />
                         Person 목록 조회 중...
                       </td>
                     </tr>
                   ) : filteredExisting.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
-                        조회된 Person이 없습니다. 우측 상단 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                      <td colSpan={canEditStructural ? 7 : 6} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
+                        {canEditStructural ? (
+                          <>
+                            조회된 Person이 없습니다. 상단 중앙 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                          </>
+                        ) : (
+                          '조회된 Person이 없습니다.'
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -1946,9 +2278,9 @@ interface PropertyModalState {
                       return (
                         <tr
                           key={p._rowKey}
-                          className={isSelected ? 'is-selected-row' : undefined}
+                          className={canEditStructural && isSelected ? 'is-selected-row' : undefined}
                           onPointerDown={(e) => {
-                            if (e.button !== 0) return;
+                            if (!canEditStructural || e.button !== 0) return;
                             const target = e.target as HTMLElement;
                             if (target.closest('input, button, select, textarea')) return;
                             e.preventDefault();
@@ -1957,28 +2289,31 @@ interface PropertyModalState {
                             setRowChecked(p._rowKey, nextState);
                           }}
                           onPointerEnter={() => {
-                            if (rowDragRef.current === null) return;
+                            if (!canEditStructural || rowDragRef.current === null) return;
                             setRowChecked(p._rowKey, rowDragRef.current === 'select');
                           }}
                         >
-                          <td
-                            className="person-row-check-cell"
-                            style={{ textAlign: 'center' }}
-                            title="클릭 또는 드래그하여 여러 행 선택"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              readOnly
-                              style={{ pointerEvents: 'none' }}
-                            />
-                          </td>
+                          {canEditStructural && (
+                            <td
+                              className="person-row-check-cell"
+                              style={{ textAlign: 'center' }}
+                              title="클릭 또는 드래그하여 여러 행 선택"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                readOnly
+                                style={{ pointerEvents: 'none' }}
+                              />
+                            </td>
+                          )}
                           <td className={empDirty ? 'is-dirty-cell' : undefined}>
                             <input
                               data-grid-id="lookup"
                               data-grid-row={rowIdx}
                               data-grid-col={0}
-                              className="input sm mono"
+                              readOnly={!canEditStructural}
+                              className={`input sm mono${!canEditStructural ? ' is-locked-input' : ''}`}
                               value={p.employeeId}
                               onChange={(e) => updateExistingRow(p._rowKey, { employeeId: e.target.value })}
                               onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 0, rowCount, 5)}
@@ -1989,7 +2324,8 @@ interface PropertyModalState {
                               data-grid-id="lookup"
                               data-grid-row={rowIdx}
                               data-grid-col={1}
-                              className="input sm"
+                              readOnly={!canEditLimited}
+                              className={`input sm${!canEditLimited ? ' is-locked-input' : ''}`}
                               value={p.userName}
                               onChange={(e) => updateExistingRow(p._rowKey, { userName: e.target.value })}
                               onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 1, rowCount, 5)}
@@ -2000,7 +2336,8 @@ interface PropertyModalState {
                               data-grid-id="lookup"
                               data-grid-row={rowIdx}
                               data-grid-col={2}
-                              className="input sm"
+                              readOnly={!canEditLimited}
+                              className={`input sm${!canEditLimited ? ' is-locked-input' : ''}`}
                               value={p.firstName}
                               onChange={(e) => updateExistingRow(p._rowKey, { firstName: e.target.value })}
                               onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 2, rowCount, 5)}
@@ -2011,51 +2348,59 @@ interface PropertyModalState {
                               data-grid-id="lookup"
                               data-grid-row={rowIdx}
                               data-grid-col={3}
-                              className="input sm"
+                              readOnly={!canEditStructural}
+                              className={`input sm${!canEditStructural ? ' is-locked-input' : ''}`}
                               value={p.lastName}
                               onChange={(e) => updateExistingRow(p._rowKey, { lastName: e.target.value })}
                               onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 3, rowCount, 5)}
                             />
                           </td>
-                          <td style={{ textAlign: 'center', cursor: 'pointer', userSelect: 'none' }}>
-                            <span className={`pill ${p.isAgent ? 'ok' : 'neutral'}`} title="행 선택 또는 드래그 선택 가능">
+                          <td style={{ textAlign: 'center', cursor: canEditStructural ? 'pointer' : 'default', userSelect: 'none' }}>
+                            <span className={`pill ${p.isAgent ? 'ok' : 'neutral'}`}>
                               {p.isAgent ? 'Agent' : '일반'}
                             </span>
                           </td>
                           <td className={loginDirty ? 'is-dirty-cell' : undefined}>
                             {p.isAgent ? (
-                              <button
-                                data-grid-id="lookup"
-                                data-grid-row={rowIdx}
-                                data-grid-col={4}
-                                type="button"
-                                className={`person-login-trigger ${loginDirty ? 'is-dirty' : ''}`}
-                                onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 4, rowCount, 5)}
-                                onClick={() => {
-                                  const targets =
+                              canEditStructural ? (
+                                <button
+                                  data-grid-id="lookup"
+                                  data-grid-row={rowIdx}
+                                  data-grid-col={4}
+                                  type="button"
+                                  className={`person-login-trigger ${loginDirty ? 'is-dirty' : ''}`}
+                                  onKeyDown={(e) => handleGridCellKeyDown(e, 'lookup', rowIdx, 4, rowCount, 5)}
+                                  onClick={() => {
+                                    const targets =
+                                      selectedExistingAgentRows.length > 1 && isSelected
+                                        ? selectedExistingAgentRows
+                                        : [p];
+                                    openLookupLoginPickerPopup(targets);
+                                  }}
+                                  title={
                                     selectedExistingAgentRows.length > 1 && isSelected
-                                      ? selectedExistingAgentRows
-                                      : [p];
-                                  openLookupLoginPickerPopup(targets);
-                                }}
-                                title={
-                                  selectedExistingAgentRows.length > 1 && isSelected
-                                    ? `선택된 ${selectedExistingAgentRows.length}명의 Agent Login 일괄 분배·수정`
-                                    : '클릭하여 Agent Login 변경 또는 삭제'
-                                }
-                              >
-                                <span className="mono" style={{ fontWeight: p.agentLogin ? 700 : 500 }}>
-                                  {p.agentLogin ? p.agentLogin : loginDirty ? '삭제 예정' : '미지정 (선택)'}
+                                      ? `선택된 ${selectedExistingAgentRows.length}명의 Agent Login 일괄 분배·수정`
+                                      : '클릭하여 Agent Login 변경 또는 삭제'
+                                  }
+                                >
+                                  <span className="mono" style={{ fontWeight: p.agentLogin ? 700 : 500 }}>
+                                    {p.agentLogin ? p.agentLogin : loginDirty ? '삭제 예정' : '미지정 (선택)'}
+                                  </span>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    {loginDirty && (
+                                      <span className="pill warn" style={{ fontSize: 10, padding: '1px 5px' }}>
+                                        {p.agentLogin ? '변경' : '해제'}
+                                      </span>
+                                    )}
+                                    <Grid size={12} style={{ color: 'var(--muted)' }} />
+                                  </span>
+                                </button>
+                              ) : (
+                                <span className={`person-login-badge ${p.agentLogin ? 'has-login' : 'is-empty'}`}>
+                                  <Headphones size={10} />
+                                  {p.agentLogin || '미지정'}
                                 </span>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                  {loginDirty && (
-                                    <span className="pill warn" style={{ fontSize: 10, padding: '1px 5px' }}>
-                                      {p.agentLogin ? '변경' : '해제'}
-                                    </span>
-                                  )}
-                                  <Grid size={12} style={{ color: 'var(--muted)' }} />
-                                </span>
-                              </button>
+                              )
                             ) : (
                               <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>비상담원</span>
                             )}
@@ -2751,7 +3096,17 @@ interface PropertyModalState {
                       <span>
                         {customerName} · {propertyModal.isAgent ? 'Agent 계정' : '일반 Person 계정'}
                       </span>
-                      {propertyModalDirty && (
+                      {!canEditLimited && (
+                        <span className="pill neutral" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                          확인 전용
+                        </span>
+                      )}
+                      {hasTempGrant && (
+                        <span className="pill ok" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                          임시 수정 ({formatCountdown(tempRemainingSec)} · First/User Name만)
+                        </span>
+                      )}
+                      {canEditLimited && propertyModalDirty && (
                         <span className="pill warn" style={{ fontSize: 10.5, padding: '1px 6px' }}>
                           변경 미리보기
                         </span>
@@ -2776,11 +3131,13 @@ interface PropertyModalState {
                       <span className="person-prop-label">First:</span>
                       <div className="person-prop-field-wrap">
                         <input
-                          className={`person-prop-input${firstDirty ? ' is-dirty' : ''}`}
+                          className={`person-prop-input${firstDirty ? ' is-dirty' : ''}${!canEditLimited ? ' is-locked' : ''}`}
+                          readOnly={!canEditLimited}
                           value={propertyModal.firstName}
-                          onChange={(e) =>
-                            setPropertyModal((prev) => (prev ? { ...prev, firstName: e.target.value } : null))
-                          }
+                          onChange={(e) => {
+                            if (!canEditLimited) return;
+                            setPropertyModal((prev) => (prev ? { ...prev, firstName: e.target.value } : null));
+                          }}
                           placeholder="First Name"
                         />
                         {firstDirty && (
@@ -2789,14 +3146,18 @@ interface PropertyModalState {
                       </div>
                     </label>
                     <label className="person-prop-row">
-                      <span className="person-prop-label">Last:</span>
+                      <span className="person-prop-label">
+                        Last:{hasTempGrant && <Lock size={10} style={{ marginLeft: 3, verticalAlign: 'middle', opacity: 0.7 }} />}
+                      </span>
                       <div className="person-prop-field-wrap">
                         <input
-                          className={`person-prop-input${lastDirty ? ' is-dirty' : ''}`}
+                          className={`person-prop-input${lastDirty ? ' is-dirty' : ''}${!canEditStructural ? ' is-locked' : ''}`}
+                          readOnly={!canEditStructural}
                           value={propertyModal.lastName}
-                          onChange={(e) =>
-                            setPropertyModal((prev) => (prev ? { ...prev, lastName: e.target.value } : null))
-                          }
+                          onChange={(e) => {
+                            if (!canEditStructural) return;
+                            setPropertyModal((prev) => (prev ? { ...prev, lastName: e.target.value } : null));
+                          }}
                           placeholder="Last Name"
                         />
                         {lastDirty && (
@@ -2805,14 +3166,18 @@ interface PropertyModalState {
                       </div>
                     </label>
                     <label className="person-prop-row">
-                      <span className="person-prop-label">Employee ID:</span>
+                      <span className="person-prop-label">
+                        Employee ID:{hasTempGrant && <Lock size={10} style={{ marginLeft: 3, verticalAlign: 'middle', opacity: 0.7 }} />}
+                      </span>
                       <div className="person-prop-field-wrap">
                         <input
-                          className={`person-prop-input mono${empDirty ? ' is-dirty' : ''}`}
+                          className={`person-prop-input mono${empDirty ? ' is-dirty' : ''}${!canEditStructural ? ' is-locked' : ''}`}
+                          readOnly={!canEditStructural}
                           value={propertyModal.employeeId}
-                          onChange={(e) =>
-                            setPropertyModal((prev) => (prev ? { ...prev, employeeId: e.target.value } : null))
-                          }
+                          onChange={(e) => {
+                            if (!canEditStructural) return;
+                            setPropertyModal((prev) => (prev ? { ...prev, employeeId: e.target.value } : null));
+                          }}
                           placeholder="Employee ID"
                         />
                         {empDirty && (
@@ -2832,11 +3197,13 @@ interface PropertyModalState {
                       <span className="person-prop-label">User Name:</span>
                       <div className="person-prop-field-wrap">
                         <input
-                          className={`person-prop-input mono${userDirty ? ' is-dirty' : ''}`}
+                          className={`person-prop-input mono${userDirty ? ' is-dirty' : ''}${!canEditLimited ? ' is-locked' : ''}`}
+                          readOnly={!canEditLimited}
                           value={propertyModal.userName}
-                          onChange={(e) =>
-                            setPropertyModal((prev) => (prev ? { ...prev, userName: e.target.value } : null))
-                          }
+                          onChange={(e) => {
+                            if (!canEditLimited) return;
+                            setPropertyModal((prev) => (prev ? { ...prev, userName: e.target.value } : null));
+                          }}
                           placeholder="User Name"
                         />
                         {userDirty && (
@@ -2870,52 +3237,56 @@ interface PropertyModalState {
                             <Headphones size={11} />
                             {propertyModal.agentLogin || (loginDirty ? '해제 예정' : '미지정')}
                           </span>
-                          <button
-                            type="button"
-                            className="btn xs oxe"
-                            onClick={() => {
-                              const baseRow =
-                                existingList.find((r) => r._rowKey === propertyModal.rowKey) ||
-                                existingList.find((r) => r._origUserName === propertyModal.originalUserName);
-                              const draftRow: EditablePersonRow = baseRow
-                                ? {
-                                    ...baseRow,
-                                    employeeId: propertyModal.employeeId,
-                                    userName: propertyModal.userName,
-                                    firstName: propertyModal.firstName,
-                                    lastName: propertyModal.lastName,
-                                    agentLogin: propertyModal.agentLogin,
+                          {canEditStructural && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn xs oxe"
+                                onClick={() => {
+                                  const baseRow =
+                                    existingList.find((r) => r._rowKey === propertyModal.rowKey) ||
+                                    existingList.find((r) => r._origUserName === propertyModal.originalUserName);
+                                  const draftRow: EditablePersonRow = baseRow
+                                    ? {
+                                        ...baseRow,
+                                        employeeId: propertyModal.employeeId,
+                                        userName: propertyModal.userName,
+                                        firstName: propertyModal.firstName,
+                                        lastName: propertyModal.lastName,
+                                        agentLogin: propertyModal.agentLogin,
+                                      }
+                                    : {
+                                        employeeId: propertyModal.employeeId,
+                                        userName: propertyModal.userName,
+                                        firstName: propertyModal.firstName,
+                                        lastName: propertyModal.lastName,
+                                        isAgent: propertyModal.isAgent,
+                                        agentLogin: propertyModal.agentLogin,
+                                        agentLogins: propertyModal.agentLogin ? [propertyModal.agentLogin] : [],
+                                        _rowKey: propertyModal.rowKey,
+                                        _origUserName: propertyModal.originalUserName,
+                                        _origFirstName: propertyModal.origFirstName,
+                                        _origLastName: propertyModal.origLastName,
+                                        _origEmployeeId: propertyModal.originalEmployeeId,
+                                        _origAgentLogin: propertyModal.origAgentLogin,
+                                      };
+                                  openLookupLoginPickerPopup([draftRow], true);
+                                }}
+                              >
+                                <Grid size={11} /> {propertyModal.agentLogin ? '변경' : 'Login 선택'}
+                              </button>
+                              {propertyModal.agentLogin && (
+                                <button
+                                  type="button"
+                                  className="btn xs danger"
+                                  onClick={() =>
+                                    setPropertyModal((prev) => (prev ? { ...prev, agentLogin: '' } : null))
                                   }
-                                : {
-                                    employeeId: propertyModal.employeeId,
-                                    userName: propertyModal.userName,
-                                    firstName: propertyModal.firstName,
-                                    lastName: propertyModal.lastName,
-                                    isAgent: propertyModal.isAgent,
-                                    agentLogin: propertyModal.agentLogin,
-                                    agentLogins: propertyModal.agentLogin ? [propertyModal.agentLogin] : [],
-                                    _rowKey: propertyModal.rowKey,
-                                    _origUserName: propertyModal.originalUserName,
-                                    _origFirstName: propertyModal.origFirstName,
-                                    _origLastName: propertyModal.origLastName,
-                                    _origEmployeeId: propertyModal.originalEmployeeId,
-                                    _origAgentLogin: propertyModal.origAgentLogin,
-                                  };
-                              openLookupLoginPickerPopup([draftRow], true);
-                            }}
-                          >
-                            <Grid size={11} /> {propertyModal.agentLogin ? '변경' : 'Login 선택'}
-                          </button>
-                          {propertyModal.agentLogin && (
-                            <button
-                              type="button"
-                              className="btn xs danger"
-                              onClick={() =>
-                                setPropertyModal((prev) => (prev ? { ...prev, agentLogin: '' } : null))
-                              }
-                            >
-                              해제
-                            </button>
+                                >
+                                  해제
+                                </button>
+                              )}
+                            </>
                           )}
                         </div>
                         {loginDirty && (
@@ -2932,7 +3303,7 @@ interface PropertyModalState {
                   </div>
                 </div>
 
-                {!propertyModalValidation.ok && (
+                {canEditLimited && !propertyModalValidation.ok && (
                   <div className="prov-error-banner" style={{ marginTop: 8 }}>
                     <span>{propertyModalValidation.message}</span>
                   </div>
@@ -2940,37 +3311,70 @@ interface PropertyModalState {
               </div>
 
               <div className="modal-footer">
-                <div style={{ fontSize: 11.5, color: propertyModalDirty ? 'var(--warn-fg, #b45309)' : 'var(--muted)' }}>
-                  {propertyModalDirty
-                    ? "확인 시 미리보기에 반영 · 상단 '변경사항 저장'으로 적용"
-                    : '변경 사항 없음'}
+                <div style={{ fontSize: 11.5, color: propertyModalDirty && canEditLimited ? 'var(--warn-fg, #b45309)' : 'var(--muted)' }}>
+                  {!canEditLimited
+                    ? tempStatus?.pendingRequest
+                      ? '임시 수정 권한 승인 대기 중'
+                      : '확인 전용 (First / User Name 임시 수정 요청 가능)'
+                    : propertyModalDirty
+                      ? "확인 시 미리보기에 반영 · 상단 '변경사항 저장'으로 적용"
+                      : hasTempGrant
+                        ? 'First Name · User Name만 수정 가능 (임시 권한)'
+                        : '변경 사항 없음'}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  {propertyModalDirty && (
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={handleResetPropertyModal}
-                      title="원본 서버 값으로 복원"
-                    >
-                      <RotateCcw size={12} /> 원래대로
-                    </button>
+                  {!canEditLimited ? (
+                    <>
+                      {!tempStatus?.pendingRequest && (
+                        <button
+                          type="button"
+                          className="btn sm oxe"
+                          onClick={() => {
+                            setPropertyModal(null);
+                            setTempReqReason('');
+                            setTempReqModalOpen(true);
+                          }}
+                        >
+                          <KeyRound size={12} /> 수정 임시 권한 요청
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => setPropertyModal(null)}
+                      >
+                        닫기
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {propertyModalDirty && (
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={handleResetPropertyModal}
+                          title="원본 서버 값으로 복원"
+                        >
+                          <RotateCcw size={12} /> 원래대로
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        disabled={!propertyModalValidation.ok}
+                        onClick={handleConfirmPropertyModal}
+                      >
+                        확인
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => setPropertyModal(null)}
+                      >
+                        취소
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    disabled={!propertyModalValidation.ok}
-                    onClick={handleConfirmPropertyModal}
-                  >
-                    확인
-                  </button>
-                  <button
-                    type="button"
-                    className="btn sm"
-                    onClick={() => setPropertyModal(null)}
-                  >
-                    취소
-                  </button>
                 </div>
               </div>
             </div>
@@ -3301,6 +3705,104 @@ interface PropertyModalState {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL 5: Temporary Person Edit Permission Request ==================== */}
+      {tempReqModalOpen && (
+        <div className="modal-backdrop" onClick={() => !tempReqBusy && setTempReqModalOpen(false)}>
+          <div className="modal-card" style={{ width: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <KeyRound size={16} style={{ color: 'var(--oxe)' }} />
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>Person 수정 임시 권한 요청</span>
+              </div>
+              <button
+                type="button"
+                className="btn xs"
+                disabled={tempReqBusy}
+                onClick={() => setTempReqModalOpen(false)}
+              >
+                <X size={12} /> 닫기
+              </button>
+            </div>
+            <form onSubmit={handleSubmitTempRequest}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div
+                  style={{
+                    padding: '9px 11px',
+                    borderRadius: 8,
+                    background: 'var(--surface-alt)',
+                    border: '1px solid var(--border)',
+                    fontSize: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div>
+                    <strong>대상 센터:</strong> {customerName}
+                  </div>
+                  <div>
+                    <strong>허용 수정 항목:</strong>{' '}
+                    <span className="pill ok" style={{ fontSize: 11 }}>First Name · User Name</span>{' '}
+                    <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>(그 외 항목 수정 및 등록/삭제 불가)</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label">희망 사용 시간 (관리자가 최종 승인 시간 결정)</label>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(tempStatus?.durationPresets?.length ? tempStatus.durationPresets : [10, 30, 120]).map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        className={`btn sm ${tempReqMinutes === mins ? 'primary' : ''}`}
+                        onClick={() => setTempReqMinutes(mins)}
+                      >
+                        <Clock size={12} /> {formatPresetDuration(mins)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label">요청 사유 *</label>
+                  <textarea
+                    className="textarea"
+                    rows={3}
+                    value={tempReqReason}
+                    onChange={(e) => setTempReqReason(e.target.value)}
+                    placeholder="예: 신규 입사자 이름 오타(First Name, User Name) 정정 필요"
+                    autoFocus
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  시스템 관리자 승인 즉시 활성화됩니다.
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={tempReqBusy}
+                    onClick={() => setTempReqModalOpen(false)}
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn sm primary"
+                    disabled={tempReqBusy || !tempReqReason.trim()}
+                  >
+                    {tempReqBusy ? <Loader2 size={12} className="spin" /> : <Send size={12} />}
+                    권한 요청 보내기
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}

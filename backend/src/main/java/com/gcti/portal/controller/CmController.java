@@ -39,6 +39,7 @@ import com.gcti.portal.dto.Phase3Dtos.SnapshotDiffResponse;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotListResponse;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreResponse;
+import com.gcti.portal.dto.TempPermissionDtos.TempPermissionRequestDto;
 import com.gcti.portal.psdk.GenesysSessionManager;
 import com.gcti.portal.service.AgentGroupProvisionService;
 import com.gcti.portal.service.AuditService;
@@ -46,11 +47,12 @@ import com.gcti.portal.service.BatchProvisionService;
 import com.gcti.portal.service.CenterProvisionService;
 import com.gcti.portal.ccp.config.CcpProperties;
 import com.gcti.portal.ccp.service.GenesysStatManager;
-import com.gcti.portal.dto.CommonDtos.HealthResponse;
 import com.gcti.portal.service.LookupService;
 import com.gcti.portal.service.PersonProvisionService;
 import com.gcti.portal.service.RbacAndPrefsService;
 import com.gcti.portal.service.SnapshotService;
+import com.gcti.portal.service.TempPermissionService;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -72,6 +74,7 @@ public class CmController {
     private final SnapshotService snapshotService;
     private final AuditService auditService;
     private final RbacAndPrefsService rbac;
+    private final TempPermissionService tempPermService;
 
     public CmController(
             GenesysSessionManager sessionManager,
@@ -84,7 +87,8 @@ public class CmController {
             LookupService lookupService,
             SnapshotService snapshotService,
             AuditService auditService,
-            RbacAndPrefsService rbac) {
+            RbacAndPrefsService rbac,
+            TempPermissionService tempPermService) {
         this.sessionManager = sessionManager;
         this.statManager = statManager;
         this.ccpProps = ccpProps;
@@ -96,6 +100,7 @@ public class CmController {
         this.snapshotService = snapshotService;
         this.auditService = auditService;
         this.rbac = rbac;
+        this.tempPermService = tempPermService;
     }
 
     @GetMapping("/health")
@@ -190,14 +195,27 @@ public class CmController {
 
     @PostMapping("/person/list")
     public PersonManageListResponse listPersons(@RequestBody PersonCustomerRequest req) throws Exception {
-        rbac.requirePermission("person.manage");
+        if (!rbac.hasPermission("person.manage") && !rbac.hasPermission("person.read")) {
+            rbac.requirePermission("person.read");
+        }
         return personService.listPersonsInFolder(req != null ? req.customerName : "");
     }
 
     @PostMapping("/person/update")
     public PersonUpdateSummary updatePersons(@RequestBody PersonManageActionRequest req) throws Exception {
-        rbac.requirePermission("person.manage");
-        return personService.updatePersons(req);
+        if (rbac.hasPermission("person.manage")) {
+            return personService.updatePersons(req, false, null);
+        }
+        if (!rbac.hasPermission("person.read")) {
+            rbac.requirePermission("person.manage");
+        }
+        String customerName = req != null ? req.customerName : "";
+        TempPermissionRequestDto activeGrant =
+                tempPermService.findActiveGrant(auditService.currentUsername(), customerName);
+        if (activeGrant == null) {
+            throw new AccessDeniedException("Person 수정 권한이 없습니다. 관리자에게 임시 수정 권한을 요청해 주세요.");
+        }
+        return personService.updatePersons(req, true, activeGrant);
     }
 
     @PostMapping("/person/delete")

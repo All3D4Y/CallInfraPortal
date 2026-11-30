@@ -25,6 +25,7 @@ import {
   LoginResponse,
   LookupSearchResponse,
   MyPermissionsResponse,
+  MyTempPermissionStatusResponse,
   OxeCheckCmdResponse,
   OxeCheckResponse,
   OxeExecuteRequest,
@@ -51,6 +52,9 @@ import {
   SnapshotMetaDto,
   SnapshotRestoreResponse,
   StatServerHealthDto,
+  TempPermPendingCountResponse,
+  TempPermissionAdminListResponse,
+  TempPermissionRequestDto,
   UnusedResourceConnectorsResponse,
   UserInfo,
 } from '../types/portal';
@@ -162,6 +166,7 @@ export const api = {
     role: string;
     assignedCustomers?: string[];
     restrictToAssigned?: boolean;
+    allowAgentGroup?: boolean;
   }) => requestJson<UserInfo>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (
     id: number,
@@ -172,6 +177,7 @@ export const api = {
       resetPassword?: string;
       assignedCustomers?: string[];
       restrictToAssigned?: boolean;
+      allowAgentGroup?: boolean;
     }
   ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
@@ -456,6 +462,68 @@ export const api = {
     }),
   getResourceConnectors: () =>
     requestJson<UnusedResourceConnectorsResponse>('/api/resources/connectors'),
+
+  // Temporary Person Edit Permissions (Staff request & Admin/Operator grant)
+  getTempPermPresets: () => requestJson<number[]>('/api/temp-permissions/presets'),
+  updateTempPermPresets: (durationPresets: number[]) =>
+    requestJson<number[]>('/api/temp-permissions/presets', {
+      method: 'PUT',
+      body: JSON.stringify({ durationPresets }),
+    }),
+  getTempPermMyStatus: (customerName: string) =>
+    requestJson<MyTempPermissionStatusResponse>(
+      `/api/temp-permissions/my-status?customerName=${encodeURIComponent(customerName)}`
+    ),
+  createTempPermRequest: (payload: {
+    customerName: string;
+    reason: string;
+    requestedMinutes?: number;
+  }) =>
+    requestJson<TempPermissionRequestDto>('/api/temp-permissions/requests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  cancelTempPermRequest: (id: number) =>
+    requestJson<TempPermissionRequestDto>(`/api/temp-permissions/requests/${id}/cancel`, {
+      method: 'POST',
+    }),
+  getTempPermPendingCount: () =>
+    requestJson<TempPermPendingCountResponse>('/api/temp-permissions/pending-count'),
+  listTempPermRequests: () =>
+    requestJson<TempPermissionAdminListResponse>('/api/temp-permissions/requests'),
+  approveTempPermRequest: (id: number, payload: { durationMinutes: number; reviewNote?: string }) =>
+    requestJson<TempPermissionRequestDto>(`/api/temp-permissions/requests/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  rejectTempPermRequest: (id: number, reviewNote?: string) =>
+    requestJson<TempPermissionRequestDto>(`/api/temp-permissions/requests/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewNote: reviewNote || '' }),
+    }),
+  modifyTempPermDuration: (
+    id: number,
+    payload: { durationMinutes: number; mode?: 'SET_FROM_NOW' | 'EXTEND'; reviewNote?: string }
+  ) =>
+    requestJson<TempPermissionRequestDto>(`/api/temp-permissions/requests/${id}/duration`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  revokeTempPermRequest: (id: number, reviewNote?: string) =>
+    requestJson<TempPermissionRequestDto>(`/api/temp-permissions/requests/${id}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewNote: reviewNote || '' }),
+    }),
+  directGrantTempPerm: (payload: {
+    targetUsername: string;
+    customerName: string;
+    durationMinutes: number;
+    reason?: string;
+  }) =>
+    requestJson<TempPermissionRequestDto>('/api/temp-permissions/direct-grant', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Real-time CCP (Stat Server)
   getCcpSummary: () => requestJson<CcpSummaryResponse>('/api/ccp/summary'),

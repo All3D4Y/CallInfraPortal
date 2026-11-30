@@ -17,6 +17,7 @@ public class AuthDtos {
         public boolean isActive;
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
+        public boolean allowAgentGroup;
         public String lastLoginAt;
         public String createdAt;
     }
@@ -38,6 +39,7 @@ public class AuthDtos {
         public String role = "OPERATOR";
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
+        public Boolean allowAgentGroup;
     }
 
     public static class UpdateUserRequest {
@@ -47,5 +49,6 @@ public class AuthDtos {
         public String resetPassword;
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
+        public Boolean allowAgentGroup;
     }
 }
