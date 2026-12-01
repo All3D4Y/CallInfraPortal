@@ -375,7 +375,6 @@ export const ProvisionPage: React.FC<Props> = ({
   const [delCmDoneSummary, setDelCmDoneSummary] = useState<string | null>(null);
   const [delPbxDoneSummary, setDelPbxDoneSummary] = useState<string | null>(null);
   const [manualDeleteScript, setManualDeleteScript] = useState('');
-  const [quickIntent, setQuickIntent] = useState<'create' | 'delete' | 'lookup' | null>(null);
 
   const pendingPrefillRef = useRef<ProvisionPrefill | null>(null);
   const numberInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -441,17 +440,15 @@ export const ProvisionPage: React.FC<Props> = ({
 
   const handleReturnToCenterPicker = () => {
     setUnifiedRaw('');
-    setQuickIntent(null);
     resetWorkflowState();
     if (allowedCustomers.length !== 1) {
       setSelectedCustomerName('');
     }
   };
 
-  const handleContinueSameCenter = (intent: 'create' | 'delete' | 'lookup' | null = null) => {
+  const handleContinueSameCenter = () => {
     setUnifiedRaw('');
     resetWorkflowState();
-    setQuickIntent(intent);
     requestAnimationFrame(() => {
       numberInputRef.current?.focus();
     });
@@ -466,13 +463,11 @@ export const ProvisionPage: React.FC<Props> = ({
     if (merged) setUnifiedRaw(merged);
     if (prefill.entityNo !== undefined) setEntityNo(prefill.entityNo);
     if (prefill.agentPg !== undefined) setAgentPg(prefill.agentPg);
-    setQuickIntent(null);
     resetWorkflowState();
   }, [prefill]);
 
   // Sync preset & reset flow when center changes
   useEffect(() => {
-    setQuickIntent(null);
     resetWorkflowState();
     if (!selectedCustomer) {
       setPresetIdx('');
@@ -571,7 +566,6 @@ export const ProvisionPage: React.FC<Props> = ({
   // ==================== Button 1: 조회하기 ====================
   const handleStartLookup = async () => {
     if (!selectedCustomer || !parsed.ok) return;
-    setQuickIntent(null);
     resetWorkflowState();
     setFlow('lookup');
     setBusy(true);
@@ -595,7 +589,6 @@ export const ProvisionPage: React.FC<Props> = ({
   // ==================== Button 2: 생성하기 ====================
   const handleStartCreate = async () => {
     if (!selectedCustomer || !parsed.ok || !canWrite) return;
-    setQuickIntent(null);
     resetWorkflowState();
     setFlow('create');
     setBusy(true);
@@ -857,7 +850,6 @@ export const ProvisionPage: React.FC<Props> = ({
   // ==================== Button 3: 삭제하기 ====================
   const handleStartDelete = async () => {
     if (!selectedCustomer || !parsed.ok || !canWrite) return;
-    setQuickIntent(null);
     resetWorkflowState();
     setFlow('delete');
     setBusy(true);
@@ -1277,6 +1269,8 @@ export const ProvisionPage: React.FC<Props> = ({
   );
 
   const renderStepper = () => {
+    if (!selectedCustomer) return null;
+
     interface StepperItem {
       step: string;
       label: string;
@@ -1285,58 +1279,41 @@ export const ProvisionPage: React.FC<Props> = ({
       onClick?: () => void;
     }
 
-    const canBackToCenter = Boolean(selectedCustomer) && allowedCustomers.length > 1 && !busy;
-    const canBackToInput = Boolean(selectedCustomer) && flow !== 'input' && !busy;
-    const backToCenter = canBackToCenter ? handleReturnToCenterPicker : undefined;
-    const backToInput = canBackToInput
-      ? () => {
-          setQuickIntent(null);
-          resetWorkflowState();
-        }
-      : undefined;
+    const canBackToInput = flow !== 'input' && !busy;
+    const backToInput = canBackToInput ? resetWorkflowState : undefined;
 
     let items: StepperItem[];
-    if (!selectedCustomer) {
+    if (flow === 'input') {
       items = [
-        { step: 'Step 1', label: '센터 선택', status: 'active' },
-        { step: 'Step 2', label: '번호 입력', status: 'pending' },
-        { step: 'Step 3', label: '조회 · 생성 · 삭제', status: 'pending' },
-      ];
-    } else if (flow === 'input') {
-      items = [
-        { step: 'Step 1', label: '센터 선택', status: 'done', onClick: backToCenter },
-        { step: 'Step 2', label: '번호 입력', status: 'active' },
-        { step: 'Step 3', label: '조회 · 생성 · 삭제', status: 'pending' },
+        { step: 'Step 1', label: '번호 입력', status: 'active' },
+        { step: 'Step 2', label: '조회 · 생성 · 삭제', status: 'pending' },
       ];
     } else if (flow === 'lookup') {
       items = [
-        { step: 'Step 1', label: '센터 선택', status: 'done', onClick: backToCenter },
-        { step: 'Step 2', label: '번호 입력', status: 'done', onClick: backToInput },
-        { step: 'Step 3', label: '통합 조회', status: busy ? 'active' : 'done' },
+        { step: 'Step 1', label: '번호 입력', status: 'done', onClick: backToInput },
+        { step: 'Step 2', label: '통합 조회', status: busy ? 'active' : 'done' },
       ];
     } else if (flow === 'create') {
       items = [
-        { step: 'Step 1', label: '센터 선택', status: 'done', onClick: backToCenter },
-        { step: 'Step 2', label: '번호 입력', status: 'done', onClick: backToInput },
-        { step: 'Step 3', label: 'PBX 생성', status: pbxDoneSummary ? 'done' : 'active' },
+        { step: 'Step 1', label: '번호 입력', status: 'done', onClick: backToInput },
+        { step: 'Step 2', label: 'PBX 생성', status: pbxDoneSummary ? 'done' : 'active' },
         {
-          step: 'Step 4',
+          step: 'Step 3',
           label: 'Config 생성',
           status: cmDoneSummary ? 'done' : pbxDoneSummary ? 'active' : 'pending',
         },
       ];
     } else {
       items = [
-        { step: 'Step 1', label: '센터 선택', status: 'done', onClick: backToCenter },
-        { step: 'Step 2', label: '번호 입력', status: 'done', onClick: backToInput },
+        { step: 'Step 1', label: '번호 입력', status: 'done', onClick: backToInput },
         {
-          step: 'Step 3',
+          step: 'Step 2',
           label: 'Config 삭제',
           status: delCmDoneSummary ? 'done' : 'active',
           isDelete: true,
         },
         {
-          step: 'Step 4',
+          step: 'Step 3',
           label: 'PBX 삭제',
           status: delPbxDoneSummary ? 'done' : delCmDoneSummary ? 'active' : 'pending',
           isDelete: true,
@@ -1397,40 +1374,21 @@ export const ProvisionPage: React.FC<Props> = ({
     );
   };
 
-  const renderCompletionActions = () => (
+  const renderBottomActions = (includeContinue: boolean) => (
     <div className="prov-home-action-row">
-      {canWrite ? (
-        <>
-          <button
-            type="button"
-            className="btn primary prov-home-btn"
-            onClick={() => handleContinueSameCenter('create')}
-            title="현재 센터를 그대로 두고 새 번호 생성 시작"
-          >
-            <Play size={13} /> 이 센터 · 추가 생성
-          </button>
-          <button
-            type="button"
-            className="btn danger prov-home-btn"
-            onClick={() => handleContinueSameCenter('delete')}
-            title="현재 센터를 그대로 두고 새 번호 삭제 시작"
-          >
-            <Trash2 size={13} /> 이 센터 · 추가 삭제
-          </button>
-        </>
-      ) : (
+      {includeContinue && (
         <button
           type="button"
           className="btn primary prov-home-btn"
-          onClick={() => handleContinueSameCenter('lookup')}
-          title="현재 센터를 그대로 두고 새 번호 조회 시작"
+          onClick={handleContinueSameCenter}
+          title="현재 센터를 유지한 채 새 번호 입력으로 돌아가기"
         >
-          <Search size={13} /> 이 센터 · 추가 조회
+          <Play size={13} /> 계속하기
         </button>
       )}
       <button
         type="button"
-        className="btn prov-home-btn"
+        className={`btn${includeContinue ? '' : ' primary'} prov-home-btn`}
         onClick={handleReturnToCenterPicker}
         title={allowedCustomers.length > 1 ? '센터 선택 화면으로 돌아가기' : '입력 초기화 후 처음으로'}
       >
@@ -1475,47 +1433,25 @@ export const ProvisionPage: React.FC<Props> = ({
 
       {/* Main Content */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
-        {renderStepper()}
-
         {!selectedCustomer ? (
-          /* STEP 1: Minimal Spotlight Center Picker */
-          <div className="prov-center-stage">
-            <CenterSpotlightPicker
-              customers={allowedCustomers}
-              onSelect={setSelectedCustomerName}
-              stepLabel="Step 1"
-            />
-          </div>
+          /* Minimal Spotlight Center Picker */
+          <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCustomerName} />
         ) : (
           <div className={`prov-flow-stack${isFlowCompleted ? ' is-completed' : ''}`}>
+            {renderStepper()}
 
-            {/* STEP 2: Number Input (Editable in 'input' flow -> Compact numbers-only bar once advanced) */}
+            {/* STEP 1: Number Input (Editable in 'input' flow -> Compact numbers-only bar once advanced) */}
             {flow === 'input' ? (
               <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
-                    <span className="prov-step-badge is-active">Step 2</span>
+                    <span className="prov-step-badge is-active">Step 1</span>
                     <span className="block-title">내선 · CTI 번호 입력</span>
                   </div>
                   <span className="block-subtitle">
                     3XXXX = 내선 · 7XXXX = CTI ID 자동 인식 (공백 · 줄바꿈 · 쉼표 구분, 범위 ~)
                   </span>
                 </div>
-
-                {quickIntent && (
-                  <div className={`prov-quick-banner${quickIntent === 'delete' ? ' is-del' : ''}`}>
-                    <span>
-                      {quickIntent === 'create'
-                        ? `현재 센터(${selectedCustomer.name}) 유지 중 · 새로 생성할 번호를 입력한 뒤 [생성하기]를 눌러주세요.`
-                        : quickIntent === 'delete'
-                        ? `현재 센터(${selectedCustomer.name}) 유지 중 · 삭제할 번호를 입력한 뒤 [삭제하기]를 눌러주세요.`
-                        : `현재 센터(${selectedCustomer.name}) 유지 중 · 조회할 번호를 입력하세요.`}
-                    </span>
-                    <button type="button" className="btn xs" onClick={() => setQuickIntent(null)}>
-                      닫기
-                    </button>
-                  </div>
-                )}
 
                 <textarea
                   ref={numberInputRef}
@@ -1602,7 +1538,7 @@ export const ProvisionPage: React.FC<Props> = ({
               /* Compact Numbers-Only Read-Only Strip when flow > 'input' */
               <div className={`prov-frozen-bar${isFlowCompleted ? ' is-centered' : ''}`}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span className="prov-step-badge is-done">Step 2</span>
+                  <span className="prov-step-badge is-done">Step 1</span>
                   <span className={`pill ${flow === 'delete' ? 'err' : flow === 'create' ? 'oxe' : 'neutral'}`}>
                     {flow === 'lookup' ? '조회' : flow === 'create' ? '생성' : '삭제'}
                   </span>
@@ -1636,13 +1572,13 @@ export const ProvisionPage: React.FC<Props> = ({
               <>
                 {renderFlowConnector(busy ? 'running' : 'settled')}
                 {busy ? (
-                  renderBusyCard('Step 3')
+                  renderBusyCard('Step 2')
                 ) : (
                   <>
                     <div className="card prov-step-card is-wide is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
-                    <span className="prov-step-badge is-done">Step 3</span>
+                    <span className="prov-step-badge is-done">Step 2</span>
                     <Search size={15} style={{ color: 'var(--primary)' }} />
                     <span className="block-title">통합 조회 결과</span>
                   </div>
@@ -1754,20 +1690,20 @@ export const ProvisionPage: React.FC<Props> = ({
                 {pbxDoneSummary ? (
                   <div className="prov-trail-done">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                      <span className="prov-step-badge is-done">Step 3</span>
+                      <span className="prov-step-badge is-done">Step 2</span>
                       <CheckCircle2 size={16} />
                       <span>PBX 생성 완료</span>
                       <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({pbxDoneSummary})</span>
                     </div>
                   </div>
                 ) : busy ? (
-                  renderBusyCard('Step 3')
+                  renderBusyCard('Step 2')
                 ) : (
                   !dupModalConflicts && (
                     <div className="card prov-step-card is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <div className="block-header" style={{ marginBottom: 0 }}>
                         <div className="block-title-group">
-                          <span className="prov-step-badge is-active">Step 3</span>
+                          <span className="prov-step-badge is-active">Step 2</span>
                           <Terminal size={15} />
                           <span className="block-title">PBX 먼저 생성</span>
                         </div>
@@ -1867,19 +1803,19 @@ export const ProvisionPage: React.FC<Props> = ({
                     {cmDoneSummary ? (
                       <div className="prov-trail-done">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                          <span className="prov-step-badge is-done">Step 4</span>
+                          <span className="prov-step-badge is-done">Step 3</span>
                           <CheckCircle2 size={16} />
                           <span>Genesys Config 생성 완료</span>
                           <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({cmDoneSummary})</span>
                         </div>
                       </div>
                     ) : busy ? (
-                      renderBusyCard('Step 4')
+                      renderBusyCard('Step 3')
                     ) : (
                       <div className="card prov-step-card is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         <div className="block-header" style={{ marginBottom: 0 }}>
                           <div className="block-title-group">
-                            <span className="prov-step-badge is-active">Step 4</span>
+                            <span className="prov-step-badge is-active">Step 3</span>
                             <span className="block-title">Genesys Config 생성</span>
                           </div>
                           <span className="block-subtitle">클릭 또는 드래그로 생성할 항목을 토글하세요</span>
@@ -1960,7 +1896,7 @@ export const ProvisionPage: React.FC<Props> = ({
                 {!deleteReady ? (
                   <>
                     {renderFlowConnector('running')}
-                    {renderBusyCard('Step 3')}
+                    {renderBusyCard('Step 2')}
                   </>
                 ) : (
                   <>
@@ -1970,7 +1906,7 @@ export const ProvisionPage: React.FC<Props> = ({
                       <>
                         <div className="prov-trail-done del">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                            <span className="prov-step-badge is-del-done">Step 3</span>
+                            <span className="prov-step-badge is-del-done">Step 2</span>
                             <CheckCircle2 size={16} />
                             <span>Genesys Config 4종 삭제 완료</span>
                             <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delCmDoneSummary})</span>
@@ -1983,20 +1919,20 @@ export const ProvisionPage: React.FC<Props> = ({
                     {delPbxDoneSummary ? (
                       <div className="prov-trail-done del">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-                          <span className="prov-step-badge is-del-done">Step 4</span>
+                          <span className="prov-step-badge is-del-done">Step 3</span>
                           <CheckCircle2 size={16} />
                           <span>PBX (OXE) 삭제 완료</span>
                           <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>({delPbxDoneSummary})</span>
                         </div>
                       </div>
                     ) : busy ? (
-                      renderBusyCard(delCmDoneSummary ? 'Step 4' : 'Step 3')
+                      renderBusyCard(delCmDoneSummary ? 'Step 3' : 'Step 2')
                     ) : (
                       <div className="card prov-step-card is-wide is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div className="block-header" style={{ marginBottom: 0 }}>
                       <div className="block-title-group">
                         <span className="prov-step-badge is-active is-del">
-                          {delCmDoneSummary ? 'Step 4' : 'Step 3'}
+                          {delCmDoneSummary ? 'Step 3' : 'Step 2'}
                         </span>
                         <Trash2 size={15} style={{ color: 'var(--err-fg)' }} />
                         <span className="block-title">
@@ -2178,7 +2114,7 @@ export const ProvisionPage: React.FC<Props> = ({
               </>
             )}
 
-            {!busy && (flow === 'lookup' || isFlowCompleted) && renderCompletionActions()}
+            {!busy && (flow === 'lookup' || isFlowCompleted) && renderBottomActions(isFlowCompleted)}
 
             {/* Compact Config Execution Failures Table if any failure happened */}
             {cmActionResults.some((r) => (r.status || '').toUpperCase() === 'FAILED') && (

@@ -8,7 +8,6 @@ interface Props {
   onSelect: (customerName: string) => void;
   title?: string;
   placeholder?: string;
-  stepLabel?: string;
 }
 
 export const CenterSpotlightPicker: React.FC<Props> = ({
@@ -16,7 +15,6 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
   onSelect,
   title = '센터를 선택하세요',
   placeholder = '센터명 또는 층/위치 검색 (예: GS네트웍스, LGEIT, 25층)...',
-  stepLabel,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
@@ -61,7 +59,6 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
   return (
     <div className="center-hero-wrap">
       <div className="center-hero-inner">
-        {stepLabel && <span className="prov-step-badge is-active center-hero-step">{stepLabel}</span>}
         <h2 className="center-hero-title">{title}</h2>
 
         <div className="center-hero-anchor">

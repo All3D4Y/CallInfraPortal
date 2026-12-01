@@ -2474,20 +2474,10 @@ th.ccp-preview-col-off {
 }
 
 .prov-flow-stack.is-completed {
-  max-width: 580px;
+  max-width: 560px;
 }
 
 /* ==================== Provisioning Stepper & Step Badges ==================== */
-.prov-center-stage .center-hero-wrap {
-  min-height: auto;
-  padding-top: clamp(48px, 13vh, 128px);
-  padding-bottom: 40px;
-}
-
-.center-hero-step {
-  margin-bottom: 12px;
-}
-
 .prov-stepper {
   max-width: 720px;
   width: 100%;
@@ -2607,27 +2597,6 @@ th.ccp-preview-col-off {
 }
 
 .prov-step-badge.is-del-done {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  border-color: var(--warn-border);
-}
-
-.prov-quick-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  border-radius: 9px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--chip-bg);
-  color: var(--chip-fg);
-  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
-}
-
-.prov-quick-banner.is-del {
   background: var(--warn-bg);
   color: var(--warn-fg);
   border-color: var(--warn-border);
