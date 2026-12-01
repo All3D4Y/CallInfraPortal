@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Cpu,
   History,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   LucideIcon,
@@ -19,7 +21,6 @@ import {
   ShieldCheck,
   Sun,
   Table2,
-  User,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -344,44 +345,55 @@ export const PortalShell: React.FC = () => {
     };
   }, [accountMenuOpen]);
 
+  const userInitial = (user?.displayName || user?.username || 'U').trim().charAt(0).toUpperCase();
+  const navToneForGroup = (title: string) => {
+    if (title.includes('홈')) return 'tone-indigo';
+    if (title.includes('프로비저닝')) return 'tone-violet';
+    if (title.includes('센터')) return 'tone-cyan';
+    if (title.includes('점검')) return 'tone-amber';
+    return 'tone-coral';
+  };
+
   return (
     <div className="portal-shell">
-      {/* COMPACT INTEGRATED TOP BAR */}
-      <header className="portal-header">
-        <div
-          style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-          onClick={() => switchTab('dashboard')}
-        >
-          <div
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: 6,
-              background: 'var(--primary)',
-              color: 'var(--primary-fg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: 11,
-            }}
+      {/* WIDER SIDEBAR WITH INTEGRATED BRAND HEADER */}
+      <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
+        <div className="portal-sidebar-brand-row">
+          <button
+            type="button"
+            className="portal-brand-btn"
+            onClick={() => switchTab('dashboard')}
+            title="Call Infra Portal 대시보드로 이동"
           >
-            CI
-          </div>
-          <span style={{ fontWeight: 800, fontSize: 13.5 }}>Call Infra Portal</span>
-          <span style={{ fontSize: 11, color: 'var(--muted)' }}>v1.0.0</span>
-        </div>
-      </header>
+            <span className="portal-brand-mark">
+              <Layers size={18} strokeWidth={2.3} />
+            </span>
+            {!sidebarCollapsed && (
+              <span className="portal-brand-text">
+                <span className="portal-brand-name">Call Infra Portal</span>
+                <span className="portal-brand-sub">Genesys · OXE Unified</span>
+              </span>
+            )}
+          </button>
 
-      {/* BODY */}
-      <div className="portal-main-row">
-        <aside className={`portal-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
-          <div className="portal-sidebar-nav">
-            {visibleGroups.map((grp) => (
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              className="portal-collapse-icon-btn"
+              onClick={handleToggleSidebar}
+              title="사이드바 접기"
+            >
+              <PanelLeftClose size={15} />
+            </button>
+          )}
+        </div>
+
+        <div className="portal-sidebar-nav">
+          {visibleGroups.map((grp) => {
+            const tone = navToneForGroup(grp.title);
+            return (
               <div className="sidebar-group" key={grp.title}>
-                {!sidebarCollapsed && (
-                  <div className="sidebar-group-label">{grp.title}</div>
-                )}
+                {!sidebarCollapsed && <div className="sidebar-group-label">{grp.title}</div>}
                 <div className="sidebar-group-items">
                   {grp.items.map((item) => {
                     const Icon = item.icon;
@@ -393,183 +405,147 @@ export const PortalShell: React.FC = () => {
                         onClick={() => handleSidebarClick(item.id)}
                         title={item.label}
                       >
-                        <Icon size={16} />
-                        {!sidebarCollapsed && <span>{item.label}</span>}
+                        <span className={`nav-icon-badge ${tone}`}>
+                          <Icon size={15} strokeWidth={2.1} />
+                        </span>
+                        {!sidebarCollapsed && <span className="nav-item-label">{item.label}</span>}
                         {!sidebarCollapsed && item.id === 'admin-requests' && pendingTempCount > 0 && (
                           <span className="nav-pending-badge">{pendingTempCount}</span>
                         )}
+                        {!sidebarCollapsed && <ChevronRight size={13} className="nav-chevron" />}
                       </button>
                     );
                   })}
                 </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
+        </div>
 
-          <div className="portal-sidebar-footer">
-            <div className="portal-sidebar-utility-row">
-              <div ref={accountMenuRef} style={{ position: 'relative', flex: sidebarCollapsed ? undefined : 1, minWidth: 0 }}>
+        <div className="portal-sidebar-footer">
+          <div ref={accountMenuRef} className="portal-account-wrap">
+            <button
+              type="button"
+              className={`portal-user-card${accountMenuOpen ? ' is-open' : ''}`}
+              onClick={() => setAccountMenuOpen((v) => !v)}
+              title={
+                sidebarCollapsed
+                  ? `${user?.displayName || user?.username} · 계정 메뉴`
+                  : '계정 · 개인 설정 · 로그아웃'
+              }
+            >
+              <span className="portal-user-avatar">{userInitial}</span>
+              {!sidebarCollapsed && (
+                <>
+                  <span className="portal-user-meta">
+                    <span className="portal-user-name">{user?.displayName || user?.username}</span>
+                    <span className="portal-user-role">
+                      {user?.role === 'ADMIN'
+                        ? '시스템 관리자'
+                        : user?.centerScoped && user?.assignedCustomers?.length
+                          ? user.assignedCustomers[0]
+                          : user?.role || 'OPERATOR'}
+                    </span>
+                  </span>
+                  {accountMenuOpen ? (
+                    <ChevronDown size={14} className="portal-user-caret" />
+                  ) : (
+                    <ChevronUp size={14} className="portal-user-caret" />
+                  )}
+                </>
+              )}
+            </button>
+
+            {accountMenuOpen && (
+              <div
+                className="card portal-account-popover"
+                style={
+                  sidebarCollapsed
+                    ? { left: 'calc(100% + 12px)', bottom: 0 }
+                    : { left: 0, bottom: 'calc(100% + 8px)' }
+                }
+              >
+                <div className="portal-account-popover-head">
+                  <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                    {user?.displayName || user?.username} ({user?.username})
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                    {user?.username === 'admin' || user?.role === 'ADMIN'
+                      ? '시스템 관리자 (슈퍼계정)'
+                      : `소속: ${
+                          user?.affiliationMajorName && user?.affiliationSubName
+                            ? `${user.affiliationMajorName} · ${user.affiliationSubName}`
+                            : user?.role || '미지정'
+                        }${
+                          user?.centerScoped && user?.assignedCustomers?.length
+                            ? ` · 담당: ${user.assignedCustomers.join(', ')}`
+                            : ''
+                        }`}
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  className="btn sm"
-                  style={{
-                    width: '100%',
-                    height: 30,
-                    padding: sidebarCollapsed ? 0 : '0 8px',
-                    justifyContent: sidebarCollapsed ? 'center' : 'space-between',
-                    gap: 6,
-                    background: accountMenuOpen ? 'var(--chip-bg)' : 'var(--surface-alt)',
-                    borderColor: accountMenuOpen ? 'var(--primary)' : 'var(--border)',
+                  className="btn sm portal-popover-item"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setSettingsOpen(true);
                   }}
-                  onClick={() => setAccountMenuOpen((v) => !v)}
-                  title={
-                    sidebarCollapsed
-                      ? `${user?.displayName || user?.username} · 계정 메뉴`
-                      : '계정 · 개인 설정 메뉴'
-                  }
                 >
-                  {sidebarCollapsed ? (
-                    <User size={15} />
-                  ) : (
-                    <>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          minWidth: 0,
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <User size={13} style={{ flexShrink: 0, color: 'var(--muted)' }} />
-                        <span
-                          style={{
-                            fontWeight: 700,
-                            fontSize: 12,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {user?.displayName || user?.username}
-                        </span>
-                      </span>
-                      {accountMenuOpen ? (
-                        <ChevronDown size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-                      ) : (
-                        <ChevronUp size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-                      )}
-                    </>
-                  )}
+                  <Settings size={13} />
+                  <span>개인 설정</span>
                 </button>
 
-                {accountMenuOpen && (
-                  <div
-                    className="card"
-                    style={{
-                      position: 'absolute',
-                      ...(sidebarCollapsed
-                        ? { left: 'calc(100% + 10px)', bottom: 0 }
-                        : { left: 0, bottom: 'calc(100% + 6px)' }),
-                      width: 215,
-                      zIndex: 120,
-                      padding: 6,
-                      boxShadow: '0 12px 28px rgba(0, 0, 0, 0.28)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 3,
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: '6px 8px',
-                        borderBottom: '1px solid var(--border)',
-                        marginBottom: 3,
-                        fontSize: 11.5,
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, color: 'var(--text)' }}>
-                        {user?.displayName || user?.username} ({user?.username})
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                        {user?.username === 'admin' || user?.role === 'ADMIN'
-                          ? '시스템 관리자 (슈퍼계정)'
-                          : `소속: ${
-                              user?.affiliationMajorName && user?.affiliationSubName
-                                ? `${user.affiliationMajorName} · ${user.affiliationSubName}`
-                                : user?.role || '미지정'
-                            }${
-                              user?.centerScoped && user?.assignedCustomers?.length
-                                ? ` · 담당: ${user.assignedCustomers.join(', ')}`
-                                : ''
-                            }`}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="btn sm"
-                      style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent' }}
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      <Settings size={13} />
-                      <span>개인 설정</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn sm"
-                      style={{
-                        justifyContent: 'flex-start',
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--err-fg)',
-                      }}
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        logout();
-                      }}
-                    >
-                      <LogOut size={13} />
-                      <span>로그아웃</span>
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  className="btn sm portal-popover-item is-danger"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    logout();
+                  }}
+                >
+                  <LogOut size={13} />
+                  <span>로그아웃</span>
+                </button>
               </div>
+            )}
+          </div>
 
+          <div className="portal-sidebar-utility-row">
+            {sidebarCollapsed && (
               <button
                 type="button"
-                className="btn sm"
-                style={{
-                  width: sidebarCollapsed ? '100%' : 30,
-                  height: 30,
-                  padding: 0,
-                  flexShrink: 0,
-                }}
-                onClick={toggleLightDark}
-                title={isDark ? '라이트 테마로 전환' : '다크 테마로 전환'}
+                className="btn sm portal-util-btn"
+                onClick={handleToggleSidebar}
+                title="사이드바 펼치기"
               >
-                {isDark ? <Sun size={14} /> : <Moon size={14} />}
+                <PanelLeftOpen size={14} />
               </button>
-            </div>
-
+            )}
             <button
-              className="btn sm"
-              style={{ width: '100%' }}
-              onClick={handleToggleSidebar}
-              title={sidebarCollapsed ? '메뉴 펼치기' : '메뉴 접기'}
+              type="button"
+              className="btn sm portal-util-btn"
+              onClick={() => setSettingsOpen(true)}
+              title="개인 설정 · 테마"
             >
-              {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-              {!sidebarCollapsed && <span>메뉴 접기</span>}
+              <Settings size={14} />
+              {!sidebarCollapsed && <span>설정</span>}
+            </button>
+            <button
+              type="button"
+              className="btn sm portal-util-btn"
+              onClick={toggleLightDark}
+              title={isDark ? '라이트 테마로 전환' : '다크 테마로 전환'}
+            >
+              {isDark ? <Sun size={14} /> : <Moon size={14} />}
+              {!sidebarCollapsed && <span>{isDark ? '라이트' : '다크'}</span>}
             </button>
           </div>
-        </aside>
+        </div>
+      </aside>
 
-        {/* Keep-alive Workspace Panels */}
-        <main className="portal-workspace">
+      {/* Keep-alive Workspace Panels */}
+      <main className="portal-workspace">
           {visitedTabs.dashboard && hasPerm('dashboard') && (
             <div style={{ display: activeTab === 'dashboard' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <DashboardPage
@@ -693,7 +669,6 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
         </main>
-      </div>
 
       {/* Modals */}
       <SettingsModal

@@ -7,8 +7,8 @@ export interface ThemeOption {
 }
 
 export const PORTAL_THEMES: ThemeOption[] = [
-  { id: 'antigravity-light', label: 'Antigravity Light (기본)', isDark: false },
-  { id: 'antigravity-dark', label: 'Antigravity Dark', isDark: true },
+  { id: 'antigravity-light', label: 'Soft Violet Light (기본)', isDark: false },
+  { id: 'antigravity-dark', label: 'Soft Violet Dark', isDark: true },
   { id: 'vscode-light', label: 'VS Code Light', isDark: false },
   { id: 'vscode-dark', label: 'VS Code Dark+', isDark: true },
   { id: 'github-dark', label: 'GitHub Dark', isDark: true },

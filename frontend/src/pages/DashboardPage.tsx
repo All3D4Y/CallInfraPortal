@@ -367,7 +367,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <LayoutDashboard size={14} style={{ color: 'var(--primary)' }} />
+                <span className="dash-card-icon is-indigo">
+                  <LayoutDashboard size={14} />
+                </span>
                 실시간 운영 현황
               </span>
               <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'neutral'}`}>
@@ -445,7 +447,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <ShieldCheck size={14} style={{ color: 'var(--primary)' }} />
+                <span className="dash-card-icon is-violet">
+                  <ShieldCheck size={14} />
+                </span>
                 주요 바로가기
               </span>
               <span className="chip">{shortcutItems.length}개 기능</span>
@@ -491,7 +495,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <ScrollText size={14} style={{ color: 'var(--primary)' }} />
+                <span className="dash-card-icon is-amber">
+                  <ScrollText size={14} />
+                </span>
                 최근 운영 이력
               </span>
               <button type="button" className="dash-expand-btn" onClick={() => onNavigate('audit')}>
@@ -505,23 +511,20 @@ export const DashboardPage: React.FC<Props> = ({
                 <span className="dash-stat-label">최근 기록된 감사 이력이 없습니다.</span>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <div className="dash-audit-list">
                 {visibleAudits.map((a) => (
-                  <div
-                    key={a.id}
-                    className="dash-stat-box"
-                    style={{ padding: '9px 12px', gap: 2 }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                  <div key={a.id} className="dash-audit-row">
+                    <div className="dash-audit-row-top">
+                      <span className="dash-audit-icon">
+                        <ScrollText size={12} />
+                      </span>
+                      <span className="dash-audit-title">
                         {a.action} {a.target} ({a.operatorUsername})
                       </span>
-                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)', flexShrink: 0 }}>
-                        {a.createdAt}
-                      </span>
+                      <span className="mono dash-audit-time">{a.createdAt}</span>
                     </div>
                     {expanded && a.detail && (
-                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{a.detail}</div>
+                      <div className="dash-audit-detail">{a.detail}</div>
                     )}
                   </div>
                 ))}
@@ -543,7 +546,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <Activity size={14} style={{ color: 'var(--oxe)' }} />
+                <span className="dash-card-icon is-cyan">
+                  <Activity size={14} />
+                </span>
                 전체 센터 실시간 CCP
               </span>
               <button type="button" className="dash-expand-btn" onClick={() => onNavigate('ccp')}>
@@ -603,6 +608,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
+                <span className="dash-card-icon is-coral">
+                  <Search size={14} />
+                </span>
                 관심 고객사 실시간 현황
               </span>
               <span className="chip">{prefs.favoriteCustomers.length}개</span>
@@ -652,7 +660,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <Activity size={14} style={{ color: 'var(--oxe)' }} />
+                <span className="dash-card-icon is-cyan">
+                  <Activity size={14} />
+                </span>
                 {managerCenter?.customerName || user?.assignedCustomers?.[0] || '센터'} 실시간 CCP
               </span>
               {can('ccp') && (
@@ -710,7 +720,9 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <Table2 size={14} style={{ color: 'var(--primary)' }} />
+                <span className="dash-card-icon is-indigo">
+                  <Table2 size={14} />
+                </span>
                 선번장 현황
               </span>
               {can('dialplan.read') && (
@@ -738,49 +750,48 @@ export const DashboardPage: React.FC<Props> = ({
   return (
     <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
       <div className="dash-home-wrap">
-        {/* TOP UTILITY BAR */}
-        <div className="dash-topbar">
-          {isAdmin && (
-            <select
-              className="select sm"
-              style={{ width: 168, borderRadius: 999, paddingLeft: 12, fontWeight: 600 }}
-              value={previewRole}
-              onChange={(e) => {
-                const next = e.target.value as RoleKind;
-                setPreviewRole(next);
-                if (next !== 'ADMIN') setCustomizing(false);
-              }}
-              title="대시보드 소속/역할 뷰 전환"
-            >
-              <option value="ADMIN">관리자(슈퍼) 뷰</option>
-              <option value="OPERATOR">운영자(DS지원팀) 뷰</option>
-              <option value="STAFF">매니저(센터 담당) 뷰</option>
-              <option value="VIEWER">일반/협력사 뷰</option>
-            </select>
-          )}
-          {onSavePrefs && (!isAdmin || previewRole === 'ADMIN') && (
-            <button
-              type="button"
-              className={`btn sm ${customizing ? 'primary' : ''}`}
-              style={{ borderRadius: 999, padding: '0 12px' }}
-              onClick={() => setCustomizing((v) => !v)}
-            >
-              {customizing ? <Check size={12} /> : <SlidersHorizontal size={12} />}
-              <span>{customizing ? '편집 완료' : '대시보드 커스텀'}</span>
-            </button>
-          )}
-        </div>
+        {/* INDIGO-VIOLET HERO BANNER (Finti Aesthetic) */}
+        <div className="dash-finti-hero">
+          <div className="dash-finti-hero-top">
+            <div className="dash-greeting">
+              <div>안녕하세요, {user?.displayName || user?.username}님.</div>
+              <div className="dash-greeting-sub">
+                {showUnifiedSearch
+                  ? '무엇을 조회하거나 관리할까요?'
+                  : user?.centerScoped && user?.assignedCustomers?.length
+                    ? `${user.assignedCustomers[0]} 운영 현황입니다.`
+                    : '오늘의 운영 현황을 확인해 보세요.'}
+              </div>
+            </div>
 
-        {/* HERO GREETING + CAPSULE SEARCH */}
-        <div className="dash-hero-section">
-          <div className="dash-greeting">
-            <div>안녕하세요, {user?.displayName || user?.username}님.</div>
-            <div>
-              {showUnifiedSearch
-                ? '무엇을 조회하거나 관리할까요?'
-                : user?.centerScoped && user?.assignedCustomers?.length
-                  ? `${user.assignedCustomers[0]} 운영 현황입니다.`
-                  : '오늘의 운영 현황을 확인해 보세요.'}
+            <div className="dash-topbar">
+              {isAdmin && (
+                <select
+                  className="select sm dash-hero-select"
+                  value={previewRole}
+                  onChange={(e) => {
+                    const next = e.target.value as RoleKind;
+                    setPreviewRole(next);
+                    if (next !== 'ADMIN') setCustomizing(false);
+                  }}
+                  title="대시보드 소속/역할 뷰 전환"
+                >
+                  <option value="ADMIN">관리자(슈퍼) 뷰</option>
+                  <option value="OPERATOR">운영자(DS지원팀) 뷰</option>
+                  <option value="STAFF">매니저(센터 담당) 뷰</option>
+                  <option value="VIEWER">일반/협력사 뷰</option>
+                </select>
+              )}
+              {onSavePrefs && (!isAdmin || previewRole === 'ADMIN') && (
+                <button
+                  type="button"
+                  className={`btn sm dash-hero-btn ${customizing ? 'is-active' : ''}`}
+                  onClick={() => setCustomizing((v) => !v)}
+                >
+                  {customizing ? <Check size={12} /> : <SlidersHorizontal size={12} />}
+                  <span>{customizing ? '편집 완료' : '대시보드 커스텀'}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -801,7 +812,7 @@ export const DashboardPage: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  className={`btn sm dash-filter-toggle ${filterOpen || hasActiveSearchFilter ? 'primary' : ''}`}
+                  className={`btn sm dash-filter-toggle ${filterOpen || hasActiveSearchFilter ? 'is-active' : ''}`}
                   onClick={() => setFilterOpen((v) => !v)}
                 >
                   <span>상세 필터</span>
@@ -811,61 +822,61 @@ export const DashboardPage: React.FC<Props> = ({
                         width: 6,
                         height: 6,
                         borderRadius: '50%',
-                        background: filterOpen ? '#fff' : 'currentColor',
+                        background: 'currentColor',
                       }}
                     />
                   )}
                   {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
               </div>
-
-              {filterOpen && (
-                <div className="dash-filter-drawer">
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
-                  <div className="segmented">
-                    {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
-                      <button
-                        key={sm}
-                        type="button"
-                        className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
-                        onClick={() => setSourceMode(sm)}
-                      >
-                        {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
-                      </button>
-                    ))}
-                  </div>
-
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
-                  <select
-                    className="select sm"
-                    style={{ width: 185 }}
-                    value={custFilter}
-                    onChange={(e) => setCustFilter(e.target.value)}
-                  >
-                    <option value="전체">전체 고객사</option>
-                    {customers.map((c) => (
-                      <option key={c.name} value={c.name}>{c.name}</option>
-                    ))}
-                  </select>
-
-                  {hasActiveSearchFilter && (
-                    <button
-                      type="button"
-                      className="btn xs"
-                      style={{ marginLeft: 'auto' }}
-                      onClick={() => {
-                        setSourceMode('ALL');
-                        setCustFilter('전체');
-                      }}
-                    >
-                      <RotateCcw size={11} /> 필터 초기화
-                    </button>
-                  )}
-                </div>
-              )}
             </form>
           )}
         </div>
+
+        {showUnifiedSearch && filterOpen && (
+          <div className="dash-filter-drawer">
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
+            <div className="segmented">
+              {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
+                <button
+                  key={sm}
+                  type="button"
+                  className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
+                  onClick={() => setSourceMode(sm)}
+                >
+                  {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
+                </button>
+              ))}
+            </div>
+
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
+            <select
+              className="select sm"
+              style={{ width: 185 }}
+              value={custFilter}
+              onChange={(e) => setCustFilter(e.target.value)}
+            >
+              <option value="전체">전체 고객사</option>
+              {customers.map((c) => (
+                <option key={c.name} value={c.name}>{c.name}</option>
+              ))}
+            </select>
+
+            {hasActiveSearchFilter && (
+              <button
+                type="button"
+                className="btn xs"
+                style={{ marginLeft: 'auto' }}
+                onClick={() => {
+                  setSourceMode('ALL');
+                  setCustFilter('전체');
+                }}
+              >
+                <RotateCcw size={11} /> 필터 초기화
+              </button>
+            )}
+          </div>
+        )}
 
         {/* CUSTOMIZE TRAY */}
         {customizing && (

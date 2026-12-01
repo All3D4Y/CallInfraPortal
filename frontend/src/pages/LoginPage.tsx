@@ -105,52 +105,20 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--app-bg)',
-        padding: 20,
-        position: 'relative',
-      }}
-    >
+    <div className="login-stage">
       <button
         type="button"
         className="btn sm"
         onClick={toggleLightDark}
-        style={{ position: 'absolute', top: 18, right: 18 }}
+        style={{ position: 'absolute', top: 20, right: 20 }}
       >
         {isDark ? <Sun size={14} /> : <Moon size={14} />}
         <span>{isDark ? 'Light 모드' : 'Dark 모드'}</span>
       </button>
 
-      <div
-        className="card"
-        style={{
-          width: '100%',
-          maxWidth: 420,
-          padding: '28px 26px',
-          boxShadow: '0 16px 40px rgba(0, 0, 0, 0.14)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 9,
-              background: 'var(--primary)',
-              color: 'var(--primary-fg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: 15,
-            }}
-          >
+      <div className="card login-card">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+          <div className="portal-brand-mark is-lg">
             CI
           </div>
           <div>
