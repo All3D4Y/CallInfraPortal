@@ -2118,7 +2118,7 @@ export const ProvisionPage: React.FC<Props> = ({
 
             {/* Compact Config Execution Failures Table if any failure happened */}
             {cmActionResults.some((r) => (r.status || '').toUpperCase() === 'FAILED') && (
-              <div className="card prov-step-card is-wide" style={{ padding: 14, marginTop: 14 }}>
+              <div className="card prov-step-card is-wide" style={{ marginTop: 14 }}>
                 <strong style={{ fontSize: 12.5, color: 'var(--err-fg)' }}>Config 실패 상세 내역</strong>
                 <div className="table-wrap" style={{ maxHeight: 200, marginTop: 6 }}>
                   <table className="data-table">

@@ -2464,7 +2464,7 @@ th.ccp-preview-col-off {
 }
 
 .prov-flow-stack {
-  max-width: 720px;
+  max-width: 680px;
   width: 100%;
   margin: 20px auto 32px;
   display: flex;
@@ -2474,19 +2474,29 @@ th.ccp-preview-col-off {
 }
 
 .prov-flow-stack.is-completed {
-  max-width: 560px;
+  max-width: 680px;
+}
+
+.prov-flow-stack .prov-stepper,
+.prov-flow-stack .prov-step-card,
+.prov-flow-stack .prov-step-card.is-wide,
+.prov-flow-stack .prov-frozen-bar,
+.prov-flow-stack .prov-busy-card,
+.prov-flow-stack .prov-trail-done {
+  width: 100%;
+  max-width: 680px;
 }
 
 /* ==================== Provisioning Stepper & Step Badges ==================== */
 .prov-stepper {
-  max-width: 720px;
+  max-width: 680px;
   width: 100%;
-  margin: 4px auto 14px;
-  padding: 8px 12px;
-  border-radius: 12px;
+  margin: 0 auto 14px;
+  padding: 10px 20px;
+  border-radius: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2823,10 +2833,10 @@ th.ccp-preview-col-off {
 
 .prov-busy-card {
   width: 100%;
-  max-width: 560px;
+  max-width: 680px;
   margin: 0 auto;
-  min-height: 76px;
-  padding: 16px 22px;
+  min-height: 74px;
+  padding: 16px 20px;
   border-radius: 10px;
   background: var(--surface);
   border: 1.5px solid var(--primary);
@@ -2858,10 +2868,10 @@ th.ccp-preview-col-off {
 
 .prov-trail-done {
   width: 100%;
-  max-width: 560px;
+  max-width: 680px;
   margin: 0 auto;
   min-height: 74px;
-  padding: 18px 22px;
+  padding: 16px 20px;
   border-radius: 10px;
   display: flex;
   align-items: center;
