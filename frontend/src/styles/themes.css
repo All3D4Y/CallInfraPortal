@@ -2474,7 +2474,163 @@ th.ccp-preview-col-off {
 }
 
 .prov-flow-stack.is-completed {
-  max-width: 560px;
+  max-width: 580px;
+}
+
+/* ==================== Provisioning Stepper & Step Badges ==================== */
+.prov-center-stage .center-hero-wrap {
+  min-height: auto;
+  padding-top: clamp(48px, 13vh, 128px);
+  padding-bottom: 40px;
+}
+
+.center-hero-step {
+  margin-bottom: 12px;
+}
+
+.prov-stepper {
+  max-width: 720px;
+  width: 100%;
+  margin: 4px auto 14px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prov-stepper-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.prov-stepper-item.is-clickable {
+  cursor: pointer;
+}
+
+.prov-stepper-item.is-clickable:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+}
+
+.prov-stepper-item.is-active {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, var(--surface));
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--border));
+  font-weight: 700;
+}
+
+.prov-stepper-item.is-active.is-del {
+  color: var(--err-fg);
+  background: var(--err-bg);
+  border-color: var(--err-border);
+}
+
+.prov-stepper-item.is-done {
+  color: var(--ok-fg);
+  background: color-mix(in srgb, var(--ok-bg) 78%, var(--surface));
+  border-color: color-mix(in srgb, var(--ok-border) 75%, transparent);
+  font-weight: 700;
+}
+
+.prov-stepper-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.prov-stepper-label {
+  font-size: 12px;
+}
+
+.prov-stepper-sep {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+
+.prov-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: var(--surface-alt);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.prov-step-badge.is-active {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 36%, var(--border));
+}
+
+.prov-step-badge.is-active.is-del {
+  background: var(--err-bg);
+  color: var(--err-fg);
+  border-color: var(--err-border);
+}
+
+.prov-step-badge.is-done {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  border-color: var(--ok-border);
+}
+
+.prov-step-badge.is-del-done {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border-color: var(--warn-border);
+}
+
+.prov-quick-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+
+.prov-quick-banner.is-del {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border-color: var(--warn-border);
 }
 
 .prov-step-card {
@@ -2770,13 +2926,17 @@ th.ccp-preview-col-off {
 .prov-home-action-row {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   margin-top: 24px;
   animation: provCascadeDown 0.3s cubic-bezier(0.22, 1, 0.36, 1) 95ms both;
 }
 
 .prov-home-btn {
-  min-width: 140px;
+  min-width: 132px;
   height: 36px;
+  padding: 0 16px;
   font-size: 13px;
   font-weight: 600;
 }
