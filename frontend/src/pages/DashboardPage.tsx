@@ -4,6 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Cpu,
   Eye,
   EyeOff,
@@ -15,7 +18,6 @@ import {
   ScrollText,
   Search,
   ServerCog,
-  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Table2,
@@ -49,21 +51,21 @@ interface Props {
 type RoleKind = 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER';
 
 const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
-  'kpi-overview': '핵심 운영 KPI 요약',
-  'recent-audits': '최근 운영 감사 이력',
-  'quick-actions': '주요 기능 바로가기',
-  'ccp-global': '전체 센터 실시간 CCP 요약',
-  'favorite-centers': '내 관심 고객사 현황',
-  'ccp-center': '소속·선택 센터 실시간 CCP',
-  'dialplan-status': '운영 센터 · 선번장 현황',
+  'kpi-overview': '실시간 운영 현황',
+  'quick-actions': '주요 바로가기',
+  'recent-audits': '최근 운영 이력',
+  'ccp-global': '전체 센터 CCP',
+  'favorite-centers': '관심 고객사',
+  'ccp-center': '소속 센터 CCP',
+  'dialplan-status': '선번장 현황',
 };
 
 function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
   if (role === 'ADMIN') {
     return [
-      { id: 'kpi-overview', visible: true, span: 'full' },
-      { id: 'recent-audits', visible: true, span: 'half' },
+      { id: 'kpi-overview', visible: true, span: 'half' },
       { id: 'quick-actions', visible: true, span: 'half' },
+      { id: 'recent-audits', visible: true, span: 'half' },
       { id: 'ccp-global', visible: true, span: 'half' },
       { id: 'favorite-centers', visible: false, span: 'half' },
       { id: 'dialplan-status', visible: false, span: 'half' },
@@ -72,10 +74,10 @@ function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
   }
   if (role === 'OPERATOR') {
     return [
+      { id: 'kpi-overview', visible: true, span: 'half' },
       { id: 'quick-actions', visible: true, span: 'half' },
       { id: 'favorite-centers', visible: true, span: 'half' },
-      { id: 'ccp-global', visible: true, span: 'full' },
-      { id: 'kpi-overview', visible: false, span: 'full' },
+      { id: 'ccp-global', visible: true, span: 'half' },
       { id: 'recent-audits', visible: false, span: 'half' },
       { id: 'dialplan-status', visible: false, span: 'half' },
       { id: 'ccp-center', visible: false, span: 'half' },
@@ -86,14 +88,14 @@ function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
       { id: 'ccp-center', visible: true, span: 'half' },
       { id: 'quick-actions', visible: true, span: 'half' },
       { id: 'favorite-centers', visible: false, span: 'half' },
-      { id: 'ccp-global', visible: false, span: 'full' },
+      { id: 'ccp-global', visible: false, span: 'half' },
     ];
   }
   return [
     { id: 'ccp-center', visible: true, span: 'half' },
     { id: 'dialplan-status', visible: true, span: 'half' },
-    { id: 'favorite-centers', visible: false, span: 'full' },
-    { id: 'ccp-global', visible: false, span: 'full' },
+    { id: 'favorite-centers', visible: false, span: 'half' },
+    { id: 'ccp-global', visible: false, span: 'half' },
   ];
 }
 
@@ -110,7 +112,6 @@ export const DashboardPage: React.FC<Props> = ({
   const isAdmin = realRole === 'ADMIN';
   const can = (perm: string) => isAdmin || Boolean(permissions[perm]);
 
-  // Admin can preview what OPERATOR / STAFF / VIEWER dashboards look like
   const [previewRole, setPreviewRole] = useState<RoleKind>(
     realRole === 'ADMIN'
       ? 'ADMIN'
@@ -121,13 +122,15 @@ export const DashboardPage: React.FC<Props> = ({
           : 'VIEWER'
   );
   const [customizing, setCustomizing] = useState(false);
+  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
   // Unified Search (Operator+ only)
   const [query, setQuery] = useState('');
   const [custFilter, setCustFilter] = useState('전체');
   const [sourceMode, setSourceMode] = useState<'ALL' | 'CONFIG' | 'DIALPLAN'>('ALL');
+  const [filterOpen, setFilterOpen] = useState(false);
 
-  // Lightweight live DB stats & Live CCP StatServer summary
+  // Live stats
   const [centerStats, setCenterStats] = useState({ active: 0, test: 0, closed: 0, lines: 0 });
   const [snapCount, setSnapCount] = useState<number>(0);
   const [freeEntitiesCount, setFreeEntitiesCount] = useState<number>(0);
@@ -164,7 +167,7 @@ export const DashboardPage: React.FC<Props> = ({
 
     if (isAdmin || permissions['audit']) {
       api
-        .queryAuditLogs({ page: 0, size: 6 })
+        .queryAuditLogs({ page: 0, size: 5 })
         .then((a) => setRecentAudits(a.items || []))
         .catch(() => {});
     }
@@ -183,6 +186,8 @@ export const DashboardPage: React.FC<Props> = ({
     (realRole === 'ADMIN' || realRole === 'OPERATOR') &&
     can('lookup') &&
     (previewRole === 'ADMIN' || previewRole === 'OPERATOR');
+
+  const hasActiveSearchFilter = sourceMode !== 'ALL' || custFilter !== '전체';
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,9 +216,8 @@ export const DashboardPage: React.FC<Props> = ({
 
   const isWidgetPermitted = (id: DashboardWidgetId): boolean => {
     if (previewRole !== realRole && isAdmin) {
-      // Admin previewing another role
       if (previewRole === 'OPERATOR') {
-        return ['quick-actions', 'favorite-centers', 'ccp-global', 'kpi-overview', 'dialplan-status'].includes(id);
+        return ['kpi-overview', 'quick-actions', 'favorite-centers', 'ccp-global', 'dialplan-status'].includes(id);
       }
       if (previewRole === 'STAFF') {
         return ['ccp-center', 'quick-actions', 'favorite-centers'].includes(id);
@@ -246,9 +250,10 @@ export const DashboardPage: React.FC<Props> = ({
 
   const resolvedWidgets = useMemo(() => {
     const useCustomList = !isAdmin || previewRole === 'ADMIN';
-    const saved = useCustomList && Array.isArray(prefs.dashboardWidgets) && prefs.dashboardWidgets.length > 0
-      ? prefs.dashboardWidgets
-      : baseDefaults;
+    const saved =
+      useCustomList && Array.isArray(prefs.dashboardWidgets) && prefs.dashboardWidgets.length > 0
+        ? prefs.dashboardWidgets
+        : baseDefaults;
     const seen = new Set<DashboardWidgetId>();
     const list: DashboardWidgetPref[] = [];
     for (const item of saved) {
@@ -272,8 +277,7 @@ export const DashboardPage: React.FC<Props> = ({
 
   const updateDashboardWidgets = (updater: (cur: DashboardWidgetPref[]) => DashboardWidgetPref[]) => {
     if (!onSavePrefs) return;
-    const nextList = updater(resolvedWidgets);
-    onSavePrefs({ ...prefs, dashboardWidgets: nextList });
+    onSavePrefs({ ...prefs, dashboardWidgets: updater(resolvedWidgets) });
   };
 
   const moveWidget = (id: DashboardWidgetId, delta: -1 | 1) => {
@@ -309,224 +313,285 @@ export const DashboardPage: React.FC<Props> = ({
     onSavePrefs({ ...prefs, dashboardWidgets: defaultDashboardWidgets(previewRole) });
   };
 
-  const renderWidgetBody = (id: DashboardWidgetId) => {
-    switch (id) {
-      case 'kpi-overview':
-        return (
-          <div>
-            <div className="block-header" style={{ marginBottom: 10 }}>
-              <div className="block-title-group">
-                <LayoutDashboard size={15} style={{ color: 'var(--primary)' }} />
-                <span className="block-title">핵심 운영 KPI 요약</span>
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-              {can('dialplan.read') && (
-                <div className="kpi-card">
-                  <span className="kpi-label">운영 중 센터 (선번장)</span>
-                  <span className="kpi-value">{centerStats.active}</span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    테스트 {centerStats.test} · 종료 {centerStats.closed} · 회선 {centerStats.lines}
-                  </span>
-                </div>
-              )}
-              <div className="kpi-card">
-                <span className="kpi-label">Config 고객사 카탈로그</span>
-                <span className="kpi-value">{customers.length}</span>
-                <span style={{ fontSize: 11, color: 'var(--muted)' }}>PostgreSQL 동기화</span>
-              </div>
-              {can('snapshots.read') && (
-                <div className="kpi-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('snapshots')}>
-                  <span className="kpi-label">보관 Config 스냅샷</span>
-                  <span className="kpi-value">{snapCount}</span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>비교 / 시점 복구 가능</span>
-                </div>
-              )}
-              {can('dialplan.read') && (
-                <div className="kpi-card">
-                  <span className="kpi-label">미할당 Entity NO</span>
-                  <span className="kpi-value">{freeEntitiesCount}</span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>10 ~ 150 대역 가용</span>
-                </div>
-              )}
-              {can('ccp') && (
-                <div className="kpi-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('ccp')}>
-                  <span className="kpi-label">실시간 CCP 관제</span>
-                  <span className="kpi-value" style={{ color: ccpSummary?.statServerConnected ? 'var(--oxe)' : 'var(--muted)' }}>
-                    {ccpSummary?.statServerConnected ? `대기 ${gt?.totalWaitingCalls ?? 0}콜` : '오프라인'}
-                  </span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    {ccpSummary?.statServerConnected
-                      ? `로그인 ${gt?.totalLoggedInAgents ?? 0} · 통화 ${gt?.totalOnCallAgents ?? 0} · 경보 ${gt?.alertCentersCount ?? 0}`
-                      : 'Stat Server 연결 대기'}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        );
+  const toggleExpand = (id: DashboardWidgetId) => {
+    setExpandedCards((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
-      case 'recent-audits':
+  const shortcutItems = useMemo(() => {
+    const items: { tab: NavTabId; label: string; icon: React.ReactNode }[] = [];
+    if (previewRole === 'ADMIN') {
+      items.push(
+        { tab: 'admin-users', label: '계정 · 권한 관리', icon: <Users size={14} /> },
+        { tab: 'admin-infra', label: '연결 관리', icon: <ServerCog size={14} /> },
+        { tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> },
+        { tab: 'person', label: '상담사 관리', icon: <Users size={14} /> },
+        { tab: 'snapshots', label: '스냅샷 · 복구', icon: <History size={14} /> },
+        { tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> }
+      );
+      return items;
+    }
+    if (previewRole === 'OPERATOR') {
+      if (can('provision.read')) items.push({ tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> });
+      if (can('person.manage') || can('person.read')) items.push({ tab: 'person', label: '상담사 관리', icon: <Users size={14} /> });
+      if (can('dialplan.read')) items.push({ tab: 'dialplan', label: '선번장', icon: <Table2 size={14} /> });
+      if (can('lookup')) items.push({ tab: 'lookup', label: '통합 조회', icon: <Search size={14} /> });
+      if (can('agentgroup.manage')) items.push({ tab: 'agent-groups', label: 'Agent Group 배정', icon: <Users size={14} /> });
+      if (can('person.temp_grant')) items.push({ tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> });
+      if (can('audit')) items.push({ tab: 'audit', label: '감사 로그', icon: <ScrollText size={14} /> });
+      return items;
+    }
+    if (can('person.read') || can('person.manage')) {
+      items.push({ tab: 'person', label: '소속 센터 상담사 확인', icon: <Users size={14} /> });
+    }
+    if (can('agentgroup.manage')) {
+      items.push({ tab: 'agent-groups', label: 'Agent Group 배정', icon: <Users size={14} /> });
+    }
+    if (can('ccp')) {
+      items.push({ tab: 'ccp', label: '실시간 CCP', icon: <Activity size={14} /> });
+    }
+    if (can('dialplan.read')) {
+      items.push({ tab: 'dialplan', label: '선번장 조회', icon: <Table2 size={14} /> });
+    }
+    return items;
+  }, [previewRole, permissions, isAdmin]);
+
+  const renderWidgetBody = (id: DashboardWidgetId) => {
+    const expanded = Boolean(expandedCards[id]);
+
+    switch (id) {
+      case 'kpi-overview': {
+        const waitingText = ccpSummary?.statServerConnected ? `대기 ${gt?.totalWaitingCalls ?? 0}` : '오프라인';
         return (
           <>
-            <div className="block-header">
-              <div className="block-title-group">
-                <ScrollText size={15} />
-                <span className="block-title">최근 운영 감사 이력</span>
-              </div>
-              <button type="button" className="btn xs" onClick={() => onNavigate('audit')}>
-                전체 보기 <ArrowRight size={11} />
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <LayoutDashboard size={14} style={{ color: 'var(--primary)' }} />
+                실시간 운영 현황
+              </span>
+              <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'neutral'}`}>
+                <span className="dot" />
+                {ccpSummary?.statServerConnected ? 'LIVE' : '대기'}
+              </span>
+            </div>
+
+            <button type="button" className="dash-hero-stat" onClick={() => toggleExpand('kpi-overview')}>
+              <span>
+                운영 중 센터 {centerStats.active} · 실시간 CCP {waitingText}
+              </span>
+              {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </button>
+
+            <div className="dash-stat-pair">
+              <button
+                type="button"
+                className="dash-stat-box is-clickable"
+                onClick={() => can('snapshots.read') && onNavigate('snapshots')}
+              >
+                <span className="dash-stat-label">Config 스냅샷</span>
+                <span className="dash-stat-value mono">{snapCount}</span>
+              </button>
+              <button
+                type="button"
+                className="dash-stat-box is-clickable"
+                onClick={() => can('dialplan.read') && onNavigate('dialplan')}
+              >
+                <span className="dash-stat-label">미할당 Entity</span>
+                <span className="dash-stat-value mono">{freeEntitiesCount}</span>
               </button>
             </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr><th>일시</th><th>작업자</th><th>액션</th><th>대상</th><th>내용</th></tr>
-                </thead>
-                <tbody>
-                  {recentAudits.length === 0 ? (
-                    <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--muted)' }}>최근 로그 없음</td></tr>
-                  ) : (
-                    recentAudits.map((a) => (
-                      <tr key={a.id}>
-                        <td className="mono" style={{ fontSize: 11 }}>{a.createdAt}</td>
-                        <td className="mono" style={{ fontWeight: 700 }}>{a.operatorUsername}</td>
-                        <td><span className="chip">{a.action}</span></td>
-                        <td>{a.target}</td>
-                        <td style={{ fontSize: 11.5 }}>{a.detail}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        );
 
-      case 'quick-actions':
-        return (
-          <>
-            <div className="block-header">
-              <div className="block-title-group">
-                <ShieldCheck size={15} />
-                <span className="block-title">주요 기능 바로가기 ({previewRole})</span>
-              </div>
-            </div>
-            {previewRole === 'ADMIN' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button type="button" className="btn" onClick={() => onNavigate('admin-users')}><Users size={14} /> 계정 · 권한 관리</button>
-                <button type="button" className="btn" onClick={() => onNavigate('admin-infra')}><ServerCog size={14} /> 연결 관리</button>
-                <button type="button" className="btn" onClick={() => onNavigate('snapshots')}><History size={14} /> 스냅샷 · 복구</button>
-                <button type="button" className="btn" onClick={() => onNavigate('lookup')}><ShieldAlert size={14} /> 통합 조회</button>
-                <button type="button" className="btn" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
-                <button type="button" className="btn oxe" onClick={() => onNavigate('admin-requests')}><ShieldCheck size={14} /> 임시 권한 요청</button>
-              </div>
-            ) : previewRole === 'OPERATOR' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                {can('provision.read') && (
-                  <button type="button" className="btn primary" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
-                )}
-                {(can('person.manage') || can('person.read')) && (
-                  <button type="button" className="btn" onClick={() => onNavigate('person')}><Users size={14} /> 상담사 관리</button>
-                )}
-                {can('agentgroup.manage') && (
-                  <button type="button" className="btn" onClick={() => onNavigate('agent-groups')}><Users size={14} /> Agent Group 배정</button>
-                )}
-                {can('dialplan.read') && (
-                  <button type="button" className="btn" onClick={() => onNavigate('dialplan')}><Table2 size={14} /> 선번장 열기</button>
-                )}
-                {can('lookup') && (
-                  <button type="button" className="btn" onClick={() => onNavigate('lookup')}><Search size={14} /> 통합 조회</button>
-                )}
-                {can('person.temp_grant') && (
-                  <button type="button" className="btn oxe" onClick={() => onNavigate('admin-requests')}><ShieldCheck size={14} /> 임시 권한 요청</button>
-                )}
-                {can('audit') && (
-                  <button type="button" className="btn" onClick={() => onNavigate('audit')}><ScrollText size={14} /> 감사 로그</button>
-                )}
-                {can('snapshots.read') && (
-                  <button type="button" className="btn" onClick={() => onNavigate('snapshots')}><History size={14} /> 스냅샷</button>
-                )}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  {(can('person.read') || can('person.manage')) && (
-                    <button type="button" className="btn primary" onClick={() => onNavigate('person')}>
-                      <Users size={14} /> 소속 센터 상담사 확인
-                    </button>
-                  )}
-                  {can('agentgroup.manage') && (
-                    <button type="button" className="btn oxe" onClick={() => onNavigate('agent-groups')}>
-                      <Users size={14} /> Agent Group 배정
-                    </button>
-                  )}
-                  {can('ccp') && (
-                    <button type="button" className="btn oxe" onClick={() => onNavigate('ccp')}>
-                      <Activity size={14} /> 실시간 CCP 열기
-                    </button>
-                  )}
-                  {can('dialplan.read') && (
-                    <button type="button" className="btn" onClick={() => onNavigate('dialplan')}>
-                      <Table2 size={14} /> 선번장 조회
-                    </button>
-                  )}
+            {expanded && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  padding: '9px 11px',
+                  borderRadius: 9,
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12,
+                  color: 'var(--muted)',
+                }}
+              >
+                <div>
+                  • 선번장: 테스트 <strong>{centerStats.test}</strong> · 종료 <strong>{centerStats.closed}</strong> · 총 회선 <strong>{centerStats.lines}</strong>
                 </div>
-                {previewRole === 'STAFF' && (
-                  <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-                    <div>• Person 정보는 확인 전용이며, First Name / User Name 수정이 필요할 경우 임시 권한을 요청해 승인을 받을 수 있습니다.</div>
-                    {!can('agentgroup.manage') && (
-                      <div>• Agent Group 배정 기능은 기본적으로 꺼져 있으며, 관리자 계정 설정에서 허용 시 접근 가능합니다.</div>
-                    )}
+                <div>
+                  • Config 고객사 카탈로그: <strong>{customers.length}</strong>개
+                </div>
+                {ccpSummary?.statServerConnected && gt && (
+                  <div>
+                    • CCP 로그인 <strong>{gt.totalLoggedInAgents}</strong>명 · 통화 <strong>{gt.totalOnCallAgents}</strong>명 · 경보 <strong>{gt.alertCentersCount}</strong>센터
                   </div>
                 )}
               </div>
             )}
+
+            <button type="button" className="dash-expand-btn" onClick={() => toggleExpand('kpi-overview')}>
+              <span>{expanded ? '상세 지표 접기' : '상세 지표 보기'}</span>
+              {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
           </>
         );
+      }
+
+      case 'quick-actions': {
+        const primaryTwo = shortcutItems.slice(0, 2);
+        const visibleList = expanded ? shortcutItems : primaryTwo;
+        return (
+          <>
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <ShieldCheck size={14} style={{ color: 'var(--primary)' }} />
+                주요 바로가기
+              </span>
+              <span className="chip">{shortcutItems.length}개 기능</span>
+            </div>
+
+            {shortcutItems.length > 0 && (
+              <button type="button" className="dash-hero-stat" onClick={() => toggleExpand('quick-actions')}>
+                <span>{shortcutItems[0].label} 등 {shortcutItems.length}개 기능</span>
+                {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: visibleList.length > 1 ? '1fr 1fr' : '1fr', gap: 8 }}>
+              {visibleList.map((it) => (
+                <button
+                  key={it.tab}
+                  type="button"
+                  className="dash-shortcut-pill"
+                  onClick={() => onNavigate(it.tab)}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {it.icon}
+                    <span>{it.label}</span>
+                  </span>
+                  <ChevronRight size={13} style={{ color: 'var(--muted)' }} />
+                </button>
+              ))}
+            </div>
+
+            {shortcutItems.length > 2 && (
+              <button type="button" className="dash-expand-btn" onClick={() => toggleExpand('quick-actions')}>
+                <span>{expanded ? '간략히 보기' : '전체 기능 보기'}</span>
+                {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+          </>
+        );
+      }
+
+      case 'recent-audits': {
+        const visibleAudits = expanded ? recentAudits : recentAudits.slice(0, 2);
+        return (
+          <>
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <ScrollText size={14} style={{ color: 'var(--primary)' }} />
+                최근 운영 이력
+              </span>
+              <button type="button" className="dash-expand-btn" onClick={() => onNavigate('audit')}>
+                <span>전체 보기</span>
+                <ChevronRight size={13} />
+              </button>
+            </div>
+
+            {visibleAudits.length === 0 ? (
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">최근 기록된 감사 이력이 없습니다.</span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {visibleAudits.map((a) => (
+                  <div
+                    key={a.id}
+                    className="dash-stat-box"
+                    style={{ padding: '9px 12px', gap: 2 }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                        {a.action} {a.target} ({a.operatorUsername})
+                      </span>
+                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)', flexShrink: 0 }}>
+                        {a.createdAt}
+                      </span>
+                    </div>
+                    {expanded && a.detail && (
+                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{a.detail}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {recentAudits.length > 2 && (
+              <button type="button" className="dash-expand-btn" onClick={() => toggleExpand('recent-audits')}>
+                <span>{expanded ? '간략히 보기' : `최근 ${recentAudits.length}건 펼치기`}</span>
+                {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+          </>
+        );
+      }
 
       case 'ccp-global':
         return (
           <>
-            <div className="block-header">
-              <div className="block-title-group">
-                <Activity size={15} style={{ color: 'var(--oxe)' }} />
-                <span className="block-title">전체 센터 실시간 요약 위젯</span>
-                <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'warn'}`}>
-                  {ccpSummary?.statServerConnected ? 'StatServer 연동됨' : '미연결'}
-                </span>
-              </div>
-              <button type="button" className="btn xs oxe" onClick={() => onNavigate('ccp')}>CCP 이동</button>
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <Activity size={14} style={{ color: 'var(--oxe)' }} />
+                전체 센터 실시간 CCP
+              </span>
+              <button type="button" className="dash-expand-btn" onClick={() => onNavigate('ccp')}>
+                <span>CCP 열기</span>
+                <ChevronRight size={13} />
+              </button>
             </div>
+
             {!gt ? (
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>Stat Server 데이터 수신 대기 중...</div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 8, fontSize: 12 }}>
-                <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
-                  <div className="muted" style={{ fontSize: 11 }}>대기호 / 최장</div>
-                  <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
-                    {gt.totalWaitingCalls}콜 ({gt.maxWaitTimeSec}s)
-                  </div>
-                </div>
-                <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
-                  <div className="muted" style={{ fontSize: 11 }}>로그인 / 대기 / 통화</div>
-                  <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
-                    {gt.totalLoggedInAgents} / {gt.totalWaitAgents} / {gt.totalOnCallAgents}
-                  </div>
-                </div>
-                <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
-                  <div className="muted" style={{ fontSize: 11 }}>금일 인입 / 응답</div>
-                  <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
-                    {gt.totalEnteredCalls} / {gt.totalAnsweredCalls}
-                  </div>
-                </div>
-                <div style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
-                  <div className="muted" style={{ fontSize: 11 }}>평균 SLA / 경보</div>
-                  <div className="mono" style={{ fontSize: 15, fontWeight: 800 }}>
-                    {gt.avgSlaPercent}% ({gt.alertCentersCount}센터)
-                  </div>
-                </div>
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">Stat Server 데이터 수신 대기 중...</span>
               </div>
+            ) : (
+              <>
+                <div className="dash-stat-pair">
+                  <div className="dash-stat-box">
+                    <span className="dash-stat-label">대기호 (최장 {gt.maxWaitTimeSec}s)</span>
+                    <span className="dash-stat-value mono">{gt.totalWaitingCalls}</span>
+                  </div>
+                  <div className="dash-stat-box">
+                    <span className="dash-stat-label">평균 SLA · 경보</span>
+                    <span className="dash-stat-value mono">
+                      {gt.avgSlaPercent}% <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>({gt.alertCentersCount})</span>
+                    </span>
+                  </div>
+                </div>
+
+                {expanded && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '8px 11px',
+                      borderRadius: 9,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
+                      fontSize: 12,
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    <span>상담사 {gt.totalLoggedInAgents}명 (대기 {gt.totalWaitAgents} · 통화 {gt.totalOnCallAgents})</span>
+                    <span>인입 {gt.totalEnteredCalls} / 응답 {gt.totalAnsweredCalls}</span>
+                  </div>
+                )}
+
+                <button type="button" className="dash-expand-btn" onClick={() => toggleExpand('ccp-global')}>
+                  <span>{expanded ? '상세 지표 접기' : '상세 지표 보기'}</span>
+                  {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
+              </>
             )}
           </>
         );
@@ -534,55 +599,48 @@ export const DashboardPage: React.FC<Props> = ({
       case 'favorite-centers':
         return (
           <>
-            <div className="block-header">
-              <div className="block-title-group">
+            <div className="dash-card-head">
+              <span className="dash-card-title">
                 <span className="block-accent" />
-                <span className="block-title">내 관심 고객사 실시간 현황</span>
-                <span className="pill ok">DB 계정 동기화됨</span>
-              </div>
+                관심 고객사 실시간 현황
+              </span>
+              <span className="chip">{prefs.favoriteCustomers.length}개</span>
             </div>
+
             {prefs.favoriteCustomers.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                우측 상단 <strong>개인 설정(⚙️)</strong> 에서 내 관심 고객사를 등록하면 담당 센터의 실시간 상담 지표가 이곳에 표시됩니다.
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">
+                  개인 설정에서 관심 고객사를 등록하면 실시간 지표가 표시됩니다.
+                </span>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {prefs.favoriteCustomers.map((fc) => {
+                {(expanded ? prefs.favoriteCustomers : prefs.favoriteCustomers.slice(0, 3)).map((fc) => {
                   const cs = ccpByCustomer.get(fc);
                   return (
-                    <div
+                    <button
                       key={fc}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '6px 10px',
-                        borderRadius: 6,
-                        background: 'var(--surface-alt)',
-                        border: '1px solid var(--border)',
-                        fontSize: 12,
-                      }}
+                      type="button"
+                      className="dash-shortcut-pill"
+                      onClick={() =>
+                        showUnifiedSearch
+                          ? onGlobalSearch({ query: '', customerName: fc, sourceMode: 'ALL', nonce: Date.now() })
+                          : onNavigate('ccp')
+                      }
                     >
                       <strong>{fc}</strong>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        {cs && (
-                          <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                            대기콜 {cs.waitingCalls} · 대기 {cs.waitAgents}명 · 통화 {cs.onCallAgents}명 · SLA {cs.slaPercent}%
-                          </span>
-                        )}
-                        {can('lookup') && (
-                          <button
-                            type="button"
-                            className="btn xs"
-                            onClick={() => onGlobalSearch({ query: '', customerName: fc, sourceMode: 'ALL', nonce: Date.now() })}
-                          >
-                            통합조회
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                      <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        {cs ? `대기 ${cs.waitingCalls} · 통화 ${cs.onCallAgents} · SLA ${cs.slaPercent}%` : '보기'}
+                      </span>
+                    </button>
                   );
                 })}
+                {prefs.favoriteCustomers.length > 3 && (
+                  <button type="button" className="dash-expand-btn" onClick={() => toggleExpand('favorite-centers')}>
+                    <span>{expanded ? '접기' : `전체 ${prefs.favoriteCustomers.length}개 보기`}</span>
+                    {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -591,30 +649,56 @@ export const DashboardPage: React.FC<Props> = ({
       case 'ccp-center':
         return (
           <>
-            <div className="block-header">
-              <div className="block-title-group">
-                <Activity size={15} style={{ color: 'var(--oxe)' }} />
-                <span className="block-title">
-                  소속·선택 센터 실시간 CCP ({managerCenter?.customerName || user?.assignedCustomers?.[0] || '전체'})
-                </span>
-                <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'warn'}`}>
-                  {ccpSummary?.statServerConnected ? '실시간 연동됨' : '대기'}
-                </span>
-              </div>
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <Activity size={14} style={{ color: 'var(--oxe)' }} />
+                {managerCenter?.customerName || user?.assignedCustomers?.[0] || '센터'} 실시간 CCP
+              </span>
               {can('ccp') && (
-                <button type="button" className="btn sm oxe" onClick={() => onNavigate('ccp')}>실시간 CCP 열기</button>
+                <button type="button" className="dash-expand-btn" onClick={() => onNavigate('ccp')}>
+                  <span>CCP 열기</span>
+                  <ChevronRight size={13} />
+                </button>
               )}
             </div>
+
             {managerCenter ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, fontSize: 12 }}>
-                <div><div className="field-label">대기호</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.waitingCalls}</div></div>
-                <div><div className="field-label">대기 상담사</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.waitAgents}</div></div>
-                <div><div className="field-label">통화 / 후처리</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.onCallAgents} / {managerCenter.acwAgents}</div></div>
-                <div><div className="field-label">SLA</div><div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>{managerCenter.slaPercent}%</div></div>
-              </div>
+              <>
+                <div className="dash-stat-pair">
+                  <div className="dash-stat-box">
+                    <span className="dash-stat-label">대기호</span>
+                    <span className="dash-stat-value mono">{managerCenter.waitingCalls}</span>
+                  </div>
+                  <div className="dash-stat-box">
+                    <span className="dash-stat-label">SLA</span>
+                    <span className="dash-stat-value mono">{managerCenter.slaPercent}%</span>
+                  </div>
+                </div>
+                {expanded && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '8px 11px',
+                      borderRadius: 9,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
+                      fontSize: 12,
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    <span>대기 {managerCenter.waitAgents}명</span>
+                    <span>통화 {managerCenter.onCallAgents} / 후처리 {managerCenter.acwAgents}</span>
+                  </div>
+                )}
+                <button type="button" className="dash-expand-btn" onClick={() => toggleExpand('ccp-center')}>
+                  <span>{expanded ? '상세 지표 접기' : '상세 지표 보기'}</span>
+                  {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
+              </>
             ) : (
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                소속 센터 배정 정보 또는 Stat Server 연결 상태를 확인하세요.
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">센터 배정 정보 또는 Stat Server 연결 상태를 확인하세요.</span>
               </div>
             )}
           </>
@@ -623,18 +707,27 @@ export const DashboardPage: React.FC<Props> = ({
       case 'dialplan-status':
         return (
           <>
-            <div className="block-header">
-              <div className="block-title-group">
-                <Table2 size={15} />
-                <span className="block-title">운영 센터 · 선번장 현황</span>
-              </div>
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <Table2 size={14} style={{ color: 'var(--primary)' }} />
+                선번장 현황
+              </span>
               {can('dialplan.read') && (
-                <button type="button" className="btn sm" onClick={() => onNavigate('dialplan')}>선번장 조회</button>
+                <button type="button" className="dash-expand-btn" onClick={() => onNavigate('dialplan')}>
+                  <span>조회</span>
+                  <ChevronRight size={13} />
+                </button>
               )}
             </div>
-            <div style={{ fontSize: 12.5, lineHeight: 1.8 }}>
-              <div>• 현재 운영 중 센터: <strong>{centerStats.active}</strong>개 (전체 회선 {centerStats.lines}건)</div>
-              <div>• Config 고객사: <strong>{customers.length}</strong>개</div>
+            <div className="dash-stat-pair">
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">운영 중 센터</span>
+                <span className="dash-stat-value mono">{centerStats.active}</span>
+              </div>
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">전체 회선</span>
+                <span className="dash-stat-value mono">{centerStats.lines}</span>
+              </div>
             </div>
           </>
         );
@@ -642,201 +735,234 @@ export const DashboardPage: React.FC<Props> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', padding: 14, gap: 12 }}>
-      {/* TOP HERO UNIFIED SEARCH BAR (Operator+ only) */}
-      <form
-        onSubmit={submitSearch}
-        className="card"
-        style={{
-          padding: '14px 18px',
-          borderColor: 'var(--primary)',
-          background: 'var(--surface)',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: showUnifiedSearch ? 10 : 0, flexWrap: 'wrap', gap: 8 }}>
-          <div className="block-title-group">
-            <LayoutDashboard size={17} style={{ color: 'var(--primary)' }} />
-            <span style={{ fontSize: 15, fontWeight: 800 }}>
-              {showUnifiedSearch
-                ? '통합 검색 · 빠른 진입'
-                : previewRole === 'STAFF'
-                  ? '소속 센터 운영 대시보드'
-                  : '모니터링 대시보드'}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className="chip">{previewRole} 대시보드</span>
-            {isAdmin && (
-              <div className="segmented" title="관리자 레이아웃 미리보기">
-                {(['ADMIN', 'OPERATOR', 'STAFF', 'VIEWER'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    className={`segmented-btn ${previewRole === r ? 'active' : ''}`}
-                    onClick={() => {
-                      setPreviewRole(r);
-                      if (r !== 'ADMIN') setCustomizing(false);
-                    }}
-                  >
-                    {r} 뷰
-                  </button>
-                ))}
-              </div>
-            )}
-            {onSavePrefs && (!isAdmin || previewRole === 'ADMIN') && (
-              <button
-                type="button"
-                className={`btn sm ${customizing ? 'primary' : ''}`}
-                onClick={() => setCustomizing((v) => !v)}
-              >
-                {customizing ? <Check size={12} /> : <SlidersHorizontal size={12} />}
-                {customizing ? '편집 완료' : '대시보드 커스텀'}
-              </button>
-            )}
-          </div>
+    <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      <div className="dash-home-wrap">
+        {/* TOP UTILITY BAR */}
+        <div className="dash-topbar">
+          {isAdmin && (
+            <select
+              className="select sm"
+              style={{ width: 132, borderRadius: 999, paddingLeft: 12, fontWeight: 600 }}
+              value={previewRole}
+              onChange={(e) => {
+                const next = e.target.value as RoleKind;
+                setPreviewRole(next);
+                if (next !== 'ADMIN') setCustomizing(false);
+              }}
+              title="대시보드 권한 뷰 전환"
+            >
+              <option value="ADMIN">ADMIN 뷰</option>
+              <option value="OPERATOR">OPERATOR 뷰</option>
+              <option value="STAFF">STAFF 뷰</option>
+              <option value="VIEWER">VIEWER 뷰</option>
+            </select>
+          )}
+          {onSavePrefs && (!isAdmin || previewRole === 'ADMIN') && (
+            <button
+              type="button"
+              className={`btn sm ${customizing ? 'primary' : ''}`}
+              style={{ borderRadius: 999, padding: '0 12px' }}
+              onClick={() => setCustomizing((v) => !v)}
+            >
+              {customizing ? <Check size={12} /> : <SlidersHorizontal size={12} />}
+              <span>{customizing ? '편집 완료' : '대시보드 커스텀'}</span>
+            </button>
+          )}
         </div>
 
-        {showUnifiedSearch && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <div className="segmented">
-              {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
+        {/* HERO GREETING + CAPSULE SEARCH */}
+        <div className="dash-hero-section">
+          <div className="dash-greeting">
+            <div>안녕하세요, {user?.displayName || user?.username}님.</div>
+            <div>
+              {showUnifiedSearch
+                ? '무엇을 조회하거나 관리할까요?'
+                : user?.assignedCustomers?.length
+                  ? `${user.assignedCustomers[0]} 운영 현황입니다.`
+                  : '오늘의 운영 현황을 확인해 보세요.'}
+            </div>
+          </div>
+
+          {showUnifiedSearch && (
+            <form onSubmit={submitSearch} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="dash-search-row">
+                <div className="dash-search-pill">
+                  <input
+                    className="dash-search-input"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="번호, 이름, 센터명을 입력하세요... (예: 31001)"
+                  />
+                  <button type="submit" className="dash-search-submit" title="통합 검색">
+                    <Search size={18} strokeWidth={2.2} />
+                  </button>
+                </div>
+
                 <button
-                  key={sm}
                   type="button"
-                  className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
-                  onClick={() => setSourceMode(sm)}
+                  className={`btn sm dash-filter-toggle ${filterOpen || hasActiveSearchFilter ? 'primary' : ''}`}
+                  onClick={() => setFilterOpen((v) => !v)}
                 >
-                  {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
+                  <span>상세 필터</span>
+                  {hasActiveSearchFilter && (
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: filterOpen ? '#fff' : 'currentColor',
+                      }}
+                    />
+                  )}
+                  {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
+              </div>
+
+              {filterOpen && (
+                <div className="dash-filter-drawer">
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
+                  <div className="segmented">
+                    {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
+                      <button
+                        key={sm}
+                        type="button"
+                        className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
+                        onClick={() => setSourceMode(sm)}
+                      >
+                        {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
+                  <select
+                    className="select sm"
+                    style={{ width: 185 }}
+                    value={custFilter}
+                    onChange={(e) => setCustFilter(e.target.value)}
+                  >
+                    <option value="전체">전체 고객사</option>
+                    {customers.map((c) => (
+                      <option key={c.name} value={c.name}>{c.name}</option>
+                    ))}
+                  </select>
+
+                  {hasActiveSearchFilter && (
+                    <button
+                      type="button"
+                      className="btn xs"
+                      style={{ marginLeft: 'auto' }}
+                      onClick={() => {
+                        setSourceMode('ALL');
+                        setCustFilter('전체');
+                      }}
+                    >
+                      <RotateCcw size={11} /> 필터 초기화
+                    </button>
+                  )}
+                </div>
+              )}
+            </form>
+          )}
+        </div>
+
+        {/* CUSTOMIZE TRAY */}
+        {customizing && (
+          <div
+            className="card"
+            style={{
+              padding: '10px 14px',
+              borderColor: 'var(--primary)',
+              background: 'var(--surface-alt)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              borderRadius: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, fontWeight: 700, marginRight: 4 }}>표시할 위젯:</span>
+              {resolvedWidgets.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`btn xs ${w.visible ? 'primary' : ''}`}
+                  onClick={() => toggleWidgetVisible(w.id)}
+                >
+                  {w.visible ? <Eye size={11} /> : <EyeOff size={11} />}
+                  {WIDGET_LABELS[w.id]}
                 </button>
               ))}
             </div>
 
-            <select
-              className="select"
-              style={{ width: 175 }}
-              value={custFilter}
-              onChange={(e) => setCustFilter(e.target.value)}
-            >
-              <option value="전체">전체 고객사</option>
-              {customers.map((c) => (
-                <option key={c.name} value={c.name}>{c.name}</option>
-              ))}
-            </select>
-
-            <div style={{ position: 'relative', flex: 1, minWidth: 260 }}>
-              <Search size={15} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--muted)' }} />
-              <input
-                className="input"
-                style={{ paddingLeft: 34, height: 34, fontSize: 13 }}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="번호·이름·센터명 입력 후 Enter (예: 31001, 더본, PTEST)"
-              />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="btn xs" onClick={resetWidgets}>
+                <RotateCcw size={11} /> 기본 배치 초기화
+              </button>
+              <button type="button" className="btn xs primary" onClick={() => setCustomizing(false)}>
+                <Check size={11} /> 편집 완료
+              </button>
             </div>
-
-            <button type="submit" className="btn primary" style={{ height: 34, padding: '0 16px' }}>
-              <Search size={14} /> 통합 검색
-            </button>
           </div>
         )}
-      </form>
 
-      {/* CUSTOMIZE TRAY */}
-      {customizing && (
-        <div
-          className="card"
-          style={{
-            padding: '10px 14px',
-            borderColor: 'var(--primary)',
-            background: 'var(--surface-alt)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 10,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, marginRight: 4 }}>표시할 위젯:</span>
-            {resolvedWidgets.map((w) => (
-              <button
+        {/* SIMPLIFIED CUSTOMIZABLE 2-COLUMN WIDGET GRID */}
+        <div className="dash-widgets-grid">
+          {resolvedWidgets
+            .filter((w) => w.visible)
+            .map((w, idx, visibleArr) => (
+              <div
                 key={w.id}
-                type="button"
-                className={`btn xs ${w.visible ? 'primary' : ''}`}
-                onClick={() => toggleWidgetVisible(w.id)}
+                className={`card dash-widget-card ${w.span === 'full' ? 'is-full' : ''} ${customizing ? 'is-editing' : ''}`}
               >
-                {w.visible ? <Eye size={11} /> : <EyeOff size={11} />}
-                {WIDGET_LABELS[w.id]}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="btn xs" onClick={resetWidgets}>
-              <RotateCcw size={11} /> 기본 배치 초기화
-            </button>
-            <button type="button" className="btn xs primary" onClick={() => setCustomizing(false)}>
-              <Check size={11} /> 편집 완료
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* CUSTOMIZABLE 2-COLUMN WIDGET GRID */}
-      <div className="dash-widgets-grid">
-        {resolvedWidgets
-          .filter((w) => w.visible)
-          .map((w, idx, visibleArr) => (
-            <div
-              key={w.id}
-              className={`card dash-widget-card ${w.span === 'full' ? 'is-full' : ''} ${customizing ? 'is-editing' : ''}`}
-            >
-              {customizing && (
-                <div className="dash-widget-edit-bar">
-                  <span style={{ fontWeight: 700 }}>{WIDGET_LABELS[w.id]}</span>
-                  <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="btn xs"
-                      disabled={idx === 0}
-                      onClick={() => moveWidget(w.id, -1)}
-                      title="앞으로 이동"
-                    >
-                      <ArrowLeft size={10} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn xs"
-                      disabled={idx === visibleArr.length - 1}
-                      onClick={() => moveWidget(w.id, 1)}
-                      title="뒤로 이동"
-                    >
-                      <ArrowRight size={10} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn xs"
-                      onClick={() => toggleWidgetSpan(w.id)}
-                      title="카드 너비 전환 (1칸 / 전체)"
-                    >
-                      {w.span === 'full' ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
-                      {w.span === 'full' ? '전체' : '1칸'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn xs danger"
-                      onClick={() => toggleWidgetVisible(w.id)}
-                      title="위젯 숨기기"
-                    >
-                      <EyeOff size={10} /> 숨김
-                    </button>
+                {customizing && (
+                  <div className="dash-widget-edit-bar">
+                    <span style={{ fontWeight: 700 }}>{WIDGET_LABELS[w.id]}</span>
+                    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn xs"
+                        disabled={idx === 0}
+                        onClick={() => moveWidget(w.id, -1)}
+                        title="앞으로 이동"
+                      >
+                        <ArrowLeft size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn xs"
+                        disabled={idx === visibleArr.length - 1}
+                        onClick={() => moveWidget(w.id, 1)}
+                        title="뒤로 이동"
+                      >
+                        <ArrowRight size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn xs"
+                        onClick={() => toggleWidgetSpan(w.id)}
+                        title="카드 너비 전환 (1칸 / 전체)"
+                      >
+                        {w.span === 'full' ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
+                        {w.span === 'full' ? '전체' : '1칸'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn xs danger"
+                        onClick={() => toggleWidgetVisible(w.id)}
+                        title="위젯 숨기기"
+                      >
+                        <EyeOff size={10} /> 숨김
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
-              {renderWidgetBody(w.id)}
-            </div>
-          ))}
+                )}
+                {renderWidgetBody(w.id)}
+              </div>
+            ))}
+        </div>
       </div>
     </div>
   );
