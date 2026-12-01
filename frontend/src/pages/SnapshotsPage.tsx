@@ -27,6 +27,7 @@ import { SnapshotSaveModal } from '../components/snapshots/SnapshotSaveModal';
 import { SnapshotInlineDiffCard } from '../components/snapshots/SnapshotInlineDiffCard';
 import {
   buildAddedRemovedHighlights,
+  getSnapshotFieldLabel,
   orderFieldDiffsForDisplay,
   truncDiffText,
 } from '../utils/snapshotDiffFormat';
@@ -43,6 +44,21 @@ const DIFF_TYPE_LABEL: Record<DiffEntryDto['diffType'], string> = {
   UNCHANGED: '= 동일',
 };
 
+const STANDARD_CATEGORIES = [
+  'Person',
+  'Agent Login',
+  'Agent DN',
+  'ACD Position',
+  'Place',
+  'RSI',
+  'VQueue',
+  'Agent Group',
+  'Place Group',
+  'DN Group',
+  'Script',
+  'Folder',
+];
+
 export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true }) => {
   const { notify } = useToast();
 
@@ -53,14 +69,13 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
   // Progressive Disclosure toggles
   const [pickerMode, setPickerMode] = useState<'left' | 'right' | null>(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [showDetailFilter, setShowDetailFilter] = useState(false);
   const [showRestoreOptions, setShowRestoreOptions] = useState(false);
 
-  // Filters
+  // Post-compare client-side filters (unified inside 상세 필터)
   const [diffCustFilter, setDiffCustFilter] = useState('전체');
   const [diffCategory, setDiffCategory] = useState('ALL');
   const [diffSearch, setDiffSearch] = useState('');
-  const [onlyChanged, setOnlyChanged] = useState(true);
   const [typeFilter, setTypeFilter] = useState<'ALL' | DiffEntryDto['diffType']>('ALL');
 
   // Results & inline accordion state
@@ -169,15 +184,16 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
       const resp = await api.diffSnapshot({
         leftId,
         rightId,
-        customerFilter: diffCustFilter === '전체' ? '' : diffCustFilter,
-        categoryFilter: diffCategory,
-        searchText: diffSearch,
-        onlyChanged,
+        customerFilter: '',
+        categoryFilter: 'ALL',
+        searchText: '',
+        onlyChanged: true,
       });
       setDiffResp(resp);
       setTypeFilter('ALL');
       setSelectedKeys({});
       setExpandedKeys({});
+      setRestoreLogs([]);
       notify(
         `비교 완료: 추가 ${resp.addedCount}, 삭제 ${resp.removedCount}, 수정 ${resp.modifiedCount} (${resp.elapsedSeconds}초)`,
         'ok'
@@ -220,11 +236,79 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
     }
   };
 
-  const visibleEntries = useMemo(() => {
+  const availableCustomerOptions = useMemo(() => {
+    const set = new Set(customers.map((c) => c.name));
+    (diffResp?.entries || []).forEach((e) => {
+      if (e.customerInferred) set.add(e.customerInferred);
+    });
+    return Array.from(set).sort();
+  }, [customers, diffResp]);
+
+  const availableCategoryOptions = useMemo(() => {
+    const present = new Set((diffResp?.entries || []).map((e) => e.category).filter(Boolean));
+    const ordered = STANDARD_CATEGORIES.filter((c) => present.has(c));
+    present.forEach((c) => {
+      if (!ordered.includes(c)) ordered.push(c);
+    });
+    return ordered.length > 0 ? ordered : STANDARD_CATEGORIES;
+  }, [diffResp]);
+
+  // Client-side filter over compared results (고객사 + 분류 + 검색어)
+  const detailFilteredEntries = useMemo(() => {
     if (!diffResp) return [];
-    if (typeFilter === 'ALL') return diffResp.entries;
-    return diffResp.entries.filter((e) => e.diffType === typeFilter);
-  }, [diffResp, typeFilter]);
+    const cust = diffCustFilter === '전체' ? '' : diffCustFilter.toLowerCase();
+    const cat = diffCategory === 'ALL' ? '' : diffCategory.toLowerCase();
+    const q = diffSearch.trim().toLowerCase();
+
+    return diffResp.entries.filter((e) => {
+      if (cust) {
+        const matchCust =
+          (e.customerInferred || '').toLowerCase() === cust ||
+          (e.beforeFolderPath || '').toLowerCase().includes(cust) ||
+          (e.afterFolderPath || '').toLowerCase().includes(cust);
+        if (!matchCust) return false;
+      }
+      if (cat && (e.category || '').toLowerCase() !== cat) {
+        return false;
+      }
+      if (q) {
+        const hitBase =
+          (e.naturalKey || '').toLowerCase().includes(q) ||
+          (e.name || '').toLowerCase().includes(q) ||
+          (e.category || '').toLowerCase().includes(q) ||
+          (e.customerInferred || '').toLowerCase().includes(q) ||
+          (e.summary || '').toLowerCase().includes(q) ||
+          (e.beforeFolderPath || '').toLowerCase().includes(q) ||
+          (e.afterFolderPath || '').toLowerCase().includes(q);
+        const hitFields = (e.fieldDiffs || []).some(
+          (f) =>
+            f.field.toLowerCase().includes(q) ||
+            getSnapshotFieldLabel(f.field).toLowerCase().includes(q) ||
+            (f.beforeVal || '').toLowerCase().includes(q) ||
+            (f.afterVal || '').toLowerCase().includes(q)
+        );
+        if (!hitBase && !hitFields) return false;
+      }
+      return true;
+    });
+  }, [diffResp, diffCustFilter, diffCategory, diffSearch]);
+
+  const filteredTypeCounts = useMemo(() => {
+    let added = 0;
+    let removed = 0;
+    let modified = 0;
+    detailFilteredEntries.forEach((e) => {
+      if (e.diffType === 'ADDED') added++;
+      else if (e.diffType === 'REMOVED') removed++;
+      else if (e.diffType === 'MODIFIED') modified++;
+    });
+    return { total: detailFilteredEntries.length, added, removed, modified };
+  }, [detailFilteredEntries]);
+
+  const visibleEntries = useMemo(() => {
+    if (typeFilter === 'ALL') return detailFilteredEntries;
+    return detailFilteredEntries.filter((e) => e.diffType === typeFilter);
+  }, [detailFilteredEntries, typeFilter]);
 
   const selectableVisible = useMemo(
     () => visibleEntries.filter((e) => e.diffType !== 'UNCHANGED'),
@@ -250,7 +334,16 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
 
   const expandedCount = Object.values(expandedKeys).filter(Boolean).length;
   const checkedCount = Object.values(selectedKeys).filter(Boolean).length;
-  const activeAdvancedCount = (diffCategory !== 'ALL' ? 1 : 0) + (!onlyChanged ? 1 : 0);
+  const activeDetailFilterCount =
+    (diffCustFilter !== '전체' ? 1 : 0) +
+    (diffCategory !== 'ALL' ? 1 : 0) +
+    (diffSearch.trim() ? 1 : 0);
+
+  const resetDetailFilters = () => {
+    setDiffCustFilter('전체');
+    setDiffCategory('ALL');
+    setDiffSearch('');
+  };
 
   const badgeStyle = (t: DiffEntryDto['diffType']) => {
     if (t === 'ADDED') return 'ok';
@@ -332,6 +425,82 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
     return <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{entry.summary || '-'}</span>;
   };
 
+  const compareCard = (
+    <div className="card snap-compare-bar">
+      <div className="snap-compare-main-row">
+        <button
+          type="button"
+          className="snap-source-btn"
+          onClick={() => setPickerMode('left')}
+          title="클릭하여 기준 스냅샷 선택 · 관리"
+        >
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="snap-source-tag">기준 스냅샷 (Left · 복구 원본)</div>
+            <div className="snap-source-name">
+              {leftMeta ? leftMeta.label || leftMeta.id : '기준 스냅샷을 선택하세요'}
+            </div>
+            <div className="snap-source-sub mono">
+              {leftMeta
+                ? `${leftMeta.createdAt} · ${leftMeta.customerScope || '전체'} (${leftMeta.totalObjects.toLocaleString()}건)`
+                : `저장된 스냅샷 ${snapshots.length}개`}
+            </div>
+          </div>
+        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <span style={{ fontWeight: 800, fontSize: 12, color: 'var(--muted)', padding: '0 2px' }}>vs</span>
+          <button
+            type="button"
+            className="btn xs"
+            disabled={!leftId || !rightId || rightId === '__LIVE__'}
+            onClick={handleSwapSources}
+            title="Left / Right 맞바꾸기 (저장된 스냅샷 간 비교 시)"
+          >
+            <ArrowLeftRight size={12} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="snap-source-btn is-right"
+          onClick={() => setPickerMode('right')}
+          title="클릭하여 비교 대상 선택"
+        >
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="snap-source-tag">비교 대상 (Right)</div>
+            <div className="snap-source-name" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              {rightId === '__LIVE__' ? (
+                <>
+                  <Radio size={13} style={{ color: 'var(--oxe)', flexShrink: 0 }} />
+                  <span>실시간 Config (__LIVE__)</span>
+                </>
+              ) : (
+                rightMeta?.label || rightId || '비교 대상을 선택하세요'
+              )}
+            </div>
+            <div className="snap-source-sub mono">
+              {rightId === '__LIVE__'
+                ? '현재 실서버 Config Server 상태'
+                : rightMeta
+                  ? `${rightMeta.createdAt} · ${rightMeta.customerScope || '전체'} (${rightMeta.totalObjects.toLocaleString()}건)`
+                  : ''}
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="btn sm primary"
+          style={{ height: 'auto', minHeight: 42, padding: '0 20px', fontSize: 13, fontWeight: 700 }}
+          disabled={busy || !leftId || !rightId}
+          onClick={handleDiff}
+        >
+          <GitCompare size={14} /> {busy ? '비교 중...' : '차이 비교'}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       {/* Top Header */}
@@ -357,151 +526,111 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
       </div>
 
       {/* Main Content */}
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-          padding: 12,
-          overflow: 'hidden',
-        }}
-      >
-        {/* Level 1: Compact Comparison Picker & Core Filters */}
-        <div className="card snap-compare-bar">
-          <div className="snap-compare-main-row">
-            <button
-              type="button"
-              className="snap-source-btn"
-              onClick={() => setPickerMode('left')}
-              title="클릭하여 기준 스냅샷 선택 · 관리"
+      {!diffResp ? (
+        /* Initial clean state: Only source selectors + Compare button */
+        <div className="snap-precompare-stage">{compareCard}</div>
+      ) : (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            padding: 12,
+            overflow: 'hidden',
+          }}
+        >
+          {compareCard}
+
+          {/* Level 2: Diff Result Toolbar + Unified 상세 필터 */}
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
             >
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="snap-source-tag">기준 스냅샷 (Left · 복구 원본)</div>
-                <div className="snap-source-name">
-                  {leftMeta ? leftMeta.label || leftMeta.id : '스냅샷을 선택하세요'}
-                </div>
-                <div className="snap-source-sub mono">
-                  {leftMeta
-                    ? `${leftMeta.createdAt} · ${leftMeta.customerScope || '전체'} (${leftMeta.totalObjects.toLocaleString()}건)`
-                    : `저장된 스냅샷 ${snapshots.length}개`}
-                </div>
-              </div>
-              <ChevronDown size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-            </button>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ fontWeight: 800, fontSize: 12, color: 'var(--muted)', padding: '0 2px' }}>vs</span>
-              <button
-                type="button"
-                className="btn xs"
-                disabled={!leftId || !rightId || rightId === '__LIVE__'}
-                onClick={handleSwapSources}
-                title="Left / Right 맞바꾸기 (저장된 스냅샷 간 비교 시)"
-              >
-                <ArrowLeftRight size={12} />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="snap-source-btn is-right"
-              onClick={() => setPickerMode('right')}
-              title="클릭하여 비교 대상 선택"
-            >
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="snap-source-tag">비교 대상 (Right)</div>
-                <div className="snap-source-name" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  {rightId === '__LIVE__' ? (
-                    <>
-                      <Radio size={13} style={{ color: 'var(--oxe)', flexShrink: 0 }} />
-                      <span>실시간 Config (__LIVE__)</span>
-                    </>
-                  ) : (
-                    rightMeta?.label || rightId || '비교 대상을 선택하세요'
-                  )}
-                </div>
-                <div className="snap-source-sub mono">
-                  {rightId === '__LIVE__'
-                    ? '현재 실서버 Config Server 상태'
-                    : rightMeta
-                      ? `${rightMeta.createdAt} · ${rightMeta.customerScope || '전체'} (${rightMeta.totalObjects.toLocaleString()}건)`
-                      : ''}
-                </div>
-              </div>
-              <ChevronDown size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-            </button>
-
-            <select
-              className="select sm"
-              style={{ width: 145, height: 'auto', minHeight: 38 }}
-              value={diffCustFilter}
-              onChange={(e) => setDiffCustFilter(e.target.value)}
-            >
-              <option value="전체">전체 고객사</option>
-              {customers.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <div style={{ position: 'relative', flex: '1 1 180px', minWidth: 160, display: 'flex' }}>
-              <Search
-                size={13}
-                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }}
-              />
-              <input
-                className="input sm"
-                style={{ paddingLeft: 30, paddingRight: diffSearch ? 26 : 10, height: 'auto', width: '100%' }}
-                value={diffSearch}
-                onChange={(e) => setDiffSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleDiff();
-                }}
-                placeholder="이름, ID, 내선, 변경값 검색..."
-              />
-              {diffSearch && (
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button
                   type="button"
-                  className="center-hero-modal-clear"
-                  style={{ top: '50%', transform: 'translateY(-50%)' }}
-                  onClick={() => setDiffSearch('')}
-                  title="검색어 지우기"
+                  className={`btn xs ${typeFilter === 'ALL' ? 'primary' : ''}`}
+                  onClick={() => setTypeFilter('ALL')}
                 >
-                  <X size={12} />
+                  전체 ({filteredTypeCounts.total})
                 </button>
-              )}
+                <button
+                  type="button"
+                  className={`btn xs ${typeFilter === 'ADDED' ? 'primary' : ''}`}
+                  onClick={() => setTypeFilter('ADDED')}
+                >
+                  + 추가 ({filteredTypeCounts.added})
+                </button>
+                <button
+                  type="button"
+                  className={`btn xs ${typeFilter === 'REMOVED' ? 'danger' : ''}`}
+                  onClick={() => setTypeFilter('REMOVED')}
+                >
+                  - 삭제 ({filteredTypeCounts.removed})
+                </button>
+                <button
+                  type="button"
+                  className={`btn xs ${typeFilter === 'MODIFIED' ? 'warn' : ''}`}
+                  onClick={() => setTypeFilter('MODIFIED')}
+                >
+                  ~ 수정 ({filteredTypeCounts.modified})
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--muted)' }}>
+                {expandedCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn xs"
+                    onClick={() => setExpandedKeys({})}
+                  >
+                    펼침 모두 접기 ({expandedCount})
+                  </button>
+                )}
+                <span>
+                  행 클릭 시 상세 비교 · 소요 {diffResp.elapsedSeconds}초
+                </span>
+                <button
+                  type="button"
+                  className={`btn xs ${showDetailFilter || activeDetailFilterCount > 0 ? 'oxe' : ''}`}
+                  onClick={() => setShowDetailFilter((v) => !v)}
+                  title="검색된 변경사항 내에서 고객사 · 분류 · 키워드 필터링"
+                >
+                  <SlidersHorizontal size={12} />
+                  <span>상세 필터</span>
+                  {activeDetailFilterCount > 0 && (
+                    <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>
+                      {activeDetailFilterCount}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              className={`btn sm ${showAdvancedFilters || activeAdvancedCount > 0 ? 'oxe' : ''}`}
-              style={{ height: 'auto', minHeight: 38 }}
-              onClick={() => setShowAdvancedFilters((v) => !v)}
-              title="분류 · 동일 항목 포함 등 상세 필터"
-            >
-              <SlidersHorizontal size={13} />
-              <span>상세 필터</span>
-              {activeAdvancedCount > 0 && <span className="chip">{activeAdvancedCount}</span>}
-            </button>
+            {showDetailFilter && (
+              <div className="snap-advanced-strip">
+                <select
+                  className="select sm"
+                  style={{ width: 160 }}
+                  value={diffCustFilter}
+                  onChange={(e) => setDiffCustFilter(e.target.value)}
+                >
+                  <option value="전체">전체 고객사</option>
+                  {availableCustomerOptions.map((cname) => (
+                    <option key={cname} value={cname}>
+                      {cname}
+                    </option>
+                  ))}
+                </select>
 
-            <button
-              type="button"
-              className="btn sm primary"
-              style={{ height: 'auto', minHeight: 38, padding: '0 16px' }}
-              disabled={busy}
-              onClick={handleDiff}
-            >
-              <GitCompare size={13} /> {busy ? '비교 중...' : '차이 비교'}
-            </button>
-          </div>
-
-          {showAdvancedFilters && (
-            <div className="snap-advanced-strip">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ color: 'var(--muted)', fontWeight: 600 }}>객체 분류</span>
                 <select
                   className="select sm"
                   style={{ width: 140 }}
@@ -509,293 +638,223 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
                   onChange={(e) => setDiffCategory(e.target.value)}
                 >
                   <option value="ALL">전체 분류</option>
-                  <option value="Person">Person</option>
-                  <option value="Agent Login">Agent Login</option>
-                  <option value="Agent DN">Agent DN</option>
-                  <option value="ACD Position">ACD Position</option>
-                  <option value="Place">Place</option>
-                  <option value="RSI">RSI</option>
-                  <option value="VQueue">VQueue</option>
-                  <option value="Agent Group">Agent Group</option>
-                  <option value="Place Group">Place Group</option>
-                  <option value="DN Group">DN Group</option>
-                  <option value="Script">Script</option>
+                  {availableCategoryOptions.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
-              </div>
 
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={onlyChanged}
-                  onChange={(e) => setOnlyChanged(e.target.checked)}
-                />
-                <span>변경된 항목만 보기 (동일 항목 제외)</span>
-              </label>
+                <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 180 }}>
+                  <Search
+                    size={13}
+                    style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }}
+                  />
+                  <input
+                    className="input sm"
+                    style={{ paddingLeft: 28, paddingRight: diffSearch ? 26 : 10, width: '100%' }}
+                    value={diffSearch}
+                    onChange={(e) => setDiffSearch(e.target.value)}
+                    placeholder="변경된 항목 내 이름, ID, 내선, 변경값 검색..."
+                  />
+                  {diffSearch && (
+                    <button
+                      type="button"
+                      className="center-hero-modal-clear"
+                      style={{ top: '50%', transform: 'translateY(-50%)' }}
+                      onClick={() => setDiffSearch('')}
+                      title="검색어 지우기"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
 
-              {activeAdvancedCount > 0 && (
-                <button
-                  type="button"
-                  className="btn xs"
-                  onClick={() => {
-                    setDiffCategory('ALL');
-                    setOnlyChanged(true);
-                  }}
-                >
-                  필터 초기화
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Level 2: Diff Type Filter Bar */}
-        {diffResp && (
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-              <button
-                type="button"
-                className={`btn xs ${typeFilter === 'ALL' ? 'primary' : ''}`}
-                onClick={() => setTypeFilter('ALL')}
-              >
-                전체 ({diffResp.entries.length})
-              </button>
-              <button
-                type="button"
-                className={`btn xs ${typeFilter === 'ADDED' ? 'primary' : ''}`}
-                onClick={() => setTypeFilter('ADDED')}
-              >
-                + 추가 ({diffResp.addedCount})
-              </button>
-              <button
-                type="button"
-                className={`btn xs ${typeFilter === 'REMOVED' ? 'danger' : ''}`}
-                onClick={() => setTypeFilter('REMOVED')}
-              >
-                - 삭제 ({diffResp.removedCount})
-              </button>
-              <button
-                type="button"
-                className={`btn xs ${typeFilter === 'MODIFIED' ? 'warn' : ''}`}
-                onClick={() => setTypeFilter('MODIFIED')}
-              >
-                ~ 수정 ({diffResp.modifiedCount})
-              </button>
-              {!onlyChanged && (
-                <button
-                  type="button"
-                  className={`btn xs ${typeFilter === 'UNCHANGED' ? 'primary' : ''}`}
-                  onClick={() => setTypeFilter('UNCHANGED')}
-                >
-                  = 동일 ({diffResp.unchangedCount})
-                </button>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--muted)' }}>
-              {expandedCount > 0 && (
-                <button
-                  type="button"
-                  className="btn xs"
-                  onClick={() => setExpandedKeys({})}
-                >
-                  펼침 모두 접기 ({expandedCount})
-                </button>
-              )}
-              <span>
-                행 클릭 시 상세 Before → After 비교 · 소요 {diffResp.elapsedSeconds}초
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Level 2 & 3: Full-Width Diff Table + Inline Accordion */}
-        <div className="table-wrap" style={{ flex: 1, minHeight: 0 }}>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th style={{ width: 34, textAlign: 'center' }}>
-                  <button
-                    type="button"
-                    className="btn xs"
-                    style={{ padding: 2, border: 'none', background: 'transparent' }}
-                    onClick={toggleAllVisible}
-                    title="표시된 변경 항목 전체 선택/해제"
-                  >
-                    {allVisibleSelected ? <CheckSquare size={14} /> : <Square size={14} />}
+                {activeDetailFilterCount > 0 && (
+                  <button type="button" className="btn xs" onClick={resetDetailFilters}>
+                    필터 초기화
                   </button>
-                </th>
-                <th style={{ width: 88 }}>상태</th>
-                <th style={{ width: 105 }}>분류</th>
-                <th style={{ width: 210 }}>객체 (이름 · ID)</th>
-                <th style={{ width: 115 }}>고객사</th>
-                <th>변경 내용 (이전 → 이후)</th>
-                <th style={{ width: 32 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {!diffResp ? (
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Diff Table + Inline Accordion */}
+          <div className="table-wrap" style={{ flex: 1, minHeight: 0 }}>
+            <table className="data-table">
+              <thead>
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)', padding: 48 }}>
-                    상단에서 <strong>기준 스냅샷(Left)</strong>과 <strong>비교 대상(Right)</strong>을 선택한 뒤{' '}
-                    <strong>[차이 비교]</strong>를 누르세요.
-                  </td>
+                  <th style={{ width: 34, textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn xs"
+                      style={{ padding: 2, border: 'none', background: 'transparent' }}
+                      onClick={toggleAllVisible}
+                      title="표시된 변경 항목 전체 선택/해제"
+                    >
+                      {allVisibleSelected ? <CheckSquare size={14} /> : <Square size={14} />}
+                    </button>
+                  </th>
+                  <th style={{ width: 88 }}>상태</th>
+                  <th style={{ width: 105 }}>분류</th>
+                  <th style={{ width: 210 }}>객체 (이름 · ID)</th>
+                  <th style={{ width: 115 }}>고객사</th>
+                  <th>변경 내용 (이전 → 이후)</th>
+                  <th style={{ width: 32 }} />
                 </tr>
-              ) : visibleEntries.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)', padding: 42 }}>
-                    조건에 해당하는 변경 내역이 없습니다.
-                  </td>
-                </tr>
-              ) : (
-                visibleEntries.map((e) => {
-                  const isExpanded = Boolean(expandedKeys[e.identityKey]);
-                  const showDisplayName = e.name && e.name !== e.naturalKey;
-                  return (
-                    <React.Fragment key={e.identityKey}>
-                      <tr
-                        className={isExpanded ? 'selected-row' : ''}
-                        onClick={() => toggleRowExpand(e.identityKey)}
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <td style={{ textAlign: 'center' }} onClick={(ev) => ev.stopPropagation()}>
-                          {e.diffType !== 'UNCHANGED' && (
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedKeys[e.identityKey])}
-                              onChange={(ev) =>
-                                setSelectedKeys((p) => ({ ...p, [e.identityKey]: ev.target.checked }))
-                              }
-                            />
-                          )}
-                        </td>
-                        <td>
-                          <span className={`pill ${badgeStyle(e.diffType)}`}>
-                            {DIFF_TYPE_LABEL[e.diffType] || e.diffType}
-                          </span>
-                        </td>
-                        <td>{e.category}</td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                            {showDisplayName ? (
-                              <>
-                                <span style={{ fontWeight: 700 }}>{e.name}</span>
-                                <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+              </thead>
+              <tbody>
+                {visibleEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)', padding: 42 }}>
+                      {activeDetailFilterCount > 0
+                        ? '필터 조건에 해당하는 변경 내역이 없습니다.'
+                        : '선택한 스냅샷 사이에 변경된 내역이 없습니다.'}
+                    </td>
+                  </tr>
+                ) : (
+                  visibleEntries.map((e) => {
+                    const isExpanded = Boolean(expandedKeys[e.identityKey]);
+                    const showDisplayName = e.name && e.name !== e.naturalKey;
+                    return (
+                      <React.Fragment key={e.identityKey}>
+                        <tr
+                          className={isExpanded ? 'selected-row' : ''}
+                          onClick={() => toggleRowExpand(e.identityKey)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          <td style={{ textAlign: 'center' }} onClick={(ev) => ev.stopPropagation()}>
+                            {e.diffType !== 'UNCHANGED' && (
+                              <input
+                                type="checkbox"
+                                checked={Boolean(selectedKeys[e.identityKey])}
+                                onChange={(ev) =>
+                                  setSelectedKeys((p) => ({ ...p, [e.identityKey]: ev.target.checked }))
+                                }
+                              />
+                            )}
+                          </td>
+                          <td>
+                            <span className={`pill ${badgeStyle(e.diffType)}`}>
+                              {DIFF_TYPE_LABEL[e.diffType] || e.diffType}
+                            </span>
+                          </td>
+                          <td>{e.category}</td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                              {showDisplayName ? (
+                                <>
+                                  <span style={{ fontWeight: 700 }}>{e.name}</span>
+                                  <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                    {e.naturalKey}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="mono" style={{ fontWeight: 700 }}>
                                   {e.naturalKey}
                                 </span>
-                              </>
-                            ) : (
-                              <span className="mono" style={{ fontWeight: 700 }}>
-                                {e.naturalKey}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td>{e.customerInferred || '-'}</td>
-                        <td>{renderRowChangeCell(e)}</td>
-                        <td style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        </td>
-                      </tr>
-
-                      {isExpanded && (
-                        <tr className="snap-diff-accordion-row">
-                          <td colSpan={7}>
-                            <SnapshotInlineDiffCard entry={e} />
+                              )}
+                            </div>
+                          </td>
+                          <td>{e.customerInferred || '-'}</td>
+                          <td>{renderRowChangeCell(e)}</td>
+                          <td style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                           </td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
 
-        {/* Level 4: Contextual Restore Action Bar (appears only when items are checked) */}
-        {canRestore && checkedCount > 0 && (
-          <div className="snap-restore-bar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="pill ok">복구 선택 {checkedCount}건</span>
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                기준: <strong style={{ color: 'var(--text)' }}>{leftMeta?.label || leftId || '-'}</strong>
-              </span>
-              <button
-                type="button"
-                className="btn xs"
-                onClick={() => setSelectedKeys({})}
-              >
-                선택 해제
-              </button>
-            </div>
+                        {isExpanded && (
+                          <tr className="snap-diff-accordion-row">
+                            <td colSpan={7}>
+                              <SnapshotInlineDiffCard entry={e} />
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={dryRun}
-                  onChange={(e) => setDryRun(e.target.checked)}
-                />
-                Dry-Run (모의 복구)
-              </label>
+          {/* Level 4: Contextual Restore Action Bar */}
+          {canRestore && checkedCount > 0 && (
+            <div className="snap-restore-bar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="pill ok">복구 선택 {checkedCount}건</span>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  기준: <strong style={{ color: 'var(--text)' }}>{leftMeta?.label || leftId || '-'}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn xs"
+                  onClick={() => setSelectedKeys({})}
+                >
+                  선택 해제
+                </button>
+              </div>
 
-              <button
-                type="button"
-                className={`btn xs ${showRestoreOptions || deleteAdded ? 'warn' : ''}`}
-                onClick={() => setShowRestoreOptions((v) => !v)}
-              >
-                복원 옵션 {deleteAdded ? '(삭제 포함)' : ''}
-              </button>
-
-              {showRestoreOptions && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
                   <input
                     type="checkbox"
-                    checked={deleteAdded}
-                    onChange={(e) => setDeleteAdded(e.target.checked)}
+                    checked={dryRun}
+                    onChange={(e) => setDryRun(e.target.checked)}
                   />
-                  추가 객체 삭제 포함
+                  Dry-Run (모의 복구)
                 </label>
-              )}
 
-              <button
-                type="button"
-                className={`btn sm ${dryRun ? 'primary' : 'danger'}`}
-                disabled={busy}
-                onClick={handleRestore}
-              >
-                <RotateCcw size={12} />
-                {dryRun ? '선택 Dry-Run 실행' : '기준 스냅샷으로 복원'}
-              </button>
-            </div>
-          </div>
-        )}
+                <button
+                  type="button"
+                  className={`btn xs ${showRestoreOptions || deleteAdded ? 'warn' : ''}`}
+                  onClick={() => setShowRestoreOptions((v) => !v)}
+                >
+                  복원 옵션 {deleteAdded ? '(삭제 포함)' : ''}
+                </button>
 
-        {/* Restore Execution Logs (only shown after restore/dry-run run) */}
-        {restoreLogs.length > 0 && (
-          <div className="card" style={{ height: 135, display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, fontWeight: 700 }}>복원 실행 결과 로그</span>
-              <button type="button" className="btn xs" onClick={() => setRestoreLogs([])}>
-                <X size={11} /> 로그 닫기
-              </button>
-            </div>
-            <div className="console-box" style={{ flex: 1 }}>
-              {restoreLogs.join('\n')}
-            </div>
-          </div>
-        )}
-      </div>
+                {showRestoreOptions && (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={deleteAdded}
+                      onChange={(e) => setDeleteAdded(e.target.checked)}
+                    />
+                    추가 객체 삭제 포함
+                  </label>
+                )}
 
-      {/* Snapshot Picker Modal (Icon / Detail List view + Rename / Delete) */}
+                <button
+                  type="button"
+                  className={`btn sm ${dryRun ? 'primary' : 'danger'}`}
+                  disabled={busy}
+                  onClick={handleRestore}
+                >
+                  <RotateCcw size={12} />
+                  {dryRun ? '선택 Dry-Run 실행' : '기준 스냅샷으로 복원'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Restore Execution Logs */}
+          {restoreLogs.length > 0 && (
+            <div className="card" style={{ height: 135, display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>복원 실행 결과 로그</span>
+                <button type="button" className="btn xs" onClick={() => setRestoreLogs([])}>
+                  <X size={11} /> 로그 닫기
+                </button>
+              </div>
+              <div className="console-box" style={{ flex: 1 }}>
+                {restoreLogs.join('\n')}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Snapshot Picker Modal */}
       <SnapshotPickerModal
         open={pickerMode !== null}
         mode={pickerMode || 'left'}

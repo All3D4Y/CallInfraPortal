@@ -135,6 +135,7 @@ export const PortalShell: React.FC = () => {
   );
   const [pendingTempCount, setPendingTempCount] = useState(0);
   const [ccpEntryNonce, setCcpEntryNonce] = useState(0);
+  const [tabResetKeys, setTabResetKeys] = useState<Partial<Record<NavTabId, number>>>({});
   const userNavigatedRef = useRef(false);
 
   const hasPerm = useCallback(
@@ -297,6 +298,17 @@ export const PortalShell: React.FC = () => {
     handleSavePrefs({ ...prefs, sidebarCollapsed: nextVal });
   };
 
+  const resetTabToInitial = (tab: NavTabId) => {
+    if (tab === 'ccp') {
+      setCcpEntryNonce((n) => n + 1);
+      return;
+    }
+    if (tab === 'provision') setProvisionPrefill(null);
+    if (tab === 'lookup') setLookupBridge(null);
+    if (tab === 'dialplan') setRestoredDb(null);
+    setTabResetKeys((prev) => ({ ...prev, [tab]: (prev[tab] || 0) + 1 }));
+  };
+
   const switchTab = (tab: NavTabId) => {
     userNavigatedRef.current = true;
     setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
@@ -304,6 +316,14 @@ export const PortalShell: React.FC = () => {
     if (tab === 'ccp') {
       setCcpEntryNonce((n) => n + 1);
     }
+  };
+
+  const handleSidebarClick = (tab: NavTabId) => {
+    if (activeTab === tab) {
+      resetTabToInitial(tab);
+      return;
+    }
+    switchTab(tab);
   };
 
   useEffect(() => {
@@ -370,7 +390,7 @@ export const PortalShell: React.FC = () => {
                       <button
                         key={item.id}
                         className={`nav-item ${active ? 'active' : ''}`}
-                        onClick={() => switchTab(item.id)}
+                        onClick={() => handleSidebarClick(item.id)}
                         title={item.label}
                       >
                         <Icon size={16} />
@@ -553,6 +573,7 @@ export const PortalShell: React.FC = () => {
           {visitedTabs.dashboard && hasPerm('dashboard') && (
             <div style={{ display: activeTab === 'dashboard' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <DashboardPage
+                key={tabResetKeys.dashboard || 0}
                 customers={customers}
                 prefs={prefs}
                 permissions={permissions}
@@ -575,6 +596,7 @@ export const PortalShell: React.FC = () => {
           {visitedTabs.provision && hasPerm('provision.read') && (
             <div style={{ display: activeTab === 'provision' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <ProvisionPage
+                key={tabResetKeys.provision || 0}
                 customers={customers}
                 prefill={provisionPrefill}
                 canWrite={hasPerm('provision.write')}
@@ -586,19 +608,24 @@ export const PortalShell: React.FC = () => {
 
           {visitedTabs.person && (hasPerm('person.read') || hasPerm('person.manage')) && (
             <div style={{ display: activeTab === 'person' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <PersonPage customers={customers} canManage={hasPerm('person.manage')} />
+              <PersonPage
+                key={tabResetKeys.person || 0}
+                customers={customers}
+                canManage={hasPerm('person.manage')}
+              />
             </div>
           )}
 
           {visitedTabs['agent-groups'] && hasPerm('agentgroup.manage') && (
             <div style={{ display: activeTab === 'agent-groups' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AgentGroupPage customers={customers} />
+              <AgentGroupPage key={tabResetKeys['agent-groups'] || 0} customers={customers} />
             </div>
           )}
 
           {visitedTabs.dialplan && hasPerm('dialplan.read') && (
             <div style={{ display: activeTab === 'dialplan' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <DialPlanPage
+                key={tabResetKeys.dialplan || 0}
                 customers={customers}
                 isVisible={activeTab === 'dialplan'}
                 canWrite={hasPerm('dialplan.write')}
@@ -617,37 +644,52 @@ export const PortalShell: React.FC = () => {
 
           {visitedTabs.lookup && hasPerm('lookup') && (
             <div style={{ display: activeTab === 'lookup' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <LookupPage customers={customers} externalSearch={lookupBridge} prefs={prefs} />
+              <LookupPage
+                key={tabResetKeys.lookup || 0}
+                customers={customers}
+                externalSearch={lookupBridge}
+                prefs={prefs}
+              />
             </div>
           )}
 
           {visitedTabs.snapshots && hasPerm('snapshots.read') && (
             <div style={{ display: activeTab === 'snapshots' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <SnapshotsPage customers={customers} canRestore={hasPerm('snapshots.restore')} />
+              <SnapshotsPage
+                key={tabResetKeys.snapshots || 0}
+                customers={customers}
+                canRestore={hasPerm('snapshots.restore')}
+              />
             </div>
           )}
 
           {hasPerm('person.temp_grant') && visitedTabs['admin-requests'] && (
             <div style={{ display: activeTab === 'admin-requests' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AdminRequestsPage onChanged={refreshPendingTempCount} />
+              <AdminRequestsPage
+                key={tabResetKeys['admin-requests'] || 0}
+                onChanged={refreshPendingTempCount}
+              />
             </div>
           )}
 
           {visitedTabs.audit && hasPerm('audit') && (
             <div style={{ display: activeTab === 'audit' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AuditLogPage />
+              <AuditLogPage key={tabResetKeys.audit || 0} />
             </div>
           )}
 
           {isAdmin && visitedTabs['admin-users'] && (
             <div style={{ display: activeTab === 'admin-users' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AdminUsersPage onRbacChanged={refreshMyPermissions} />
+              <AdminUsersPage
+                key={tabResetKeys['admin-users'] || 0}
+                onRbacChanged={refreshMyPermissions}
+              />
             </div>
           )}
 
           {isAdmin && visitedTabs['admin-infra'] && (
             <div style={{ display: activeTab === 'admin-infra' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AdminInfraPage />
+              <AdminInfraPage key={tabResetKeys['admin-infra'] || 0} />
             </div>
           )}
         </main>

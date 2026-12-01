@@ -85,6 +85,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
 
   useEffect(() => {
     setViewMode('landing');
+    setShowVerify(false);
     const activePip = pipTargetRef.current;
     if (!activePip || activePip.win.closed) {
       setSelectedCenter(
