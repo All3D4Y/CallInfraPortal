@@ -226,7 +226,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
 
           <div className="lookup-search-dock">
             {!searchResp && (
-              <div className="lookup-hero-title">번호 · 이름 · 센터 통합 검색</div>
+              <div className="lookup-hero-title">통합 검색</div>
             )}
 
             <form
@@ -256,29 +256,19 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                       <X size={14} />
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className={`dash-inline-filter-btn${filterOpen || hasActiveFilter ? ' is-active' : ''}`}
+                    onClick={() => setFilterOpen((v) => !v)}
+                  >
+                    <span>상세 필터</span>
+                    {hasActiveFilter && <span className="dash-inline-dot" />}
+                    {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
                   <button type="submit" className="dash-search-submit" disabled={busy} title="통합 검색">
                     {busy ? <Loader2 size={18} className="spin" /> : <Search size={18} strokeWidth={2.2} />}
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  className={`btn sm dash-filter-toggle ${filterOpen || hasActiveFilter ? 'primary' : ''}`}
-                  onClick={() => setFilterOpen((v) => !v)}
-                >
-                  <span>상세 필터</span>
-                  {hasActiveFilter && (
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        background: filterOpen ? '#fff' : 'currentColor',
-                      }}
-                    />
-                  )}
-                  {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                </button>
               </div>
 
               {filterOpen && (

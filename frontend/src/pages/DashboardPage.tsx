@@ -805,29 +805,19 @@ export const DashboardPage: React.FC<Props> = ({
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="번호, 이름, 센터명을 입력하세요... (예: 31001)"
                   />
+                  <button
+                    type="button"
+                    className={`dash-inline-filter-btn${filterOpen || hasActiveSearchFilter ? ' is-active' : ''}`}
+                    onClick={() => setFilterOpen((v) => !v)}
+                  >
+                    <span>상세 필터</span>
+                    {hasActiveSearchFilter && <span className="dash-inline-dot" />}
+                    {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
                   <button type="submit" className="dash-search-submit" title="통합 검색">
                     <Search size={18} strokeWidth={2.2} />
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  className={`btn sm dash-filter-toggle ${filterOpen || hasActiveSearchFilter ? 'is-active' : ''}`}
-                  onClick={() => setFilterOpen((v) => !v)}
-                >
-                  <span>상세 필터</span>
-                  {hasActiveSearchFilter && (
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        background: 'currentColor',
-                      }}
-                    />
-                  )}
-                  {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                </button>
               </div>
             </form>
           )}

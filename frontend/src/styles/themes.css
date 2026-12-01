@@ -449,8 +449,8 @@ body,
   transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .portal-sidebar.collapsed {
-  width: 72px;
-  padding: 14px 10px;
+  width: 82px;
+  padding: 14px 12px;
 }
 
 .portal-sidebar-brand-row {
@@ -464,8 +464,10 @@ body,
 }
 
 .portal-sidebar.collapsed .portal-sidebar-brand-row {
-  justify-content: center;
-  padding-bottom: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 0 0 12px;
 }
 
 .portal-brand-btn {
@@ -536,11 +538,11 @@ body,
 }
 
 .portal-collapse-icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  background: var(--surface-alt);
   color: var(--muted);
   display: inline-flex;
   align-items: center;
@@ -551,9 +553,15 @@ body,
 }
 
 .portal-collapse-icon-btn:hover {
-  background: var(--surface-alt);
-  color: var(--text);
-  border-color: var(--border);
+  background: var(--chip-bg);
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+
+.portal-sidebar.collapsed .portal-collapse-icon-btn {
+  width: 100%;
+  height: 40px;
+  border-radius: 11px;
 }
 
 .portal-sidebar-nav {
@@ -606,7 +614,8 @@ body,
 
 .portal-sidebar.collapsed .portal-user-card {
   justify-content: center;
-  padding: 7px 0;
+  height: 46px;
+  padding: 0;
 }
 
 .portal-user-avatar {
@@ -622,6 +631,11 @@ body,
   justify-content: center;
   flex-shrink: 0;
   box-shadow: 0 4px 10px rgba(245, 158, 11, 0.25);
+}
+
+.portal-sidebar.collapsed .portal-user-avatar {
+  width: 34px;
+  height: 34px;
 }
 
 .portal-user-meta {
@@ -697,11 +711,20 @@ body,
 .portal-sidebar.collapsed .portal-sidebar-utility-row {
   flex-direction: column;
   align-items: stretch;
+  gap: 8px;
 }
 
 .portal-util-btn {
   flex: 1;
   height: 30px;
+}
+
+.portal-sidebar.collapsed .portal-util-btn {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 40px;
+  padding: 0;
+  border-radius: 11px;
 }
 
 .portal-workspace {
@@ -809,7 +832,14 @@ body,
 
 .portal-sidebar.collapsed .nav-item {
   justify-content: center;
-  padding: 7px 0;
+  height: 44px;
+  padding: 0;
+}
+
+.portal-sidebar.collapsed .nav-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
 }
 
 /* Cards & Headings */
@@ -3119,29 +3149,30 @@ td.is-dirty-cell .input {
   opacity: 1;
 }
 
-/* ==================== Minimalist Center Spotlight Picker (New-Chat Style) ==================== */
+/* ==================== Unified Hero Search & Center Spotlight Picker ==================== */
 .center-hero-wrap {
   min-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 24px 16px 76px;
+  justify-content: flex-start;
+  padding: clamp(72px, 18vh, 175px) 20px 60px;
   animation: provStepEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .center-hero-inner {
   width: 100%;
-  max-width: 580px;
+  max-width: 680px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
 .center-hero-title {
-  margin: 0 0 22px;
-  font-size: 25px;
-  font-weight: 700;
+  margin: 0 0 28px;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.3;
   letter-spacing: -0.025em;
   color: var(--text);
   text-align: center;
@@ -3155,19 +3186,21 @@ td.is-dirty-cell .input {
 .center-hero-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 7px 8px 7px 14px;
-  border-radius: 14px;
+  height: 50px;
+  padding: 0 0 0 18px;
+  border-radius: 999px;
   background: var(--surface);
-  border: 1.5px solid var(--border);
-  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+  border: 1.5px solid color-mix(in srgb, var(--primary) 55%, var(--border));
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .center-hero-bar:focus-within {
   border-color: var(--primary);
-  box-shadow: 0 8px 28px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
 .center-hero-search-icon {
@@ -3178,12 +3211,12 @@ td.is-dirty-cell .input {
 .center-hero-input {
   flex: 1;
   min-width: 0;
-  height: 36px;
+  height: 100%;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: 13.5px;
   font-family: inherit;
 }
 
@@ -3224,25 +3257,23 @@ td.is-dirty-cell .input {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  color: var(--text);
+  height: 100%;
+  padding: 0 20px;
+  border-radius: 0;
+  border: none;
+  background: var(--hero-grad);
+  color: #ffffff;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: filter 0.14s ease;
 }
 
 .center-hero-list-btn:hover {
-  border-color: var(--primary);
-  background: var(--chip-bg);
-  color: var(--chip-fg);
+  filter: brightness(1.08);
 }
 
 .center-hero-dropdown {
@@ -4475,13 +4506,13 @@ td.is-dirty-cell .input {
   position: relative;
   overflow: hidden;
   border-radius: 22px;
-  padding: 24px 26px 26px;
+  padding: 26px 28px 28px;
   background: var(--hero-grad);
   color: #ffffff;
   box-shadow: 0 14px 36px color-mix(in srgb, var(--primary) 26%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 24px;
 }
 
 .dash-finti-hero::before,
@@ -4586,7 +4617,7 @@ td.is-dirty-cell .input {
 .dash-search-pill {
   flex: 1;
   min-width: 260px;
-  height: 46px;
+  height: 50px;
   display: flex;
   align-items: center;
   border-radius: 999px;
@@ -4619,8 +4650,45 @@ td.is-dirty-cell .input {
   color: var(--muted);
 }
 
+.dash-inline-filter-btn {
+  height: 100%;
+  padding: 0 15px;
+  border: none;
+  border-left: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.dash-inline-filter-btn:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.dash-inline-filter-btn.is-active {
+  background: var(--chip-bg);
+  color: var(--primary);
+}
+
+.dash-inline-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
 .dash-search-submit {
-  width: 54px;
+  width: 58px;
   height: 100%;
   border: none;
   background: var(--hero-grad);
@@ -4656,6 +4724,21 @@ td.is-dirty-cell .input {
 
 .dash-finti-hero .dash-search-input::placeholder {
   color: rgba(255, 255, 255, 0.78);
+}
+
+.dash-finti-hero .dash-inline-filter-btn {
+  border-left-color: rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.dash-finti-hero .dash-inline-filter-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.dash-finti-hero .dash-inline-filter-btn.is-active {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
 .dash-finti-hero .dash-search-submit {
@@ -5815,7 +5898,7 @@ td.is-dirty-cell .input {
 
 .lookup-top-spacer {
   flex-shrink: 0;
-  height: clamp(64px, 21vh, 210px);
+  height: clamp(72px, 18vh, 175px);
   transition: height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -5826,17 +5909,23 @@ td.is-dirty-cell .input {
 .lookup-search-dock {
   flex-shrink: 0;
   width: 100%;
-  max-width: 860px;
+  max-width: 680px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0;
+  transition: max-width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lookup-workspace.is-searched .lookup-search-dock {
+  max-width: 860px;
 }
 
 .lookup-hero-title {
-  font-size: 22px;
+  margin: 0 0 28px;
+  font-size: 26px;
   font-weight: 800;
-  line-height: 1.32;
+  line-height: 1.3;
   text-align: center;
   letter-spacing: -0.025em;
   color: var(--text);
@@ -6779,7 +6868,6 @@ td.is-dirty-cell .input {
 .infra-entity-card,
 .ccp-entry-btn,
 .snap-source-btn,
-.center-hero-bar,
 .person-view-frame,
 .person-profile-card,
 .person-icon-tile {

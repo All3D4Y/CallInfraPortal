@@ -376,16 +376,14 @@ export const PortalShell: React.FC = () => {
             )}
           </button>
 
-          {!sidebarCollapsed && (
-            <button
-              type="button"
-              className="portal-collapse-icon-btn"
-              onClick={handleToggleSidebar}
-              title="사이드바 접기"
-            >
-              <PanelLeftClose size={15} />
-            </button>
-          )}
+          <button
+            type="button"
+            className="portal-collapse-icon-btn"
+            onClick={handleToggleSidebar}
+            title={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={16} />}
+          </button>
         </div>
 
         <div className="portal-sidebar-nav">
@@ -512,32 +510,26 @@ export const PortalShell: React.FC = () => {
           </div>
 
           <div className="portal-sidebar-utility-row">
-            {sidebarCollapsed && (
-              <button
-                type="button"
-                className="btn sm portal-util-btn"
-                onClick={handleToggleSidebar}
-                title="사이드바 펼치기"
-              >
-                <PanelLeftOpen size={14} />
-              </button>
-            )}
             <button
               type="button"
-              className="btn sm portal-util-btn"
+              className={`btn ${sidebarCollapsed ? '' : 'sm'} portal-util-btn`}
               onClick={() => setSettingsOpen(true)}
               title="개인 설정 · 테마"
             >
-              <Settings size={14} />
+              <Settings size={sidebarCollapsed ? 18 : 14} />
               {!sidebarCollapsed && <span>설정</span>}
             </button>
             <button
               type="button"
-              className="btn sm portal-util-btn"
+              className={`btn ${sidebarCollapsed ? '' : 'sm'} portal-util-btn`}
               onClick={toggleLightDark}
               title={isDark ? '라이트 테마로 전환' : '다크 테마로 전환'}
             >
-              {isDark ? <Sun size={14} /> : <Moon size={14} />}
+              {isDark ? (
+                <Sun size={sidebarCollapsed ? 18 : 14} />
+              ) : (
+                <Moon size={sidebarCollapsed ? 18 : 14} />
+              )}
               {!sidebarCollapsed && <span>{isDark ? '라이트' : '다크'}</span>}
             </button>
           </div>
