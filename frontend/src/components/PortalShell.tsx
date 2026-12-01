@@ -72,7 +72,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     title: '인프라 프로비저닝',
     items: [
       { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
-      { id: 'person', label: 'Person 관리', icon: Users, permKey: 'person.read' },
+      { id: 'person', label: '상담사 관리', icon: Users, permKey: 'person.read' },
       { id: 'agent-groups', label: 'Agent Group 배정', icon: UserCheck, permKey: 'agentgroup.manage' },
     ],
   },
@@ -155,7 +155,7 @@ export const PortalShell: React.FC = () => {
           })
           .map((it) =>
             it.id === 'person' && !hasPerm('person.manage')
-              ? { ...it, label: 'Person 확인' }
+              ? { ...it, label: '상담사 확인' }
               : it
           ),
       }))

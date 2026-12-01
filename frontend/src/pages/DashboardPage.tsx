@@ -427,7 +427,7 @@ export const DashboardPage: React.FC<Props> = ({
                   <button type="button" className="btn primary" onClick={() => onNavigate('provision')}><Cpu size={14} /> 내선 · CTI 작업</button>
                 )}
                 {(can('person.manage') || can('person.read')) && (
-                  <button type="button" className="btn" onClick={() => onNavigate('person')}><Users size={14} /> Person 관리</button>
+                  <button type="button" className="btn" onClick={() => onNavigate('person')}><Users size={14} /> 상담사 관리</button>
                 )}
                 {can('agentgroup.manage') && (
                   <button type="button" className="btn" onClick={() => onNavigate('agent-groups')}><Users size={14} /> Agent Group 배정</button>
@@ -453,7 +453,7 @@ export const DashboardPage: React.FC<Props> = ({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(can('person.read') || can('person.manage')) && (
                     <button type="button" className="btn primary" onClick={() => onNavigate('person')}>
-                      <Users size={14} /> 소속 센터 Person 확인
+                      <Users size={14} /> 소속 센터 상담사 확인
                     </button>
                   )}
                   {can('agentgroup.manage') && (

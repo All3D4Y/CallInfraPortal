@@ -26,8 +26,8 @@ const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
   { key: 'ccp', label: '실시간 CCP · 미니 위젯', group: '홈', admin: true, operator: true, staff: true, viewer: true },
   { key: 'provision.read', label: '내선 · CTI 조회 / OXE 스크립트 생성', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
   { key: 'provision.write', label: '내선 · CTI Config 생성 / 삭제 실행', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'person.read', label: 'Person 조회 (소속 센터 확인)', group: '프로비저닝', admin: true, operator: true, staff: true, viewer: false },
-  { key: 'person.manage', label: 'Person 등록 / 수정 / 삭제', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
+  { key: 'person.read', label: '상담사 조회 (소속 센터 확인)', group: '프로비저닝', admin: true, operator: true, staff: true, viewer: false },
+  { key: 'person.manage', label: '상담사 등록 / 수정 / 삭제', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
   { key: 'agentgroup.manage', label: 'Agent Group 상담사 배정 (계정별 ON/OFF 가능)', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
   { key: 'dialplan.read', label: '선번장 조회 / Excel 내보내기', group: '센터 관리', admin: true, operator: true, staff: false, viewer: true },
   { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 백업 복원', group: '센터 관리', admin: true, operator: true, staff: false, viewer: false },
@@ -42,7 +42,7 @@ const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
 
 const ROLE_CARDS: { value: 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER'; label: string; desc: string; centerScoped: boolean }[] = [
   { value: 'OPERATOR', label: 'OPERATOR', desc: '전체 센터 운영 · 프로비저닝', centerScoped: false },
-  { value: 'STAFF', label: 'STAFF', desc: '소속 센터 매니저 · 간부 (CCP · Person 확인)', centerScoped: true },
+  { value: 'STAFF', label: 'STAFF', desc: '소속 센터 매니저 · 간부 (CCP · 상담사 확인)', centerScoped: true },
   { value: 'VIEWER', label: 'VIEWER', desc: '조회 · CCP 모니터링', centerScoped: true },
   { value: 'ADMIN', label: 'ADMIN', desc: '시스템 · 계정 · 전체 관리', centerScoped: false },
 ];
@@ -494,7 +494,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   <tr>
                     <th>ID</th>
                     <th>아이디</th>
-                    <th>표시 이름</th>
+                    <th>이름</th>
                     <th>권한</th>
                     <th>상태</th>
                     <th>소속 센터 · 접근 범위</th>
@@ -973,7 +973,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       <span className={`user-wizard-num ${wizardDisplayNameReady ? 'is-done' : 'is-active'}`}>
                         {wizardDisplayNameReady ? <Check size={11} /> : isStaffOrLowerRole(createRole) ? '4' : '3'}
                       </span>
-                      <span className="user-wizard-step-title">표시 이름 입력 (2자 이상) *</span>
+                      <span className="user-wizard-step-title">이름 입력 (2자 이상) *</span>
                       <span
                         style={{
                           marginLeft: 'auto',
@@ -1027,7 +1027,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       : !wizardUsernameReady
                         ? '아이디를 4자 이상 입력하세요'
                         : !wizardDisplayNameReady
-                          ? '표시 이름을 2자 이상 입력하세요'
+                          ? '이름을 2자 이상 입력하세요'
                           : `${createRole} · ${trimmedUsername} 생성 준비 완료`}
                 </span>
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -1088,7 +1088,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                 {scopeModalUser.role === 'STAFF'
-                  ? 'STAFF(센터 매니저·간부) 계정은 지정된 소속 센터의 CCP, Person 확인 및 허용 시 Agent Group 배정만 접근합니다.'
+                  ? 'STAFF(센터 매니저·간부) 계정은 지정된 소속 센터의 CCP, 상담사 확인 및 허용 시 Agent Group 배정만 접근합니다.'
                   : 'VIEWER 계정에 담당 센터를 지정하면 해당 센터 중심으로 모니터링합니다.'}
               </div>
 
@@ -1339,7 +1339,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 }}
               >
                 <div><strong>아이디:</strong> <span className="mono">{deleteTargetState.user.username}</span></div>
-                <div><strong>표시 이름:</strong> {deleteTargetState.user.displayName}</div>
+                <div><strong>이름:</strong> {deleteTargetState.user.displayName}</div>
                 <div><strong>권한 등급:</strong> {deleteTargetState.user.role}</div>
               </div>
               <div style={{ fontSize: 11.5, color: deleteTargetState.permanent ? 'var(--err-fg)' : 'var(--muted)', lineHeight: 1.5 }}>
@@ -1403,7 +1403,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 }}
               >
                 <div><strong>아이디:</strong> <span className="mono">{restoreTargetUser.username}</span></div>
-                <div><strong>표시 이름:</strong> {restoreTargetUser.displayName}</div>
+                <div><strong>이름:</strong> {restoreTargetUser.displayName}</div>
                 <div><strong>권한 등급:</strong> {restoreTargetUser.role}</div>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>

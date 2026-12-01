@@ -301,7 +301,7 @@ public class AuthService {
         }
         String dname = !isBlank(req.displayName) ? req.displayName.trim() : uname;
         if (dname.length() < 2) {
-            throw new IllegalArgumentException("표시 이름은 최소 2자 이상이어야 합니다.");
+            throw new IllegalArgumentException("이름은 최소 2자 이상이어야 합니다.");
         }
         Integer cnt = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?)", Integer.class, uname);
         if (cnt != null && cnt > 0) {

@@ -1596,7 +1596,7 @@ interface PropertyModalState {
       <div className="sub-header person-sub-header">
         <div className="block-title-group" style={{ minWidth: 0 }}>
           <span className="block-accent" />
-          <span className="block-title">Person 조회</span>
+          <span className="block-title">상담사 관리</span>
 
           {selectedCustomer && (
             <>
