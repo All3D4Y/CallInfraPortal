@@ -1418,8 +1418,23 @@ body,
   flex: 1;
   min-height: 0;
   width: 100%;
-  gap: 10px;
+  gap: 12px;
   overflow: auto;
+}
+
+.ccp-monitor-viewport {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .ccp-monitor-viewport {
+    padding: 10px 12px 12px;
+  }
 }
 
 .ccp-widget-card {
@@ -1430,8 +1445,8 @@ body,
   height: 100%;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 10px;
   padding: 0.28em 0.42em;
   gap: 0.2em;
   font-size: var(--ccp-font, 12px);
@@ -1598,7 +1613,7 @@ body,
   padding: 0.34em 0.55em;
   gap: 0.1em;
   justify-content: center;
-  border-radius: 5px;
+  border-radius: 7px;
 }
 
 .ccp-widget-card .kpi-label {
@@ -1610,19 +1625,28 @@ body,
   font-size: 1.15em;
   line-height: 1.15;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Main Portal CCP Page Overrides (independent from compact floating widget styling) */
+.ccp-widget-card .kpi-card.is-alert {
+  border-color: color-mix(in srgb, var(--err-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--err-bg) 65%, var(--surface));
+}
+
+/* Main Portal CCP Page Overrides (harmonized with portal theme surfaces & cards) */
 .ccp-portal-grid .ccp-portal-card {
-  padding: 10px 12px;
-  gap: 8px;
-  border-radius: 8px;
+  padding: 14px 16px;
+  gap: 10px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  box-shadow: var(--shadow-card);
   font-size: 13px;
 }
 
 .ccp-portal-grid .ccp-portal-card.ccp-portal-kpi-strip {
   background: transparent;
   border: none;
+  box-shadow: none;
   padding: 0;
   height: auto;
   overflow: visible;
@@ -1634,60 +1658,127 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--table-grid-line);
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--table-grid-line) 85%, transparent);
 }
 
 .ccp-portal-card-title {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
 .ccp-portal-card-meta {
-  font-size: 11.5px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  font-size: 11px;
+  font-weight: 700;
   color: var(--muted);
 }
 
 .ccp-portal-grid .ccp-portal-card .ccp-widget-body {
-  gap: 8px;
+  gap: 10px;
+}
+
+.ccp-portal-grid .ccp-portal-card .table-wrap {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
 .ccp-portal-grid .ccp-portal-card .ccp-kpi-flow {
   flex: 0 0 auto;
   align-content: flex-start;
-  gap: 8px;
+  gap: 10px;
 }
 
 .ccp-portal-grid .ccp-portal-card .kpi-card {
-  padding: 9px 13px;
-  gap: 3px;
-  border-radius: 7px;
+  padding: 11px 16px;
+  gap: 4px;
+  border-radius: 14px;
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--surface-alt) 48%, var(--surface)) 0%,
+    var(--surface) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--border) 74%, transparent);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.ccp-portal-grid .ccp-portal-card .kpi-card.is-oxe {
+  border-color: color-mix(in srgb, var(--oxe) 24%, var(--border));
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--oxe) 7%, var(--surface)) 0%,
+    var(--surface) 70%
+  );
+}
+
+.ccp-portal-grid .ccp-portal-card .kpi-card.is-primary {
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--primary) 7%, var(--surface)) 0%,
+    var(--surface) 70%
+  );
+}
+
+.ccp-portal-grid .ccp-portal-card .kpi-card.is-alert {
+  border-color: color-mix(in srgb, var(--err-fg) 42%, var(--border));
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--err-bg) 72%, var(--surface)) 0%,
+    var(--surface) 75%
+  );
 }
 
 .ccp-portal-grid .ccp-portal-card .kpi-label {
   font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .ccp-portal-grid .ccp-portal-card .kpi-value {
-  font-size: 17.5px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .ccp-portal-grid .ccp-portal-card .data-table th {
   font-size: 11.5px;
-  padding: 6px 8px;
+  padding: 7px 9px;
 }
 
 .ccp-portal-grid .ccp-portal-card .data-table td {
   font-size: 12.5px;
-  padding: 5px 8px;
+  padding: 6px 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ccp-portal-grid .ccp-portal-card .pill,
 .ccp-portal-grid .ccp-portal-card .chip {
   font-size: 11px;
-  padding: 2px 7px;
+  padding: 2px 8px;
+}
+
+.ccp-sla-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 50%, var(--surface-alt));
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+}
+
+.ccp-sla-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s ease, background-color 0.2s ease;
 }
 
 /* 8-Way Resize Handles (outside scrollable inner table frame) */
@@ -4878,15 +4969,15 @@ td.is-dirty-cell .input {
 .ccp-charts-grid {
   display: grid;
   grid-template-columns: 1.15fr 0.9fr 1.25fr;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
 }
 
 .ccp-chart-card {
-  padding: 10px 12px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -4894,19 +4985,48 @@ td.is-dirty-cell .input {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--table-grid-line) 85%, transparent);
+}
+
+.ccp-trend-plot {
+  border-radius: 12px;
+  padding: 6px 8px 4px;
+  background: color-mix(in srgb, var(--surface-alt) 58%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
 }
 
 .ccp-trend-svg {
   width: 100%;
-  height: 118px;
+  height: 114px;
   display: block;
+}
+
+.ccp-bar-row {
+  display: grid;
+  grid-template-columns: 112px 1fr 96px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  transition: background-color 0.14s ease;
+}
+
+.ccp-bar-row.is-clickable {
+  cursor: pointer;
+}
+
+.ccp-bar-row.is-clickable:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 
 .ccp-bar-track {
   width: 100%;
   border-radius: 999px;
-  background: var(--surface-alt);
+  background: color-mix(in srgb, var(--border) 48%, var(--surface-alt));
   overflow: hidden;
 }
 
@@ -5614,15 +5734,22 @@ td.is-dirty-cell .input {
   padding: 0 20px;
   border-radius: 11px;
   border: 1px solid rgba(255, 255, 255, 0.28);
-  background: linear-gradient(135deg, #059669 0%, #0d9488 52%, #0284c7 100%);
-  color: #ffffff;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--oxe) 88%, #10b981) 0%,
+    var(--oxe) 52%,
+    color-mix(in srgb, var(--oxe) 42%, var(--primary)) 100%
+  );
+  color: var(--oxe-fg, #ffffff);
   font-size: 13.5px;
   font-weight: 800;
   letter-spacing: -0.015em;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 5px 15px rgba(13, 148, 136, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 5px 15px color-mix(in srgb, var(--oxe) 32%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
@@ -5647,7 +5774,9 @@ td.is-dirty-cell .input {
 .ccp-widget-cta:hover {
   transform: translateY(-1.5px) scale(1.025);
   filter: brightness(1.06);
-  box-shadow: 0 9px 22px rgba(13, 148, 136, 0.46), 0 0 0 3px rgba(13, 148, 136, 0.22);
+  box-shadow:
+    0 9px 22px color-mix(in srgb, var(--oxe) 42%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--oxe) 22%, transparent);
 }
 
 .ccp-widget-cta:hover::after {
@@ -6254,11 +6383,11 @@ td.is-dirty-cell .input {
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--primary) 92%, #6366f1) 0%,
+    color-mix(in srgb, var(--primary) 88%, var(--primary-2)) 0%,
     var(--primary) 54%,
     color-mix(in srgb, var(--primary) 78%, #1d4ed8) 100%
   );
-  color: #ffffff;
+  color: var(--primary-fg, #ffffff);
   font-family: inherit;
   font-size: 14.5px;
   font-weight: 800;

@@ -22,10 +22,10 @@ interface Props {
 }
 
 const DONUT_COLORS = {
-  wait: '#16a34a',
-  onCall: '#2563eb',
-  acw: '#d97706',
-  notReady: '#dc2626',
+  wait: 'var(--ok-fg)',
+  onCall: 'var(--primary)',
+  acw: 'var(--warn-fg)',
+  notReady: 'var(--err-fg)',
 };
 
 export const CcpChartsPanel: React.FC<Props> = ({
@@ -174,90 +174,129 @@ export const CcpChartsPanel: React.FC<Props> = ({
       {/* 1. Real-time Waiting Calls & SLA Trend Line */}
       <div className="card ccp-chart-card">
         <div className="ccp-chart-head">
-          <span className="block-title" style={{ fontSize: 12.5 }}>
+          <span className="block-title" style={{ fontSize: 13 }}>
             실시간 대기호 · SLA 추이 ({selectedCenter || '전체'})
           </span>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+          <span className="ccp-portal-card-meta mono">
             {hovered.tsLabel} · 대기 {hovered.waiting}콜 · SLA {hovered.sla}%
           </span>
         </div>
 
-        <svg viewBox={`0 0 ${W} ${H}`} className="ccp-trend-svg" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="ccpWaitGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#ef4444" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="#ef4444" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
+        <div className="ccp-trend-plot">
+          <svg viewBox={`0 0 ${W} ${H}`} className="ccp-trend-svg" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="ccpWaitGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--err-fg)" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="var(--err-fg)" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
 
-          {[0, 0.5, 1].map((t) => {
-            const y = padT + plotH * (1 - t);
-            return (
-              <g key={t}>
-                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
-                <text x={padL - 4} y={y + 3} textAnchor="end" fontSize="9" fill="var(--muted)">
-                  {Math.round(maxWaitScale * t)}
-                </text>
-                <text x={W - padR + 4} y={y + 3} textAnchor="start" fontSize="9" fill="var(--muted)">
-                  {Math.round(100 * t)}%
-                </text>
+            {[0, 0.5, 1].map((t) => {
+              const y = padT + plotH * (1 - t);
+              return (
+                <g key={t}>
+                  <line
+                    x1={padL}
+                    y1={y}
+                    x2={W - padR}
+                    y2={y}
+                    stroke="var(--border)"
+                    strokeOpacity="0.72"
+                    strokeDasharray="3 3"
+                    strokeWidth="1"
+                  />
+                  <text x={padL - 4} y={y + 3} textAnchor="end" fontSize="9" fill="var(--muted)">
+                    {Math.round(maxWaitScale * t)}
+                  </text>
+                  <text x={W - padR + 4} y={y + 3} textAnchor="start" fontSize="9" fill="var(--muted)">
+                    {Math.round(100 * t)}%
+                  </text>
+                </g>
+              );
+            })}
+
+            {hoverIdx !== null && pts[hoverIdx] && (
+              <line
+                x1={xFor(hoverIdx)}
+                y1={padT}
+                x2={xFor(hoverIdx)}
+                y2={padT + plotH}
+                stroke="var(--primary)"
+                strokeOpacity="0.38"
+                strokeDasharray="2 2"
+                strokeWidth="1"
+              />
+            )}
+
+            {waitAreaPath && <path d={waitAreaPath} fill="url(#ccpWaitGrad)" />}
+            {pts.length > 1 && (
+              <polyline
+                fill="none"
+                stroke="var(--oxe)"
+                strokeWidth="1.9"
+                strokeDasharray="4 3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={slaPointsAttr}
+              />
+            )}
+            {pts.length > 1 && (
+              <polyline
+                fill="none"
+                stroke="var(--err-fg)"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={waitPointsAttr}
+              />
+            )}
+
+            {pts.map((p, i) => (
+              <g
+                key={`${p.tsLabel}-${i}`}
+                onMouseEnter={() => setHoverIdx(i)}
+                onMouseLeave={() => setHoverIdx(null)}
+                style={{ cursor: 'pointer' }}
+              >
+                <rect
+                  x={xFor(i) - Math.max(6, plotW / Math.max(pts.length * 2, 12))}
+                  y={padT}
+                  width={Math.max(12, plotW / Math.max(pts.length, 6))}
+                  height={plotH}
+                  fill="transparent"
+                />
+                <circle
+                  cx={xFor(i)}
+                  cy={yWaitFor(p.waiting)}
+                  r={hoverIdx === i || i === pts.length - 1 ? 3.5 : 1.8}
+                  fill="var(--err-fg)"
+                />
+                <circle
+                  cx={xFor(i)}
+                  cy={ySlaFor(p.sla)}
+                  r={hoverIdx === i || i === pts.length - 1 ? 3 : 1.5}
+                  fill="var(--oxe)"
+                />
               </g>
-            );
-          })}
+            ))}
 
-          {waitAreaPath && <path d={waitAreaPath} fill="url(#ccpWaitGrad)" />}
-          {pts.length > 1 && (
-            <polyline fill="none" stroke="#16a34a" strokeWidth="1.8" strokeDasharray="4 2" points={slaPointsAttr} />
-          )}
-          {pts.length > 1 && (
-            <polyline fill="none" stroke="#ef4444" strokeWidth="2.2" points={waitPointsAttr} />
-          )}
-
-          {pts.map((p, i) => (
-            <g
-              key={`${p.tsLabel}-${i}`}
-              onMouseEnter={() => setHoverIdx(i)}
-              onMouseLeave={() => setHoverIdx(null)}
-              style={{ cursor: 'pointer' }}
-            >
-              <rect
-                x={xFor(i) - Math.max(6, plotW / Math.max(pts.length * 2, 12))}
-                y={padT}
-                width={Math.max(12, plotW / Math.max(pts.length, 6))}
-                height={plotH}
-                fill="transparent"
-              />
-              <circle
-                cx={xFor(i)}
-                cy={yWaitFor(p.waiting)}
-                r={hoverIdx === i || i === pts.length - 1 ? 3.5 : 1.8}
-                fill="#ef4444"
-              />
-              <circle
-                cx={xFor(i)}
-                cy={ySlaFor(p.sla)}
-                r={hoverIdx === i || i === pts.length - 1 ? 3 : 1.5}
-                fill="#16a34a"
-              />
-            </g>
-          ))}
-
-          <text x={padL} y={H - 4} fontSize="9" fill="var(--muted)">
-            {pts[0].tsLabel}
-          </text>
-          <text x={W - padR} y={H - 4} textAnchor="end" fontSize="9" fill="var(--muted)">
-            {pts[pts.length - 1].tsLabel}
-          </text>
-        </svg>
+            <text x={padL} y={H - 4} fontSize="9" fill="var(--muted)">
+              {pts[0].tsLabel}
+            </text>
+            <text x={W - padR} y={H - 4} textAnchor="end" fontSize="9" fill="var(--muted)">
+              {pts[pts.length - 1].tsLabel}
+            </text>
+          </svg>
+        </div>
 
         <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--muted)' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 10, height: 3, background: '#ef4444', borderRadius: 2 }} /> 대기호(콜)
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 10, height: 3, background: 'var(--err-fg)', borderRadius: 2 }} /> 대기호(콜)
           </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 10, height: 3, background: '#16a34a', borderRadius: 2 }} /> SLA(%)
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 10, height: 3, background: 'var(--oxe)', borderRadius: 2 }} /> SLA(%)
           </span>
-          <span style={{ marginLeft: 'auto' }} className="mono">
+          <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }} className="mono">
             통화중 {hovered.onCall}명
           </span>
         </div>
@@ -266,14 +305,15 @@ export const CcpChartsPanel: React.FC<Props> = ({
       {/* 2. Agent State Distribution Donut Chart */}
       <div className="card ccp-chart-card">
         <div className="ccp-chart-head">
-          <span className="block-title" style={{ fontSize: 12.5 }}>상담사 상태 분포</span>
+          <span className="block-title" style={{ fontSize: 13 }}>상담사 상태 분포</span>
           <span className="chip">{agentCounts.loggedIn}명 로그인</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1 }}>
           <svg viewBox="0 0 108 108" style={{ width: 104, height: 104, flexShrink: 0 }}>
             <g transform="rotate(-90 54 54)">
-              <circle cx="54" cy="54" r="40" fill="none" stroke="var(--border)" strokeWidth="15" />
+              <circle cx="54" cy="54" r="40" fill="none" stroke="var(--surface-alt)" strokeWidth="15" />
+              <circle cx="54" cy="54" r="40" fill="none" stroke="var(--border)" strokeOpacity="0.45" strokeWidth="15" />
               {donutSegments.map(
                 (seg) =>
                   seg.value > 0 && (
@@ -291,7 +331,15 @@ export const CcpChartsPanel: React.FC<Props> = ({
                   )
               )}
             </g>
-            <text x="54" y="51" textAnchor="middle" fontSize="15" fontWeight="800" fill="var(--text)">
+            <text
+              x="54"
+              y="51"
+              textAnchor="middle"
+              fontSize="15"
+              fontWeight="800"
+              fill="var(--text)"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
               {agentCounts.loggedIn}
             </text>
             <text x="54" y="64" textAnchor="middle" fontSize="9.5" fill="var(--muted)">
@@ -306,7 +354,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: seg.color }} />
                   <span>{seg.label}</span>
                 </span>
-                <span className="mono" style={{ fontWeight: 700 }}>
+                <span className="mono" style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                   {seg.value}명 <span style={{ color: 'var(--muted)', fontWeight: 500 }}>({seg.pct}%)</span>
                 </span>
               </div>
@@ -327,10 +375,10 @@ export const CcpChartsPanel: React.FC<Props> = ({
       {/* 3. Center / Queue Waiting & SLA Bar Comparison */}
       <div className="card ccp-chart-card">
         <div className="ccp-chart-head">
-          <span className="block-title" style={{ fontSize: 12.5 }}>
+          <span className="block-title" style={{ fontSize: 13 }}>
             {selectedCenter ? '큐 · RoutePoint 대기 및 SLA' : '센터별 대기호 · SLA 비교 (상위 7개)'}
           </span>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+          <span className="ccp-portal-card-meta mono">
             SLA 목표 ≥ {warnSla}%
           </span>
         </div>
@@ -340,7 +388,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
             표시할 실시간 지표가 없습니다.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {barItems.map((b) => {
               const waitPct = Math.min(100, Math.round((b.waiting / maxBarWait) * 100));
               const slaLow = b.sla > 0 && b.sla < warnSla;
@@ -349,14 +397,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
                 <div
                   key={b.id}
                   onClick={() => b.clickable && onSelectCenter?.(b.id)}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '112px 1fr 94px',
-                    alignItems: 'center',
-                    gap: 8,
-                    fontSize: 11.5,
-                    cursor: b.clickable ? 'pointer' : 'default',
-                  }}
+                  className={`ccp-bar-row${b.clickable ? ' is-clickable' : ''}`}
                   title={`${b.label} (${b.subLabel})`}
                 >
                   <span
@@ -369,13 +410,13 @@ export const CcpChartsPanel: React.FC<Props> = ({
                   >
                     {b.label}
                   </span>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
                     <div className="ccp-bar-track" style={{ height: 6 }}>
                       <div
                         className="ccp-bar-fill"
                         style={{
                           width: `${waitPct}%`,
-                          background: waitHigh ? '#ef4444' : '#f59e0b',
+                          background: waitHigh ? 'var(--err-fg)' : 'var(--warn-fg)',
                         }}
                       />
                     </div>
@@ -384,15 +425,15 @@ export const CcpChartsPanel: React.FC<Props> = ({
                         className="ccp-bar-fill"
                         style={{
                           width: `${Math.min(100, Math.max(0, b.sla))}%`,
-                          background: slaLow ? '#d97706' : '#16a34a',
+                          background: slaLow ? 'var(--warn-fg)' : 'var(--oxe)',
                         }}
                       />
                     </div>
                   </div>
-                  <span className="mono" style={{ textAlign: 'right', fontSize: 11 }}>
-                    <strong style={{ color: waitHigh ? '#ef4444' : undefined }}>{b.waiting}콜</strong>
+                  <span className="mono" style={{ textAlign: 'right', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
+                    <strong style={{ color: waitHigh ? 'var(--err-fg)' : undefined }}>{b.waiting}콜</strong>
                     {' · '}
-                    <span style={{ color: slaLow ? '#d97706' : '#16a34a' }}>{b.sla}%</span>
+                    <span style={{ color: slaLow ? 'var(--warn-fg)' : 'var(--oxe)', fontWeight: 700 }}>{b.sla}%</span>
                   </span>
                 </div>
               );

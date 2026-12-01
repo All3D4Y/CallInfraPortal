@@ -492,14 +492,9 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
           </div>
 
           <div
+            className="ccp-monitor-viewport"
             style={{
-              flex: 1,
-              minHeight: 0,
               overflow: showCharts ? 'auto' : 'hidden',
-              padding: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
             }}
           >
             {restrictedMode && summary && (summary.centers?.length || 0) === 0 ? (

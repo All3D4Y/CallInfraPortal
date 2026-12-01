@@ -458,11 +458,15 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       const slaVal = cs ? cs.slaPercent : (gt?.avgSlaPercent ?? 0);
 
       const cards: React.ReactNode[] = [];
+      const waitAlert = waitCalls >= warnWaitCount;
+      const maxWaitAlert = waitCalls > 0 && maxWait >= warnWaitSec;
+      const slaAlert = entered > 0 && slaVal < warnSla;
+
       if (isOn('waiting')) {
         cards.push(
-          <div className="kpi-card" key="waiting">
+          <div className={`kpi-card ${waitAlert ? 'is-alert' : 'is-oxe'}`} key="waiting">
             <span className="kpi-label">대기호</span>
-            <span className="kpi-value mono" style={{ color: waitCalls >= warnWaitCount ? 'var(--err-fg)' : 'var(--oxe)' }}>
+            <span className="kpi-value mono" style={{ color: waitAlert ? 'var(--err-fg)' : 'var(--oxe)' }}>
               {waitCalls}
             </span>
           </div>
@@ -470,9 +474,9 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (isOn('maxWait')) {
         cards.push(
-          <div className="kpi-card" key="maxWait">
+          <div className={`kpi-card ${maxWaitAlert ? 'is-alert' : ''}`} key="maxWait">
             <span className="kpi-label">최장대기</span>
-            <span className="kpi-value mono" style={{ color: waitCalls > 0 && maxWait >= warnWaitSec ? 'var(--err-fg)' : undefined }}>
+            <span className="kpi-value mono" style={{ color: maxWaitAlert ? 'var(--err-fg)' : undefined }}>
               {formatCcpDuration(maxWait)}
             </span>
           </div>
@@ -504,9 +508,9 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (isOn('sla')) {
         cards.push(
-          <div className="kpi-card" key="sla">
+          <div className={`kpi-card ${slaAlert ? 'is-alert' : 'is-primary'}`} key="sla">
             <span className="kpi-label">SLA</span>
-            <span className="kpi-value mono" style={{ color: entered > 0 && slaVal < warnSla ? 'var(--err-fg)' : 'var(--primary)' }}>
+            <span className="kpi-value mono" style={{ color: slaAlert ? 'var(--err-fg)' : 'var(--primary)' }}>
               {slaVal}%
             </span>
           </div>
@@ -830,22 +834,23 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
         ) : (
           <>
             {isOn('slaGauge') && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span
                   className="mono"
                   style={{
                     fontSize: '1.6em',
                     fontWeight: 800,
+                    fontVariantNumeric: 'tabular-nums',
                     color: cs.enteredCalls > 0 && cs.slaPercent < warnSla ? 'var(--err-fg)' : 'var(--oxe)',
                   }}
                 >
                   {cs.slaPercent}%
                 </span>
-                <div style={{ flex: 1, height: 8, borderRadius: 99, background: 'var(--surface-alt)', overflow: 'hidden', border: '1px solid var(--border)' }}>
+                <div className="ccp-sla-track">
                   <div
+                    className="ccp-sla-fill"
                     style={{
                       width: `${Math.min(100, Math.max(0, cs.slaPercent))}%`,
-                      height: '100%',
                       background: cs.enteredCalls > 0 && cs.slaPercent < warnSla ? 'var(--err-fg)' : 'var(--oxe)',
                     }}
                   />
