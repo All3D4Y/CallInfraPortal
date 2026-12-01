@@ -345,41 +345,55 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       {viewMode === 'landing' ? (
-        <div className="ccp-entry-screen">
-          <div className="ccp-entry-actions">
-            <button type="button" className="ccp-entry-btn is-detail" onClick={handleOpenDetail}>
-              <div className="ccp-entry-icon">
-                <MonitorSidebarIcon />
-              </div>
-              <div className="ccp-entry-copy">
-                <span className="ccp-entry-label">상세보기</span>
-                <span className="ccp-entry-sub">센터별 큐 · 상담사 실시간 현황</span>
-              </div>
-              <span className="ccp-entry-pill">
-                <span>대시보드 열기</span>
-                <ArrowRight size={13} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="ccp-entry-btn is-widget"
-              onClick={handleLaunchWidgetFromLanding}
-            >
-              <div className="ccp-entry-icon">
-                <Pin size={34} strokeWidth={2} className="ccp-entry-pin-svg" />
-              </div>
-              <div className="ccp-entry-copy">
-                <span className="ccp-entry-label">위젯실행</span>
-                <span className="ccp-entry-sub">화면 위 고정(Always-on-Top) 뷰</span>
-              </div>
-              <span className="ccp-entry-pill">
-                <span>위젯 띄우기</span>
-                <ArrowRight size={13} />
-              </span>
-            </button>
+        <>
+          <div className="sub-header">
+            <div className="block-title-group">
+              <span className="block-title">실시간 CCP</span>
+              {pipTarget && !pipTarget.win.closed && (
+                <span className={`pill ${streamConnected ? 'ok' : 'warn'}`}>
+                  <span className="dot" />
+                  위젯 {streamConnected ? 'LIVE' : '연결중'}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
+
+          <div className="ccp-entry-screen">
+            <div className="ccp-entry-actions">
+              <button type="button" className="ccp-entry-btn is-detail" onClick={handleOpenDetail}>
+                <div className="ccp-entry-icon">
+                  <MonitorSidebarIcon />
+                </div>
+                <div className="ccp-entry-copy">
+                  <span className="ccp-entry-label">상세보기</span>
+                  <span className="ccp-entry-sub">센터별 큐 · 상담사 실시간 현황</span>
+                </div>
+                <span className="ccp-entry-pill">
+                  <span>대시보드 열기</span>
+                  <ArrowRight size={13} />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="ccp-entry-btn is-widget"
+                onClick={handleLaunchWidgetFromLanding}
+              >
+                <div className="ccp-entry-icon">
+                  <Pin size={34} strokeWidth={2} className="ccp-entry-pin-svg" />
+                </div>
+                <div className="ccp-entry-copy">
+                  <span className="ccp-entry-label">위젯실행</span>
+                  <span className="ccp-entry-sub">화면 위 고정(Always-on-Top) 뷰</span>
+                </div>
+                <span className="ccp-entry-pill">
+                  <span>위젯 띄우기</span>
+                  <ArrowRight size={13} />
+                </span>
+              </button>
+            </div>
+          </div>
+        </>
       ) : (
         <>
           <div className="sub-header ccp-sub-header">

@@ -157,8 +157,8 @@ export const PersonWorkspacePage: React.FC<Props> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Unified Sub-Header: Menu Title + Center Pill Left | Tabs Center | Context Actions Right */}
-      <div className="sub-header person-sub-header">
+      {/* Unified Sub-Header: Title Left | Tabs Center & Context Actions Right (after center picked) */}
+      <div className={selectedCustomer ? 'sub-header person-sub-header' : 'sub-header'}>
         <div className="block-title-group" style={{ minWidth: 0 }}>
           <span className="block-title">상담사 관리/배정</span>
 
@@ -186,59 +186,63 @@ export const PersonWorkspacePage: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="person-sub-header-center">
-          <SegmentedTabs
-            value={activeTab}
-            onChange={handleTabChange}
-            ariaLabel="상담사 관리 및 배정 탭"
-            items={tabItems}
-          />
-        </div>
+        {selectedCustomer && (
+          <div className="person-sub-header-center">
+            <SegmentedTabs
+              value={activeTab}
+              onChange={handleTabChange}
+              ariaLabel="상담사 관리 및 배정 탭"
+              items={tabItems}
+            />
+          </div>
+        )}
 
-        <div className="person-sub-header-right">
-          {selectedCustomer && activeTab === 'manage' && (
-            canManagePerson ? (
-              <button
-                type="button"
-                className="person-register-cta"
-                onClick={() => setPersonCreateNonce((n) => n + 1)}
-              >
-                <UserPlus size={15} strokeWidth={2.3} />
-                <span>신규생성</span>
-                <Sparkles size={13} />
-              </button>
-            ) : tempGrantState.hasTempGrant ? (
-              <span className="pill ok" style={{ fontSize: 11.5, gap: 5 }}>
-                <Clock size={12} />
-                임시 수정 가능 ({formatCountdown(tempGrantState.tempRemainingSec)})
-              </span>
-            ) : (
-              <span className="pill neutral" style={{ fontSize: 11.5, gap: 5 }}>
-                <Lock size={12} />
-                확인 전용 (First / User Name 요청 가능)
-              </span>
-            )
-          )}
-
-          {selectedCustomer && activeTab === 'groups' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {groupSummary && (
-                <span className="chip">
-                  그룹 {groupSummary.groups}개 · 상담사 {groupSummary.agents}명
+        {selectedCustomer && (
+          <div className="person-sub-header-right">
+            {activeTab === 'manage' && (
+              canManagePerson ? (
+                <button
+                  type="button"
+                  className="person-register-cta"
+                  onClick={() => setPersonCreateNonce((n) => n + 1)}
+                >
+                  <UserPlus size={15} strokeWidth={2.3} />
+                  <span>신규생성</span>
+                  <Sparkles size={13} />
+                </button>
+              ) : tempGrantState.hasTempGrant ? (
+                <span className="pill ok" style={{ fontSize: 11.5, gap: 5 }}>
+                  <Clock size={12} />
+                  임시 수정 가능 ({formatCountdown(tempGrantState.tempRemainingSec)})
                 </span>
-              )}
-              <button
-                type="button"
-                className="btn sm"
-                disabled={groupBusy}
-                onClick={() => setGroupRefreshNonce((n) => n + 1)}
-                title="Config Server 최신 정보 다시 불러오기"
-              >
-                <RefreshCw size={12} className={groupBusy ? 'spin' : undefined} /> 새로고침
-              </button>
-            </div>
-          )}
-        </div>
+              ) : (
+                <span className="pill neutral" style={{ fontSize: 11.5, gap: 5 }}>
+                  <Lock size={12} />
+                  확인 전용 (First / User Name 요청 가능)
+                </span>
+              )
+            )}
+
+            {activeTab === 'groups' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {groupSummary && (
+                  <span className="chip">
+                    그룹 {groupSummary.groups}개 · 상담사 {groupSummary.agents}명
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={groupBusy}
+                  onClick={() => setGroupRefreshNonce((n) => n + 1)}
+                  title="Config Server 최신 정보 다시 불러오기"
+                >
+                  <RefreshCw size={12} className={groupBusy ? 'spin' : undefined} /> 새로고침
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Main Content Area */}
