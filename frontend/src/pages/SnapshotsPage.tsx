@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   GitCompare,
+  Loader2,
   Radio,
   RotateCcw,
   Search,
@@ -425,82 +426,6 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
     return <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{entry.summary || '-'}</span>;
   };
 
-  const compareCard = (
-    <div className="card snap-compare-bar">
-      <div className="snap-compare-main-row">
-        <button
-          type="button"
-          className="snap-source-btn"
-          onClick={() => setPickerMode('left')}
-          title="클릭하여 기준 스냅샷 선택 · 관리"
-        >
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="snap-source-tag">기준 스냅샷 (Left · 복구 원본)</div>
-            <div className="snap-source-name">
-              {leftMeta ? leftMeta.label || leftMeta.id : '기준 스냅샷을 선택하세요'}
-            </div>
-            <div className="snap-source-sub mono">
-              {leftMeta
-                ? `${leftMeta.createdAt} · ${leftMeta.customerScope || '전체'} (${leftMeta.totalObjects.toLocaleString()}건)`
-                : `저장된 스냅샷 ${snapshots.length}개`}
-            </div>
-          </div>
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ fontWeight: 800, fontSize: 12, color: 'var(--muted)', padding: '0 2px' }}>vs</span>
-          <button
-            type="button"
-            className="btn xs"
-            disabled={!leftId || !rightId || rightId === '__LIVE__'}
-            onClick={handleSwapSources}
-            title="Left / Right 맞바꾸기 (저장된 스냅샷 간 비교 시)"
-          >
-            <ArrowLeftRight size={12} />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="snap-source-btn is-right"
-          onClick={() => setPickerMode('right')}
-          title="클릭하여 비교 대상 선택"
-        >
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="snap-source-tag">비교 대상 (Right)</div>
-            <div className="snap-source-name" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              {rightId === '__LIVE__' ? (
-                <>
-                  <Radio size={13} style={{ color: 'var(--oxe)', flexShrink: 0 }} />
-                  <span>실시간 Config (__LIVE__)</span>
-                </>
-              ) : (
-                rightMeta?.label || rightId || '비교 대상을 선택하세요'
-              )}
-            </div>
-            <div className="snap-source-sub mono">
-              {rightId === '__LIVE__'
-                ? '현재 실서버 Config Server 상태'
-                : rightMeta
-                  ? `${rightMeta.createdAt} · ${rightMeta.customerScope || '전체'} (${rightMeta.totalObjects.toLocaleString()}건)`
-                  : ''}
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          className="btn sm primary"
-          style={{ height: 'auto', minHeight: 42, padding: '0 20px', fontSize: 13, fontWeight: 700 }}
-          disabled={busy || !leftId || !rightId}
-          onClick={handleDiff}
-        >
-          <GitCompare size={14} /> {busy ? '비교 중...' : '차이 비교'}
-        </button>
-      </div>
-    </div>
-  );
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       {/* Top Header */}
@@ -525,25 +450,86 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
         </div>
       </div>
 
-      {/* Main Content */}
-      {!diffResp ? (
-        /* Initial clean state: Only source selectors + Compare button */
-        <div className="snap-precompare-stage">{compareCard}</div>
-      ) : (
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            padding: 12,
-            overflow: 'hidden',
-          }}
-        >
-          {compareCard}
+      {/* Unified Transition Stage: Compare Dock glides smoothly from center to top */}
+      <div className={`snap-workspace ${diffResp ? 'is-compared' : ''}`}>
+        <div className="snap-top-spacer" />
 
-          {/* Level 2: Diff Result Toolbar + Unified 상세 필터 */}
+        <div className="snap-compare-dock">
+          <button
+            type="button"
+            className="snap-source-btn"
+            onClick={() => setPickerMode('left')}
+            title="클릭하여 기준 스냅샷 선택 · 관리"
+          >
+            <div className="snap-source-icon-box">
+              <Camera size={20} />
+            </div>
+            <div className="snap-source-text">
+              <div className="snap-source-tag">기준 스냅샷 (Left · 복구 원본)</div>
+              <div className="snap-source-name">
+                {leftMeta ? leftMeta.label || leftMeta.id : '기준 스냅샷을 선택하세요'}
+              </div>
+              <div className="snap-source-sub mono">
+                {leftMeta
+                  ? `${leftMeta.createdAt} · ${leftMeta.customerScope || '전체'} (${leftMeta.totalObjects.toLocaleString()}건)`
+                  : `저장된 스냅샷 ${snapshots.length}개`}
+              </div>
+            </div>
+          </button>
+
+          <div className="snap-vs-cluster">
+            <span className="snap-vs-badge">VS</span>
+            <button
+              type="button"
+              className="btn xs"
+              disabled={!leftId || !rightId || rightId === '__LIVE__'}
+              onClick={handleSwapSources}
+              title="Left / Right 맞바꾸기 (저장된 스냅샷 간 비교 시)"
+            >
+              <ArrowLeftRight size={12} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="snap-source-btn is-right"
+            onClick={() => setPickerMode('right')}
+            title="클릭하여 비교 대상 선택"
+          >
+            <div className="snap-source-icon-box is-right">
+              {rightId === '__LIVE__' ? <Radio size={20} /> : <Camera size={20} />}
+            </div>
+            <div className="snap-source-text">
+              <div className="snap-source-tag">비교 대상 (Right)</div>
+              <div className="snap-source-name">
+                {rightId === '__LIVE__'
+                  ? '실시간 Config (__LIVE__)'
+                  : rightMeta?.label || rightId || '비교 대상을 선택하세요'}
+              </div>
+              <div className="snap-source-sub mono">
+                {rightId === '__LIVE__'
+                  ? '현재 실서버 Config Server 상태'
+                  : rightMeta
+                    ? `${rightMeta.createdAt} · ${rightMeta.customerScope || '전체'} (${rightMeta.totalObjects.toLocaleString()}건)`
+                    : ''}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="snap-compare-go-btn"
+            disabled={busy || !leftId || !rightId}
+            onClick={handleDiff}
+          >
+            {busy ? <Loader2 size={18} className="spin" /> : <GitCompare size={18} />}
+            <span>{busy ? '비교 중...' : '차이 비교'}</span>
+          </button>
+        </div>
+
+        {diffResp && (
+          <div className="snap-results-shell">
+            {/* Level 2: Diff Result Toolbar + Unified 상세 필터 */}
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px' }}>
             <div
               style={{
@@ -852,7 +838,8 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
             </div>
           )}
         </div>
-      )}
+        )}
+      </div>
 
       {/* Snapshot Picker Modal */}
       <SnapshotPickerModal
