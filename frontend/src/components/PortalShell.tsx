@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Cpu,
   History,
   KeyRound,
@@ -296,6 +294,7 @@ export const PortalShell: React.FC = () => {
   const handleToggleSidebar = () => {
     const nextVal = !sidebarCollapsed;
     setSidebarCollapsed(nextVal);
+    setAccountMenuOpen(false);
     handleSavePrefs({ ...prefs, sidebarCollapsed: nextVal });
   };
 
@@ -375,15 +374,6 @@ export const PortalShell: React.FC = () => {
               </span>
             )}
           </button>
-
-          <button
-            type="button"
-            className="portal-collapse-icon-btn"
-            onClick={handleToggleSidebar}
-            title={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={16} />}
-          </button>
         </div>
 
         <div className="portal-sidebar-nav">
@@ -422,46 +412,58 @@ export const PortalShell: React.FC = () => {
 
         <div className="portal-sidebar-footer">
           <div ref={accountMenuRef} className="portal-account-wrap">
-            <button
-              type="button"
-              className={`portal-user-card${accountMenuOpen ? ' is-open' : ''}`}
-              onClick={() => setAccountMenuOpen((v) => !v)}
-              title={
-                sidebarCollapsed
-                  ? `${user?.displayName || user?.username} · 계정 메뉴`
-                  : '계정 · 개인 설정 · 로그아웃'
-              }
-            >
-              <span className="portal-user-avatar">{userInitial}</span>
-              {!sidebarCollapsed && (
-                <>
-                  <span className="portal-user-meta">
-                    <span className="portal-user-name">{user?.displayName || user?.username}</span>
-                    <span className="portal-user-role">
-                      {user?.role === 'ADMIN'
-                        ? '시스템 관리자'
-                        : user?.centerScoped && user?.assignedCustomers?.length
-                          ? user.assignedCustomers[0]
-                          : user?.role || 'OPERATOR'}
-                    </span>
+            {sidebarCollapsed ? (
+              <button
+                type="button"
+                className={`portal-user-card${accountMenuOpen ? ' is-open' : ''}`}
+                onClick={() => setAccountMenuOpen((v) => !v)}
+                title={`${user?.displayName || user?.username} · 계정 메뉴`}
+              >
+                <span className="portal-user-avatar">{userInitial}</span>
+              </button>
+            ) : (
+              <div
+                className="portal-user-card"
+                title={`${user?.displayName || user?.username} (${user?.username})`}
+              >
+                <span className="portal-user-avatar">{userInitial}</span>
+                <span className="portal-user-meta">
+                  <span className="portal-user-name">{user?.displayName || user?.username}</span>
+                  <span className="portal-user-role">
+                    {user?.role === 'ADMIN'
+                      ? '시스템 관리자'
+                      : user?.centerScoped && user?.assignedCustomers?.length
+                        ? user.assignedCustomers[0]
+                        : user?.role || 'OPERATOR'}
                   </span>
-                  {accountMenuOpen ? (
-                    <ChevronDown size={14} className="portal-user-caret" />
-                  ) : (
-                    <ChevronUp size={14} className="portal-user-caret" />
-                  )}
-                </>
-              )}
-            </button>
+                </span>
+                <div className="portal-user-actions">
+                  <button
+                    type="button"
+                    className="portal-user-icon-btn"
+                    onClick={() => setSettingsOpen(true)}
+                    title="개인 설정"
+                    aria-label="개인 설정"
+                  >
+                    <Settings size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="portal-user-icon-btn is-danger"
+                    onClick={logout}
+                    title="로그아웃"
+                    aria-label="로그아웃"
+                  >
+                    <LogOut size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
 
-            {accountMenuOpen && (
+            {accountMenuOpen && sidebarCollapsed && (
               <div
                 className="card portal-account-popover"
-                style={
-                  sidebarCollapsed
-                    ? { left: 'calc(100% + 12px)', bottom: 0 }
-                    : { left: 0, bottom: 'calc(100% + 8px)' }
-                }
+                style={{ left: 'calc(100% + 12px)', bottom: 0 }}
               >
                 <div className="portal-account-popover-head">
                   <div style={{ fontWeight: 700, color: 'var(--text)' }}>
@@ -513,15 +515,6 @@ export const PortalShell: React.FC = () => {
             <button
               type="button"
               className={`btn ${sidebarCollapsed ? '' : 'sm'} portal-util-btn`}
-              onClick={() => setSettingsOpen(true)}
-              title="개인 설정 · 테마"
-            >
-              <Settings size={sidebarCollapsed ? 18 : 14} />
-              {!sidebarCollapsed && <span>설정</span>}
-            </button>
-            <button
-              type="button"
-              className={`btn ${sidebarCollapsed ? '' : 'sm'} portal-util-btn`}
               onClick={toggleLightDark}
               title={isDark ? '라이트 테마로 전환' : '다크 테마로 전환'}
             >
@@ -531,6 +524,15 @@ export const PortalShell: React.FC = () => {
                 <Moon size={sidebarCollapsed ? 18 : 14} />
               )}
               {!sidebarCollapsed && <span>{isDark ? '라이트' : '다크'}</span>}
+            </button>
+            <button
+              type="button"
+              className={`btn ${sidebarCollapsed ? '' : 'sm'} portal-util-btn`}
+              onClick={handleToggleSidebar}
+              title={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={14} />}
+              {!sidebarCollapsed && <span>메뉴 접기</span>}
             </button>
           </div>
         </div>

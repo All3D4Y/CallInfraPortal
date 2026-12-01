@@ -464,10 +464,8 @@ body,
 }
 
 .portal-sidebar.collapsed .portal-sidebar-brand-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  padding: 0 0 12px;
+  justify-content: center;
+  padding: 2px 0 12px;
 }
 
 .portal-brand-btn {
@@ -537,33 +535,6 @@ body,
   text-overflow: ellipsis;
 }
 
-.portal-collapse-icon-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
-  background: var(--surface-alt);
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: all 0.14s ease;
-}
-
-.portal-collapse-icon-btn:hover {
-  background: var(--chip-bg);
-  color: var(--primary);
-  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
-}
-
-.portal-sidebar.collapsed .portal-collapse-icon-btn {
-  width: 100%;
-  height: 40px;
-  border-radius: 11px;
-}
-
 .portal-sidebar-nav {
   flex: 1;
   min-height: 0;
@@ -589,7 +560,7 @@ body,
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   padding: 9px 10px;
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--warn-border) 55%, var(--border));
@@ -599,23 +570,23 @@ body,
     color-mix(in srgb, var(--chip-bg) 42%, var(--surface)) 100%
   );
   color: var(--text);
-  cursor: pointer;
   text-align: left;
   font-family: inherit;
   transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
-}
-
-.portal-user-card:hover,
-.portal-user-card.is-open {
-  border-color: var(--primary);
-  box-shadow: var(--shadow-card);
-  transform: translateY(-1px);
 }
 
 .portal-sidebar.collapsed .portal-user-card {
   justify-content: center;
   height: 46px;
   padding: 0;
+  cursor: pointer;
+}
+
+.portal-sidebar.collapsed .portal-user-card:hover,
+.portal-sidebar.collapsed .portal-user-card.is-open {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-card);
+  transform: translateY(-1px);
 }
 
 .portal-user-avatar {
@@ -663,9 +634,38 @@ body,
   white-space: nowrap;
 }
 
-.portal-user-caret {
-  color: var(--muted);
+.portal-user-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
+}
+
+.portal-user-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.portal-user-icon-btn:hover {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  color: var(--primary);
+}
+
+.portal-user-icon-btn.is-danger:hover {
+  background: color-mix(in srgb, var(--err-bg) 88%, var(--surface));
+  border-color: var(--err-border);
+  color: var(--err-fg);
 }
 
 .portal-account-popover {
@@ -716,7 +716,7 @@ body,
 
 .portal-util-btn {
   flex: 1;
-  height: 30px;
+  height: 32px;
 }
 
 .portal-sidebar.collapsed .portal-util-btn {
