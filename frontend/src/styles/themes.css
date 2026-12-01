@@ -6016,10 +6016,12 @@ td.is-dirty-cell .input {
 .ccp-entry-screen {
   flex: 1;
   min-height: 0;
+  overflow: auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 32px 24px;
+  justify-content: flex-start;
+  padding: clamp(72px, 19vh, 195px) 24px 48px;
 }
 
 .ccp-entry-actions {
