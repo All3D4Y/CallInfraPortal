@@ -5482,12 +5482,17 @@ td.is-dirty-cell .input {
   gap: 8px;
 }
 
+.ag-ws-pane-head.is-compact {
+  padding: 10px 14px;
+}
+
 .ag-ws-pane-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 24px;
+  min-height: 26px;
+  flex-wrap: wrap;
 }
 
 .ag-ws-pane-title {
@@ -5499,20 +5504,11 @@ td.is-dirty-cell .input {
   color: var(--text);
 }
 
-.ag-ws-toolbar {
-  display: flex;
+.ag-ws-header-controls {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.ag-pool-hint-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.3;
 }
 
 .ag-ws-scroll {
@@ -5995,22 +5991,6 @@ td.is-dirty-cell .input {
   height: min(680px, 88vh);
 }
 
-.ag-edit-modal-toolbar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.ag-edit-guide {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
 .ag-modal-body-wrap {
   position: relative;
   flex: 1;
@@ -6024,8 +6004,21 @@ td.is-dirty-cell .input {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px 14px 28px;
+  position: relative;
+  padding: 0;
   background: var(--surface-alt);
+}
+
+.ag-edit-modal-body.is-marquee-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+
+.ag-modal-scroll-inner {
+  position: relative;
+  min-height: 100%;
+  padding: 14px 14px 36px;
 }
 
 .ag-modal-member-grid {
@@ -6050,7 +6043,7 @@ td.is-dirty-cell .input {
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
 .ag-modal-member-tile > :not(.ag-modal-tile-remove) {
@@ -6062,13 +6055,24 @@ td.is-dirty-cell .input {
 }
 
 .ag-modal-member-tile:hover:not(.is-removed) {
-  border-color: color-mix(in srgb, var(--err-fg, #dc2626) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.ag-modal-member-tile.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
 }
 
 .ag-modal-member-tile.is-added {
   border-color: var(--ok-fg, #16a34a);
   background: color-mix(in srgb, var(--ok-bg, #dcfce7) 28%, var(--surface));
+}
+
+.ag-modal-member-tile.is-added.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
 }
 
 .ag-modal-member-tile.is-removed {
@@ -6130,6 +6134,10 @@ td.is-dirty-cell .input {
 .ag-modal-status-pill.is-added {
   background: var(--ok-bg, #dcfce7);
   color: var(--ok-fg, #15803d);
+}
+
+.ag-modal-status-pill.is-added.has-check {
+  left: 24px;
 }
 
 .ag-modal-status-pill.is-removed {

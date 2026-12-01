@@ -7,13 +7,10 @@ import {
   Layers,
   Loader2,
   Lock,
-  MousePointerClick,
   RefreshCw,
   RotateCcw,
   Save,
-  Search,
   Trash2,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -65,31 +62,34 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   const [saveProgress, setSaveProgress] = useState<{ done: number; total: number } | null>(null);
   const [lastSavedSummary, setLastSavedSummary] = useState<string | null>(null);
 
-  // Left pane (Agent Group set cards) filters
-  const [groupFilter, setGroupFilter] = useState('');
+  // Left pane (Groups) filter
   const [onlyDirtyGroups, setOnlyDirtyGroups] = useState(false);
 
-  // Right pane (Person pool) filters & selection
-  const [poolSearch, setPoolSearch] = useState('');
+  // Right pane (Persons) filters & selection
   const [onlyUnassigned, setOnlyUnassigned] = useState(false);
   const [includeOtherCenters, setIncludeOtherCenters] = useState(false);
   const [selectedPoolDbids, setSelectedPoolDbids] = useState<Record<number, boolean>>({});
-  const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+  const [poolMarqueeRect, setPoolMarqueeRect] = useState<MarqueeRect | null>(null);
 
   const poolScrollRef = useRef<HTMLDivElement>(null);
-  const marqueeCleanupRef = useRef<(() => void) | null>(null);
-  const lastMarqueeEndedAtRef = useRef<number>(0);
+  const poolMarqueeCleanupRef = useRef<(() => void) | null>(null);
+  const lastPoolMarqueeEndedAtRef = useRef<number>(0);
 
   // Pool -> Group Drag & Drop state
   const [draggingAssignDbids, setDraggingAssignDbids] = useState<number[]>([]);
   const draggingAssignRef = useRef<number[]>([]);
   const [dragOverGroupDbid, setDragOverGroupDbid] = useState<number | null>(null);
 
-  // Modal editor (click group card to inspect/edit members)
+  // Modal editor (click group card to inspect/edit members with marquee/Ctrl+click/right-click/trash)
   const [editingGroupDbid, setEditingGroupDbid] = useState<number | null>(null);
-  const [modalSearch, setModalSearch] = useState('');
-  const [draggingModalMemberDbid, setDraggingModalMemberDbid] = useState<number | null>(null);
-  const draggingModalDbidRef = useRef<number | null>(null);
+  const [selectedModalDbids, setSelectedModalDbids] = useState<Record<number, boolean>>({});
+  const [modalMarqueeRect, setModalMarqueeRect] = useState<MarqueeRect | null>(null);
+  const modalScrollRef = useRef<HTMLDivElement>(null);
+  const modalMarqueeCleanupRef = useRef<(() => void) | null>(null);
+  const lastModalMarqueeEndedAtRef = useRef<number>(0);
+
+  const [draggingModalMemberDbids, setDraggingModalMemberDbids] = useState<number[]>([]);
+  const draggingModalDbidsRef = useRef<number[]>([]);
   const [isOverTrash, setIsOverTrash] = useState(false);
 
   // Auto-select when user only has access to 1 center
@@ -107,7 +107,8 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
 
   useEffect(() => {
     return () => {
-      marqueeCleanupRef.current?.();
+      poolMarqueeCleanupRef.current?.();
+      modalMarqueeCleanupRef.current?.();
     };
   }, []);
 
@@ -135,22 +136,21 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
 
   // Reload whenever selectedCenter changes
   useEffect(() => {
-    marqueeCleanupRef.current?.();
+    poolMarqueeCleanupRef.current?.();
+    modalMarqueeCleanupRef.current?.();
     setDraftByGroup({});
     setLastSavedSummary(null);
-    setGroupFilter('');
     setOnlyDirtyGroups(false);
-    setPoolSearch('');
     setOnlyUnassigned(false);
     setIncludeOtherCenters(false);
     setSelectedPoolDbids({});
     setEditingGroupDbid(null);
-    setModalSearch('');
+    setSelectedModalDbids({});
     setDraggingAssignDbids([]);
     draggingAssignRef.current = [];
     setDragOverGroupDbid(null);
-    setDraggingModalMemberDbid(null);
-    draggingModalDbidRef.current = null;
+    setDraggingModalMemberDbids([]);
+    draggingModalDbidsRef.current = [];
     setIsOverTrash(false);
 
     if (selectedCenter) {
@@ -253,41 +253,30 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
 
   const filteredGroups = useMemo(() => {
     if (!workspace) return [];
-    const q = groupFilter.trim().toLowerCase();
-    return workspace.groups.filter((g) => {
-      if (onlyDirtyGroups && draftByGroup[g.dbid] === undefined) return false;
-      if (!q) return true;
-      return g.name.toLowerCase().includes(q) || (g.shortFolder || '').toLowerCase().includes(q);
-    });
-  }, [workspace, groupFilter, onlyDirtyGroups, draftByGroup]);
+    if (!onlyDirtyGroups) return workspace.groups;
+    return workspace.groups.filter((g) => draftByGroup[g.dbid] !== undefined);
+  }, [workspace, onlyDirtyGroups, draftByGroup]);
 
-  const { rightAssignable, rightNonAgents } = useMemo(() => {
+  const rightAssignable = useMemo(() => {
     const assignable: AgentGroupPersonItem[] = [];
-    const nonAgents: AgentGroupPersonItem[] = [];
-    if (!workspace) return { rightAssignable: assignable, rightNonAgents: nonAgents };
+    if (!workspace) return assignable;
 
-    const q = poolSearch.trim().toLowerCase();
     for (const p of workspace.centerPersons) {
-      if (q && !matchesPersonQuery(p, q)) continue;
-      if (p.isAgent) {
-        const cnt = effectiveGroupCountMap.get(p.dbid) ?? p.groupCount;
-        if (onlyUnassigned && cnt > 0) continue;
-        assignable.push(p);
-      } else if (q) {
-        nonAgents.push(p);
-      }
+      if (!p.isAgent) continue;
+      const cnt = effectiveGroupCountMap.get(p.dbid) ?? p.groupCount;
+      if (onlyUnassigned && cnt > 0) continue;
+      assignable.push(p);
     }
 
     if (includeOtherCenters && workspace.canIncludeOtherCenters) {
       for (const p of workspace.otherCenterAgents) {
         const cnt = effectiveGroupCountMap.get(p.dbid) ?? p.groupCount;
         if (onlyUnassigned && cnt > 0) continue;
-        if (q && !matchesPersonQuery(p, q)) continue;
         assignable.push(p);
       }
     }
-    return { rightAssignable: assignable, rightNonAgents: nonAgents };
-  }, [workspace, poolSearch, onlyUnassigned, includeOtherCenters, effectiveGroupCountMap]);
+    return assignable;
+  }, [workspace, onlyUnassigned, includeOtherCenters, effectiveGroupCountMap]);
 
   const selectedPoolList = useMemo(() => {
     return Object.entries(selectedPoolDbids)
@@ -313,6 +302,15 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     if (!workspace || editingGroupDbid === null) return null;
     return workspace.groups.find((g) => g.dbid === editingGroupDbid) || null;
   }, [workspace, editingGroupDbid]);
+
+  const selectedModalList = useMemo(() => {
+    if (!editingGroup) return [];
+    const curSet = getDraftSet(editingGroup);
+    return Object.entries(selectedModalDbids)
+      .filter(([, checked]) => checked)
+      .map(([k]) => Number(k))
+      .filter((id) => curSet.has(id));
+  }, [selectedModalDbids, editingGroup, getDraftSet]);
 
   const centerAgentCount = useMemo(
     () => (workspace ? workspace.centerPersons.filter((p) => p.isAgent).length : 0),
@@ -347,16 +345,22 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     setDraftSet(g, s);
   };
 
-  const handleUnassignPerson = (g: AgentGroupItem, personDbid: number) => {
-    if (g.virtualGroup) return;
+  const handleUnassignMany = (g: AgentGroupItem, dbids: number[]) => {
+    if (g.virtualGroup || dbids.length === 0) return;
     const s = getDraftSet(g);
-    s.delete(personDbid);
+    dbids.forEach((id) => s.delete(id));
     setDraftSet(g, s);
+    setSelectedModalDbids((prev) => {
+      const next = { ...prev };
+      dbids.forEach((id) => delete next[id]);
+      return next;
+    });
   };
 
   const handleClearGroup = (g: AgentGroupItem) => {
     if (g.virtualGroup) return;
     setDraftSet(g, new Set());
+    setSelectedModalDbids({});
   };
 
   const handleRevertGroup = (g: AgentGroupItem) => {
@@ -365,6 +369,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       delete next[g.dbid];
       return next;
     });
+    setSelectedModalDbids({});
   };
 
   const handleRevertAll = () => {
@@ -480,108 +485,44 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     loadWorkspace(selectedCenter, includeOtherCenters, true);
   };
 
-  // ==================== Marquee Box Selection in Right Pool ====================
-  const handlePoolPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    const frameEl = poolScrollRef.current;
-    if (!frameEl) return;
-
-    const frameRect = frameEl.getBoundingClientRect();
-    // Ignore clicks on scrollbars
-    if (e.clientX - frameRect.left > frameEl.clientWidth || e.clientY - frameRect.top > frameEl.clientHeight) {
-      return;
-    }
-
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-ag-pool-dbid], button, input, label, a')) {
-      // Do NOT run marquee when starting on a draggable icon or UI control
-      return;
-    }
-
-    const toContentPos = (clientX: number, clientY: number) => ({
-      x: Math.max(0, Math.min(frameEl.scrollWidth, clientX - frameRect.left + frameEl.scrollLeft)),
-      y: Math.max(0, Math.min(frameEl.scrollHeight, clientY - frameRect.top + frameEl.scrollTop)),
-    });
-
-    const start = toContentPos(e.clientX, e.clientY);
-    const additive = e.ctrlKey || e.metaKey || e.shiftKey;
-    const baseSel = additive ? { ...selectedPoolDbids } : {};
-    let active = false;
-
-    const onMove = (ev: PointerEvent) => {
-      if (rightAssignable.length === 0) return;
-      const cur = toContentPos(ev.clientX, ev.clientY);
-      const dx = cur.x - start.x;
-      const dy = cur.y - start.y;
-      if (!active && Math.hypot(dx, dy) < 6) return;
-      active = true;
-
-      const box: MarqueeRect = {
-        left: Math.min(start.x, cur.x),
-        top: Math.min(start.y, cur.y),
-        width: Math.abs(dx),
-        height: Math.abs(dy),
-      };
-      setMarqueeRect(box);
-
-      const boxRight = box.left + box.width;
-      const boxBottom = box.top + box.height;
-      const nextSel: Record<number, boolean> = { ...baseSel };
-
-      const curFrameRect = frameEl.getBoundingClientRect();
-      frameEl.querySelectorAll<HTMLElement>('[data-ag-pool-dbid]').forEach((itemEl) => {
-        const raw = itemEl.dataset.agPoolDbid;
-        if (!raw) return;
-        const dbid = Number(raw);
-        const ir = itemEl.getBoundingClientRect();
-        const itemLeft = ir.left - curFrameRect.left + frameEl.scrollLeft;
-        const itemTop = ir.top - curFrameRect.top + frameEl.scrollTop;
-        const itemRight = itemLeft + ir.width;
-        const itemBottom = itemTop + ir.height;
-        const intersects = !(
-          itemRight < box.left ||
-          itemLeft > boxRight ||
-          itemBottom < box.top ||
-          itemTop > boxBottom
-        );
-        if (intersects) nextSel[dbid] = true;
-      });
-      setSelectedPoolDbids(nextSel);
-    };
-
-    const cleanup = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerCancel);
-      marqueeCleanupRef.current = null;
-      setMarqueeRect(null);
-    };
-
-    const onPointerUp = () => {
-      cleanup();
-      if (active) {
-        lastMarqueeEndedAtRef.current = performance.now();
-      } else if (!additive) {
-        // Empty space click clears all selected persons
-        setSelectedPoolDbids({});
-      }
-    };
-
-    const onPointerCancel = () => {
-      cleanup();
-    };
-
-    marqueeCleanupRef.current?.();
-    marqueeCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerCancel);
+  const openGroupModal = (g: AgentGroupItem) => {
+    modalMarqueeCleanupRef.current?.();
+    setEditingGroupDbid(g.dbid);
+    setSelectedModalDbids({});
+    setModalMarqueeRect(null);
+    setDraggingModalMemberDbids([]);
+    draggingModalDbidsRef.current = [];
+    setIsOverTrash(false);
   };
 
-  // ==================== Pool Drag -> Left Set Card ====================
+  const closeModal = () => {
+    modalMarqueeCleanupRef.current?.();
+    setEditingGroupDbid(null);
+    setSelectedModalDbids({});
+    setModalMarqueeRect(null);
+    setDraggingModalMemberDbids([]);
+    draggingModalDbidsRef.current = [];
+    setIsOverTrash(false);
+  };
+
+  // ==================== Pool Marquee & Drag -> Left Group Card ====================
+  const handlePoolPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (rightAssignable.length === 0) return;
+    startMarqueeSelection({
+      e,
+      frameEl: poolScrollRef.current,
+      itemAttr: 'data-ag-pool-dbid',
+      baseSelected: selectedPoolDbids,
+      setSelected: setSelectedPoolDbids,
+      setRect: setPoolMarqueeRect,
+      cleanupRef: poolMarqueeCleanupRef,
+      lastEndedAtRef: lastPoolMarqueeEndedAtRef,
+    });
+  };
+
   const handlePoolTileClick = (e: React.MouseEvent, p: AgentGroupPersonItem) => {
     if (!p.isAgent) return;
-    if (performance.now() - lastMarqueeEndedAtRef.current < 160) return;
+    if (performance.now() - lastPoolMarqueeEndedAtRef.current < 160) return;
     if (e.ctrlKey || e.metaKey) {
       setSelectedPoolDbids((prev) => {
         const next = { ...prev };
@@ -638,8 +579,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     let dbids = draggingAssignRef.current;
     if (dbids.length === 0) {
       try {
-        const raw = e.dataTransfer.getData('text/plain');
-        const parsed = JSON.parse(raw);
+        const parsed = JSON.parse(e.dataTransfer.getData('text/plain'));
         if (parsed?.kind === 'assign' && Array.isArray(parsed.dbids)) {
           dbids = parsed.dbids;
         }
@@ -655,13 +595,54 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     }
   };
 
-  // ==================== Modal Close / Trash Dropzone ====================
-  const closeModal = () => {
-    setEditingGroupDbid(null);
-    setModalSearch('');
-    setDraggingModalMemberDbid(null);
-    draggingModalDbidRef.current = null;
-    setIsOverTrash(false);
+  // ==================== Modal Marquee, Ctrl+Click & Multi-Drag -> Trash Dropzone ====================
+  const handleModalPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!editingGroup || editingGroup.virtualGroup) return;
+    startMarqueeSelection({
+      e,
+      frameEl: modalScrollRef.current,
+      itemAttr: 'data-ag-modal-dbid',
+      baseSelected: selectedModalDbids,
+      setSelected: setSelectedModalDbids,
+      setRect: setModalMarqueeRect,
+      cleanupRef: modalMarqueeCleanupRef,
+      lastEndedAtRef: lastModalMarqueeEndedAtRef,
+    });
+  };
+
+  const handleModalMemberClick = (
+    e: React.MouseEvent,
+    p: AgentGroupPersonItem,
+    status: 'added' | 'normal' | 'removed'
+  ) => {
+    if (!editingGroup || editingGroup.virtualGroup) return;
+    if (performance.now() - lastModalMarqueeEndedAtRef.current < 160) return;
+    if (status === 'removed') {
+      handleAssignPerson(editingGroup, p.dbid);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      setSelectedModalDbids((prev) => {
+        const next = { ...prev };
+        if (next[p.dbid]) delete next[p.dbid];
+        else next[p.dbid] = true;
+        return next;
+      });
+    } else {
+      setSelectedModalDbids({ [p.dbid]: true });
+    }
+  };
+
+  const handleModalMemberContextMenu = (
+    e: React.MouseEvent,
+    p: AgentGroupPersonItem,
+    status: 'added' | 'normal' | 'removed'
+  ) => {
+    e.preventDefault();
+    if (!editingGroup || editingGroup.virtualGroup || status === 'removed') return;
+    const targets =
+      selectedModalDbids[p.dbid] && selectedModalList.length > 0 ? selectedModalList : [p.dbid];
+    handleUnassignMany(editingGroup, targets);
   };
 
   const handleModalMemberDragStart = (e: React.DragEvent, p: AgentGroupPersonItem) => {
@@ -669,37 +650,40 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       e.preventDefault();
       return;
     }
-    draggingModalDbidRef.current = p.dbid;
-    setDraggingModalMemberDbid(p.dbid);
+    const dbids =
+      selectedModalDbids[p.dbid] && selectedModalList.length > 0 ? selectedModalList : [p.dbid];
+    draggingModalDbidsRef.current = dbids;
+    setDraggingModalMemberDbids(dbids);
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', JSON.stringify({ kind: 'remove', dbid: p.dbid }));
-    setCustomDragBadge(e, `${p.displayName} 제거`, 'remove');
+    e.dataTransfer.setData('text/plain', JSON.stringify({ kind: 'remove', dbids }));
+    const label = dbids.length > 1 ? `${dbids.length}명 그룹에서 제거` : `${p.displayName} 제거`;
+    setCustomDragBadge(e, label, 'remove');
   };
 
   const handleModalMemberDragEnd = () => {
-    draggingModalDbidRef.current = null;
-    setDraggingModalMemberDbid(null);
+    draggingModalDbidsRef.current = [];
+    setDraggingModalMemberDbids([]);
     setIsOverTrash(false);
   };
 
   const handleTrashDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    let targetDbid = draggingModalDbidRef.current;
-    if (targetDbid === null) {
+    let targets = draggingModalDbidsRef.current;
+    if (targets.length === 0) {
       try {
         const parsed = JSON.parse(e.dataTransfer.getData('text/plain'));
-        if (parsed?.kind === 'remove' && typeof parsed.dbid === 'number') {
-          targetDbid = parsed.dbid;
+        if (parsed?.kind === 'remove' && Array.isArray(parsed.dbids)) {
+          targets = parsed.dbids;
         }
       } catch {
         // ignore
       }
     }
-    if (editingGroup && !editingGroup.virtualGroup && targetDbid !== null) {
-      handleUnassignPerson(editingGroup, targetDbid);
+    if (editingGroup && !editingGroup.virtualGroup && targets.length > 0) {
+      handleUnassignMany(editingGroup, targets);
     }
-    draggingModalDbidRef.current = null;
-    setDraggingModalMemberDbid(null);
+    draggingModalDbidsRef.current = [];
+    setDraggingModalMemberDbids([]);
     setIsOverTrash(false);
   };
 
@@ -708,7 +692,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     if (!editingGroup) return [];
     const origSet = new Set(editingGroup.memberPersonDbids);
     const curSet = getDraftSet(editingGroup);
-    const q = modalSearch.trim().toLowerCase();
 
     const added: { person: AgentGroupPersonItem; status: 'added' }[] = [];
     const normal: { person: AgentGroupPersonItem; status: 'normal' }[] = [];
@@ -729,10 +712,8 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     normal.sort((a, b) => a.person.displayName.localeCompare(b.person.displayName, 'ko'));
     removed.sort((a, b) => a.person.displayName.localeCompare(b.person.displayName, 'ko'));
 
-    const all = [...added, ...normal, ...removed];
-    if (!q) return all;
-    return all.filter((item) => matchesPersonQuery(item.person, q));
-  }, [editingGroup, getDraftSet, modalSearch, personByDbid]);
+    return [...added, ...normal, ...removed];
+  }, [editingGroup, getDraftSet, personByDbid]);
 
   const busy = loading || savingAll || savingGroupDbid !== null;
 
@@ -789,7 +770,17 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       </div>
 
       {/* Main Content */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: 14, gap: 10 }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: 14,
+          gap: 10,
+        }}
+      >
         {!selectedCenter ? (
           <div style={{ flex: 1, overflow: 'auto' }}>
             {allowedCustomers.length === 0 ? (
@@ -812,7 +803,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                 <Loader2 size={17} className="spin" style={{ color: 'var(--primary)' }} />
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>
-                  &apos;{selectedCenter}&apos; Agent Group · 상담사 조회 중...
+                  &apos;{selectedCenter}&apos; 그룹 · 상담사 조회 중...
                 </span>
               </div>
               <div className="prov-busy-progress-track">
@@ -842,13 +833,13 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
           /* Left/Right Split Workspace */
           <>
             <div className={`ag-ws-split${draggingAssignDbids.length > 0 ? ' is-dragging-pool' : ''}`}>
-              {/* ==================== LEFT PANE: Agent Group Set Cards ==================== */}
+              {/* ==================== LEFT PANE: 그룹 ==================== */}
               <section className="ag-ws-pane">
-                <div className="ag-ws-pane-head">
+                <div className="ag-ws-pane-head is-compact">
                   <div className="ag-ws-pane-title-row">
                     <div className="ag-ws-pane-title">
                       <Layers size={15} style={{ color: 'var(--primary)' }} />
-                      <span>Agent Group 집합</span>
+                      <span>그룹</span>
                       <span className="pill neutral mono">{filteredGroups.length}개</span>
                     </div>
 
@@ -858,283 +849,226 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                         className={`pill ${onlyDirtyGroups ? 'warn' : 'neutral'}`}
                         style={{ cursor: 'pointer', fontWeight: 700 }}
                         onClick={() => setOnlyDirtyGroups((v) => !v)}
-                        title="변경된 그룹만 필터링"
+                        title="변경된 그룹만 보기"
                       >
                         변경됨 {dirtyTotals.groups}
                       </button>
                     )}
                   </div>
-
-                  <div className="ag-ws-toolbar">
-                    <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
-                      <Search size={12} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--muted)' }} />
-                      <input
-                        className="input sm"
-                        style={{ paddingLeft: 27, width: '100%' }}
-                        value={groupFilter}
-                        onChange={(e) => setGroupFilter(e.target.value)}
-                        placeholder="Agent Group 이름 · 폴더 검색..."
-                      />
-                    </div>
-                  </div>
                 </div>
 
                 <div className="ag-ws-scroll">
-                  {filteredGroups.length === 0 ? (
-                    <div className="ag-empty-note" style={{ marginTop: 18 }}>
-                      검색 조건에 일치하는 Agent Group이 없습니다.
-                    </div>
-                  ) : (
-                    <div className="ag-set-grid">
-                      {filteredGroups.map((g) => {
-                        const origSet = new Set(g.memberPersonDbids);
-                        const curSet = getDraftSet(g);
-                        const addedIds = Array.from(curSet).filter((id) => !origSet.has(id));
-                        const removedIds = Array.from(origSet).filter((id) => !curSet.has(id));
-                        const hasChanges = !g.virtualGroup && (addedIds.length > 0 || removedIds.length > 0);
-                        const isDropHover = dragOverGroupDbid === g.dbid && draggingAssignDbids.length > 0;
-                        const containsSelected = groupsWithSelectedMembers.has(g.dbid);
+                  <div className="ag-set-grid">
+                    {filteredGroups.map((g) => {
+                      const origSet = new Set(g.memberPersonDbids);
+                      const curSet = getDraftSet(g);
+                      const addedIds = Array.from(curSet).filter((id) => !origSet.has(id));
+                      const removedIds = Array.from(origSet).filter((id) => !curSet.has(id));
+                      const hasChanges = !g.virtualGroup && (addedIds.length > 0 || removedIds.length > 0);
+                      const isDropHover = dragOverGroupDbid === g.dbid && draggingAssignDbids.length > 0;
+                      const containsSelected = groupsWithSelectedMembers.has(g.dbid);
 
-                        // How many dragged persons would actually be added here
-                        const wouldAddCount =
-                          isDropHover && !g.virtualGroup
-                            ? draggingAssignDbids.filter((id) => !curSet.has(id)).length
-                            : 0;
+                      const wouldAddCount =
+                        isDropHover && !g.virtualGroup
+                          ? draggingAssignDbids.filter((id) => !curSet.has(id)).length
+                          : 0;
 
-                        // Sort chips: newly added first, then existing members alphabetically
-                        const sortedChips: { dbid: number; name: string; added: boolean }[] = [];
-                        addedIds
-                          .map((id) => ({ dbid: id, name: personByDbid.get(id)?.displayName || `#${id}`, added: true }))
-                          .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-                          .forEach((item) => sortedChips.push(item));
-                        Array.from(curSet)
-                          .filter((id) => origSet.has(id))
-                          .map((id) => ({ dbid: id, name: personByDbid.get(id)?.displayName || `#${id}`, added: false }))
-                          .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-                          .forEach((item) => sortedChips.push(item));
+                      const sortedChips: { dbid: number; name: string; added: boolean }[] = [];
+                      addedIds
+                        .map((id) => ({ dbid: id, name: personByDbid.get(id)?.displayName || `#${id}`, added: true }))
+                        .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+                        .forEach((item) => sortedChips.push(item));
+                      Array.from(curSet)
+                        .filter((id) => origSet.has(id))
+                        .map((id) => ({ dbid: id, name: personByDbid.get(id)?.displayName || `#${id}`, added: false }))
+                        .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+                        .forEach((item) => sortedChips.push(item));
 
-                        const visibleChips = sortedChips.slice(0, MAX_CARD_CHIPS);
-                        const overflow = Math.max(0, sortedChips.length - visibleChips.length);
+                      const visibleChips = sortedChips.slice(0, MAX_CARD_CHIPS);
+                      const overflow = Math.max(0, sortedChips.length - visibleChips.length);
 
-                        const cardClasses = [
-                          'ag-set-card',
-                          g.virtualGroup ? 'is-virtual' : '',
-                          hasChanges ? 'is-dirty' : '',
-                          containsSelected && !isDropHover ? 'has-selected-member' : '',
-                          isDropHover
-                            ? g.virtualGroup
-                              ? 'is-drop-blocked'
-                              : wouldAddCount > 0
-                              ? 'is-drop-ready'
-                              : 'is-drop-noop'
-                            : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ');
+                      const cardClasses = [
+                        'ag-set-card',
+                        g.virtualGroup ? 'is-virtual' : '',
+                        hasChanges ? 'is-dirty' : '',
+                        containsSelected && !isDropHover ? 'has-selected-member' : '',
+                        isDropHover
+                          ? g.virtualGroup
+                            ? 'is-drop-blocked'
+                            : wouldAddCount > 0
+                            ? 'is-drop-ready'
+                            : 'is-drop-noop'
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
 
-                        return (
-                          <div
-                            key={g.dbid}
-                            role="button"
-                            tabIndex={0}
-                            className={cardClasses}
-                            onClick={() => {
-                              setEditingGroupDbid(g.dbid);
-                              setModalSearch('');
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setEditingGroupDbid(g.dbid);
-                                setModalSearch('');
-                              }
-                            }}
-                            onDragEnter={(e) => handleGroupCardDragOver(e, g)}
-                            onDragOver={(e) => handleGroupCardDragOver(e, g)}
-                            onDragLeave={() => {
-                              if (dragOverGroupDbid === g.dbid) setDragOverGroupDbid(null);
-                            }}
-                            onDrop={(e) => handleGroupCardDrop(e, g)}
-                            title={
-                              g.virtualGroup
-                                ? '가상 그룹 · 클릭하여 멤버 목록 확인'
-                                : '클릭하여 멤버 편집 (우클릭·휴지통 제거) · 오른쪽에서 상담사 드래그하여 배정'
+                      return (
+                        <div
+                          key={g.dbid}
+                          role="button"
+                          tabIndex={0}
+                          className={cardClasses}
+                          onClick={() => openGroupModal(g)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openGroupModal(g);
                             }
-                          >
-                            {/* Card Header */}
-                            <div className="ag-set-card-head">
-                              <div className="ag-set-title-wrap">
-                                {g.virtualGroup && <Lock size={12} style={{ color: 'var(--muted)', flexShrink: 0 }} />}
-                                <span className="ag-set-title">{g.name}</span>
-                              </div>
+                          }}
+                          onDragEnter={(e) => handleGroupCardDragOver(e, g)}
+                          onDragOver={(e) => handleGroupCardDragOver(e, g)}
+                          onDragLeave={() => {
+                            if (dragOverGroupDbid === g.dbid) setDragOverGroupDbid(null);
+                          }}
+                          onDrop={(e) => handleGroupCardDrop(e, g)}
+                        >
+                          {/* Card Header */}
+                          <div className="ag-set-card-head">
+                            <div className="ag-set-title-wrap">
+                              {g.virtualGroup && <Lock size={12} style={{ color: 'var(--muted)', flexShrink: 0 }} />}
+                              <span className="ag-set-title">{g.name}</span>
+                            </div>
 
-                              <div className="ag-set-badges">
-                                {g.state === 'CFGDisabled' && <span className="pill warn">비활성</span>}
-                                {g.virtualGroup && <span className="pill">가상</span>}
-                                {hasChanges && (
-                                  <span className="pill warn mono">
-                                    {addedIds.length > 0 ? `+${addedIds.length}` : ''}
-                                    {addedIds.length > 0 && removedIds.length > 0 ? '/' : ''}
-                                    {removedIds.length > 0 ? `-${removedIds.length}` : ''}
-                                  </span>
-                                )}
-                                <span className={`pill mono ${curSet.size > 0 ? 'ok' : ''}`}>
-                                  {hasChanges ? `${origSet.size}→${curSet.size}` : `${curSet.size}명`}
+                            <div className="ag-set-badges">
+                              {g.state === 'CFGDisabled' && <span className="pill warn">비활성</span>}
+                              {g.virtualGroup && <span className="pill">가상</span>}
+                              {hasChanges && (
+                                <span className="pill warn mono">
+                                  {addedIds.length > 0 ? `+${addedIds.length}` : ''}
+                                  {addedIds.length > 0 && removedIds.length > 0 ? '/' : ''}
+                                  {removedIds.length > 0 ? `-${removedIds.length}` : ''}
                                 </span>
-                              </div>
-                            </div>
-
-                            {/* Card Set Enclosure Body (fixed height — A안) */}
-                            <div className="ag-set-venn">
-                              {isDropHover && (
-                                <div
-                                  className={`ag-set-drop-overlay ${
-                                    g.virtualGroup ? 'is-blocked' : wouldAddCount > 0 ? 'is-ready' : 'is-noop'
-                                  }`}
-                                >
-                                  {g.virtualGroup
-                                    ? '가상 그룹 · 수동 배정 불가'
-                                    : wouldAddCount > 0
-                                    ? `+${wouldAddCount}명 여기에 배정`
-                                    : '이미 모두 소속된 상담사입니다'}
-                                </div>
                               )}
-
-                              {curSet.size === 0 ? (
-                                <div className="ag-set-empty">
-                                  {g.virtualGroup
-                                    ? '배정된 멤버 없음'
-                                    : '비어 있음 · 상담사를 끌어다 배정'}
-                                </div>
-                              ) : (
-                                <div className="ag-set-chips">
-                                  {visibleChips.map((chip) => (
-                                    <span
-                                      key={chip.dbid}
-                                      className={`ag-set-chip${chip.added ? ' is-added' : ''}`}
-                                      title={chip.added ? `${chip.name} (+추가 예정)` : chip.name}
-                                    >
-                                      {chip.added ? `+${chip.name}` : chip.name}
-                                    </span>
-                                  ))}
-                                  {overflow > 0 && (
-                                    <span className="ag-set-more">외 {overflow}명</span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Card Footer */}
-                            <div className="ag-set-card-foot">
-                              <span className="ag-set-folder" title={g.folderPath || g.shortFolder}>
-                                <FolderOpen size={11} />
-                                {g.shortFolder || '기본 폴더'}
-                              </span>
-                              <span className="ag-set-action-hint">
-                                {removedIds.length > 0 && (
-                                  <span className="ag-set-removed-hint">-{removedIds.length}명 해제 예정 · </span>
-                                )}
-                                {g.virtualGroup ? '조회' : '클릭하여 편집'}
+                              <span className={`pill mono ${curSet.size > 0 ? 'ok' : ''}`}>
+                                {hasChanges ? `${origSet.size}→${curSet.size}` : `${curSet.size}명`}
                               </span>
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+
+                          {/* Card Set Enclosure Body */}
+                          <div className="ag-set-venn">
+                            {isDropHover && (
+                              <div
+                                className={`ag-set-drop-overlay ${
+                                  g.virtualGroup ? 'is-blocked' : wouldAddCount > 0 ? 'is-ready' : 'is-noop'
+                                }`}
+                              >
+                                {g.virtualGroup
+                                  ? '가상 그룹 · 배정 불가'
+                                  : wouldAddCount > 0
+                                  ? `+${wouldAddCount}명 배정`
+                                  : '이미 소속됨'}
+                              </div>
+                            )}
+
+                            {curSet.size === 0 ? (
+                              <div className="ag-set-empty">
+                                {g.virtualGroup ? '배정된 멤버 없음' : '비어 있음'}
+                              </div>
+                            ) : (
+                              <div className="ag-set-chips">
+                                {visibleChips.map((chip) => (
+                                  <span
+                                    key={chip.dbid}
+                                    className={`ag-set-chip${chip.added ? ' is-added' : ''}`}
+                                    title={chip.added ? `${chip.name} (+추가 예정)` : chip.name}
+                                  >
+                                    {chip.added ? `+${chip.name}` : chip.name}
+                                  </span>
+                                ))}
+                                {overflow > 0 && <span className="ag-set-more">외 {overflow}명</span>}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Card Footer */}
+                          <div className="ag-set-card-foot">
+                            <span className="ag-set-folder" title={g.folderPath || g.shortFolder}>
+                              <FolderOpen size={11} />
+                              {g.shortFolder || '기본 폴더'}
+                            </span>
+                            {removedIds.length > 0 && (
+                              <span className="ag-set-removed-hint">-{removedIds.length}명 해제 예정</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
 
-              {/* ==================== RIGHT PANE: Center Person Icon Pool ==================== */}
+              {/* ==================== RIGHT PANE: 상담사 ==================== */}
               <section className="ag-ws-pane">
-                <div className="ag-ws-pane-head">
+                <div className="ag-ws-pane-head is-compact">
                   <div className="ag-ws-pane-title-row">
                     <div className="ag-ws-pane-title">
                       <Users size={15} style={{ color: 'var(--oxe)' }} />
-                      <span>센터 상담사</span>
+                      <span>상담사</span>
                       <span className="pill neutral mono">{rightAssignable.length}명</span>
                     </div>
 
-                    {selectedPoolList.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className="pill ok mono">{selectedPoolList.length}명 선택</span>
-                        <button
-                          type="button"
-                          className="btn xs"
-                          onClick={() => setSelectedPoolDbids({})}
-                          title="선택 일괄 해제"
-                        >
-                          <X size={11} /> 해제
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                    <div className="ag-ws-header-controls">
+                      {selectedPoolList.length > 0 && (
+                        <>
+                          <span className="pill ok mono">{selectedPoolList.length}명 선택</span>
+                          <button
+                            type="button"
+                            className="btn xs"
+                            onClick={() => setSelectedPoolDbids({})}
+                            title="선택 일괄 해제"
+                          >
+                            <X size={11} /> 해제
+                          </button>
+                        </>
+                      )}
 
-                  <div className="ag-ws-toolbar">
-                    <div style={{ position: 'relative', flex: 1, minWidth: 150 }}>
-                      <Search size={12} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--muted)' }} />
-                      <input
-                        className="input sm"
-                        style={{ paddingLeft: 27, width: '100%' }}
-                        value={poolSearch}
-                        onChange={(e) => setPoolSearch(e.target.value)}
-                        placeholder="이름 · 사번 · Login 검색..."
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={onlyUnassigned}
-                      className={`prov-switch sm${onlyUnassigned ? ' is-on' : ''}`}
-                      title="어느 그룹에도 배정되지 않은 상담사만 표시"
-                      onClick={() => setOnlyUnassigned((v) => !v)}
-                    >
-                      <span className="prov-switch-track">
-                        <span className="prov-switch-thumb" />
-                      </span>
-                      <span className="prov-switch-label">미배정만</span>
-                    </button>
-
-                    {workspace?.canIncludeOtherCenters && (
                       <button
                         type="button"
                         role="switch"
-                        aria-checked={includeOtherCenters}
-                        className={`prov-switch sm${includeOtherCenters ? ' is-on' : ''}`}
-                        title="다른 센터 소속 상담사도 검색하여 배정"
-                        onClick={() => handleToggleOtherCenters(!includeOtherCenters)}
+                        aria-checked={onlyUnassigned}
+                        className={`prov-switch sm${onlyUnassigned ? ' is-on' : ''}`}
+                        title="어느 그룹에도 배정되지 않은 상담사만 표시"
+                        onClick={() => setOnlyUnassigned((v) => !v)}
                       >
                         <span className="prov-switch-track">
                           <span className="prov-switch-thumb" />
                         </span>
-                        <span className="prov-switch-label">타 센터 포함</span>
+                        <span className="prov-switch-label">미배정만</span>
                       </button>
-                    )}
-                  </div>
 
-                  <div className="ag-pool-hint-line">
-                    <MousePointerClick size={12} />
-                    <span>
-                      빈 공간 드래그: 영역 선택 · Ctrl+클릭: 다중 선택 · 아이콘을 왼쪽 그룹 카드로 드래그해 배정
-                    </span>
+                      {workspace?.canIncludeOtherCenters && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={includeOtherCenters}
+                          className={`prov-switch sm${includeOtherCenters ? ' is-on' : ''}`}
+                          title="다른 센터 소속 상담사 포함"
+                          onClick={() => handleToggleOtherCenters(!includeOtherCenters)}
+                        >
+                          <span className="prov-switch-track">
+                            <span className="prov-switch-thumb" />
+                          </span>
+                          <span className="prov-switch-label">타 센터 포함</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {/* Scrollable Pool with Pointer Marquee */}
                 <div
                   ref={poolScrollRef}
-                  className={`ag-pool-scroll${marqueeRect ? ' is-marquee-dragging' : ''}`}
+                  className={`ag-pool-scroll${poolMarqueeRect ? ' is-marquee-dragging' : ''}`}
                   onPointerDown={handlePoolPointerDown}
                 >
                   <div className="ag-pool-inner">
-                    {marqueeRect && <div className="ag-marquee-box" style={marqueeRect} />}
+                    {poolMarqueeRect && <div className="ag-marquee-box" style={poolMarqueeRect} />}
 
-                    {rightAssignable.length === 0 && rightNonAgents.length === 0 ? (
+                    {rightAssignable.length === 0 ? (
                       <div className="ag-empty-note" style={{ marginTop: 18 }}>
-                        {poolSearch || onlyUnassigned
-                          ? '조건에 맞는 상담사가 없습니다.'
-                          : '표시할 상담사가 없습니다.'}
+                        {onlyUnassigned ? '미배정 상담사가 없습니다.' : '표시할 상담사가 없습니다.'}
                       </div>
                     ) : (
                       <div className="ag-pool-grid">
@@ -1152,7 +1086,9 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                               role="button"
                               tabIndex={0}
                               draggable={p.isAgent}
-                              className={`ag-pool-tile${isSelected ? ' is-selected' : ''}${isDraggingThis ? ' is-dragging' : ''}`}
+                              className={`ag-pool-tile${isSelected ? ' is-selected' : ''}${
+                                isDraggingThis ? ' is-dragging' : ''
+                              }`}
                               onClick={(e) => handlePoolTileClick(e, p)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === ' ') {
@@ -1162,11 +1098,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                               }}
                               onDragStart={(e) => handlePoolTileDragStart(e, p)}
                               onDragEnd={handlePoolTileDragEnd}
-                              title={
-                                isSelected && selectedPoolList.length > 1
-                                  ? `선택된 ${selectedPoolList.length}명을 왼쪽 그룹 카드로 드래그해 일괄 배정`
-                                  : '드래그하여 왼쪽 Agent Group에 배정 · Ctrl+클릭으로 다중 선택'
-                              }
                             >
                               {isSelected && (
                                 <span className="ag-tile-check">
@@ -1179,7 +1110,11 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                                   p.crossCenter ? 'is-cross' : grpCount === 0 ? 'is-unassigned' : 'is-assigned'
                                 }`}
                               >
-                                {p.crossCenter ? p.customerName || '타센터' : grpCount === 0 ? '미배정' : `${grpCount}그룹`}
+                                {p.crossCenter
+                                  ? p.customerName || '타센터'
+                                  : grpCount === 0
+                                  ? '미배정'
+                                  : `${grpCount}그룹`}
                               </span>
 
                               <div className="person-cm-avatar is-agent">
@@ -1196,22 +1131,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                             </div>
                           );
                         })}
-
-                        {rightNonAgents.map((p) => (
-                          <div
-                            key={p.dbid}
-                            className="ag-pool-tile is-disabled"
-                            title="Agent 계정이 아니므로 Agent Group에 배정할 수 없습니다."
-                          >
-                            <span className="ag-tile-badge is-disabled">Non-Agent</span>
-                            <div className="person-cm-avatar is-general">
-                              <User size={18} />
-                            </div>
-                            <div className="ag-tile-name">{p.displayName}</div>
-                            <div className="ag-tile-sub mono">{p.employeeId || p.userName || '-'}</div>
-                            <div className="ag-tile-login is-missing">배정 불가</div>
-                          </div>
-                        ))}
                       </div>
                     )}
                   </div>
@@ -1219,7 +1138,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
               </section>
             </div>
 
-            {/* Bottom Progressive-Disclosure Draft Save Bar (A안) */}
+            {/* Bottom Progressive-Disclosure Draft Save Bar */}
             {dirtyTotals.groups > 0 ? (
               <div className="ag-global-save-bar">
                 <div className="ag-global-save-info">
@@ -1233,11 +1152,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                         key={g.dbid}
                         type="button"
                         className="ag-dirty-chip-btn"
-                        onClick={() => {
-                          setEditingGroupDbid(g.dbid);
-                          setModalSearch('');
-                        }}
-                        title="클릭하여 변경된 그룹 멤버 확인/편집"
+                        onClick={() => openGroupModal(g)}
                       >
                         {g.name}
                       </button>
@@ -1297,7 +1212,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
         )}
       </div>
 
-      {/* ==================== MODAL: Click Group Card -> Member Edit + Right-Click & Trash Dropzone ==================== */}
+      {/* ==================== MODAL: Group Member Edit (Marquee + Ctrl+Click + Multi-Right-Click / Multi-Drag Trash) ==================== */}
       {editingGroup && (
         <div
           className="modal-backdrop"
@@ -1305,10 +1220,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
             if (e.target === e.currentTarget) closeModal();
           }}
         >
-          <div
-            className="modal-card ag-edit-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="modal-card ag-edit-modal" onClick={(e) => e.stopPropagation()}>
             {/* Modal Header */}
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -1317,7 +1229,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                   {editingGroup.name}
                 </strong>
                 {editingGroup.state === 'CFGDisabled' && <span className="pill warn">비활성</span>}
-                {editingGroup.virtualGroup && <span className="pill">가상 그룹 (조회 전용)</span>}
+                {editingGroup.virtualGroup && <span className="pill">가상 그룹</span>}
                 {(() => {
                   const orig = new Set(editingGroup.memberPersonDbids);
                   const cur = getDraftSet(editingGroup);
@@ -1326,15 +1238,32 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                   return (
                     <>
                       <span className="pill ok mono">{cur.size}명</span>
-                      {!editingGroup.virtualGroup && addCnt > 0 && (
-                        <span className="pill ok mono">+{addCnt}</span>
-                      )}
-                      {!editingGroup.virtualGroup && remCnt > 0 && (
-                        <span className="pill err mono">-{remCnt}</span>
-                      )}
+                      {!editingGroup.virtualGroup && addCnt > 0 && <span className="pill ok mono">+{addCnt}</span>}
+                      {!editingGroup.virtualGroup && remCnt > 0 && <span className="pill err mono">-{remCnt}</span>}
                     </>
                   );
                 })()}
+                {!editingGroup.virtualGroup && selectedModalList.length > 0 && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginLeft: 4 }}>
+                    <span className="pill ok mono">{selectedModalList.length}명 선택</span>
+                    <button
+                      type="button"
+                      className="btn xs"
+                      onClick={() => handleUnassignMany(editingGroup, selectedModalList)}
+                      title="선택한 멤버 일괄 해제"
+                    >
+                      <Trash2 size={11} /> 선택 제거
+                    </button>
+                    <button
+                      type="button"
+                      className="btn xs"
+                      onClick={() => setSelectedModalDbids({})}
+                      title="선택 해제"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <button type="button" className="btn xs" onClick={closeModal} title="닫기 (Esc)">
@@ -1342,117 +1271,101 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
               </button>
             </div>
 
-            {/* Modal Sub-Toolbar */}
-            <div className="ag-edit-modal-toolbar">
-              <div style={{ position: 'relative', flex: 1, minWidth: 180 }}>
-                <Search size={12} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--muted)' }} />
-                <input
-                  className="input sm"
-                  style={{ paddingLeft: 27, width: '100%' }}
-                  value={modalSearch}
-                  onChange={(e) => setModalSearch(e.target.value)}
-                  placeholder="그룹 소속 상담사 검색..."
-                />
-              </div>
-
-              {!editingGroup.virtualGroup && (
-                <div className="ag-edit-guide">
-                  우클릭: 즉시 해제 · 드래그: 하단 휴지통으로 제거 · 해제 예정 클릭: 복구
-                </div>
-              )}
-            </div>
-
-            {/* Modal Body + Anchored Trash Dropzone Overlay */}
+            {/* Modal Body with Marquee + Trash Dropzone Overlay */}
             <div className="ag-modal-body-wrap">
-              <div className="modal-body ag-edit-modal-body">
-                {modalItems.length === 0 ? (
-                  <div className="ag-empty-note" style={{ marginTop: 24 }}>
-                    {modalSearch
-                      ? '검색 조건에 일치하는 멤버가 없습니다.'
-                      : '이 Agent Group에 배정된 상담사가 없습니다.'}
-                  </div>
-                ) : (
-                  <div className="ag-modal-member-grid">
-                    {modalItems.map(({ person, status }) => {
-                      const canDragRemove = !editingGroup.virtualGroup && status !== 'removed';
-                      const subLabel =
-                        person.employeeId && person.employeeId !== person.displayName
-                          ? person.employeeId
-                          : person.userName;
+              <div
+                ref={modalScrollRef}
+                className={`modal-body ag-edit-modal-body${modalMarqueeRect ? ' is-marquee-dragging' : ''}`}
+                onPointerDown={handleModalPointerDown}
+              >
+                <div className="ag-modal-scroll-inner">
+                  {modalMarqueeRect && <div className="ag-marquee-box" style={modalMarqueeRect} />}
 
-                      return (
-                        <div
-                          key={person.dbid}
-                          draggable={canDragRemove}
-                          className={`ag-modal-member-tile is-${status}${
-                            draggingModalMemberDbid === person.dbid ? ' is-dragging' : ''
-                          }`}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            if (editingGroup.virtualGroup || status === 'removed') return;
-                            handleUnassignPerson(editingGroup, person.dbid);
-                          }}
-                          onClick={() => {
-                            if (editingGroup.virtualGroup) return;
-                            if (status === 'removed') {
-                              handleAssignPerson(editingGroup, person.dbid);
-                            }
-                          }}
-                          onDragStart={(e) => handleModalMemberDragStart(e, person)}
-                          onDragEnd={handleModalMemberDragEnd}
-                          title={
-                            editingGroup.virtualGroup
-                              ? '가상 그룹 멤버 (조회 전용)'
-                              : status === 'removed'
-                              ? '클릭하여 해제 예정 취소 (복구)'
-                              : '우클릭하거나 하단 휴지통으로 드래그하여 그룹에서 제거'
-                          }
-                        >
-                          {!editingGroup.virtualGroup && status !== 'removed' && (
-                            <button
-                              type="button"
-                              className="ag-modal-tile-remove"
-                              draggable={false}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleUnassignPerson(editingGroup, person.dbid);
-                              }}
-                              title="이 그룹에서 제거"
-                            >
-                              <X size={11} />
-                            </button>
-                          )}
+                  {modalItems.length === 0 ? (
+                    <div className="ag-empty-note" style={{ marginTop: 24 }}>
+                      이 그룹에 배정된 상담사가 없습니다.
+                    </div>
+                  ) : (
+                    <div className="ag-modal-member-grid">
+                      {modalItems.map(({ person, status }) => {
+                        const isActive = !editingGroup.virtualGroup && status !== 'removed';
+                        const isSelected = isActive && Boolean(selectedModalDbids[person.dbid]);
+                        const isDraggingThis = draggingModalMemberDbids.includes(person.dbid);
+                        const subLabel =
+                          person.employeeId && person.employeeId !== person.displayName
+                            ? person.employeeId
+                            : person.userName;
 
-                          {status === 'added' && <span className="ag-modal-status-pill is-added">+추가</span>}
-                          {status === 'removed' && (
-                            <span className="ag-modal-status-pill is-removed">해제 예정 · 복구</span>
-                          )}
+                        return (
+                          <div
+                            key={person.dbid}
+                            {...(isActive ? { 'data-ag-modal-dbid': person.dbid } : {})}
+                            draggable={isActive}
+                            className={`ag-modal-member-tile is-${status}${isSelected ? ' is-selected' : ''}${
+                              isDraggingThis ? ' is-dragging' : ''
+                            }`}
+                            onClick={(e) => handleModalMemberClick(e, person, status)}
+                            onContextMenu={(e) => handleModalMemberContextMenu(e, person, status)}
+                            onDragStart={(e) => handleModalMemberDragStart(e, person)}
+                            onDragEnd={handleModalMemberDragEnd}
+                          >
+                            {isSelected && (
+                              <span className="ag-tile-check">
+                                <CheckCircle2 size={14} />
+                              </span>
+                            )}
 
-                          <div className={`person-cm-avatar ${status === 'removed' ? 'is-general' : 'is-agent'}`}>
-                            <Headphones size={17} />
+                            {isActive && (
+                              <button
+                                type="button"
+                                className="ag-modal-tile-remove"
+                                draggable={false}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleUnassignMany(editingGroup, [person.dbid]);
+                                }}
+                                title="이 그룹에서 제거"
+                              >
+                                <X size={11} />
+                              </button>
+                            )}
+
+                            {status === 'added' && (
+                              <span className={`ag-modal-status-pill is-added${isSelected ? ' has-check' : ''}`}>
+                                +추가
+                              </span>
+                            )}
+                            {status === 'removed' && (
+                              <span className="ag-modal-status-pill is-removed">해제 예정 · 복구</span>
+                            )}
+
+                            <div className={`person-cm-avatar ${status === 'removed' ? 'is-general' : 'is-agent'}`}>
+                              <Headphones size={17} />
+                            </div>
+
+                            <div className="ag-tile-name">{person.displayName}</div>
+                            <div className="ag-tile-sub mono">{subLabel || '-'}</div>
+                            {person.agentLogin ? (
+                              <div className="ag-tile-login mono">{person.agentLogin}</div>
+                            ) : (
+                              <div className="ag-tile-login is-missing">Login 없음</div>
+                            )}
+                            {person.crossCenter && (
+                              <span className="chip" style={{ fontSize: 10, padding: '1px 6px' }}>
+                                {person.customerName || '타센터'}
+                              </span>
+                            )}
                           </div>
-
-                          <div className="ag-tile-name">{person.displayName}</div>
-                          <div className="ag-tile-sub mono">{subLabel || '-'}</div>
-                          {person.agentLogin ? (
-                            <div className="ag-tile-login mono">{person.agentLogin}</div>
-                          ) : (
-                            <div className="ag-tile-login is-missing">Login 없음</div>
-                          )}
-                          {person.crossCenter && (
-                            <span className="chip" style={{ fontSize: 10, padding: '1px 6px' }}>
-                              {person.customerName || '타센터'}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* Dynamic Trash Dropzone shown only while dragging a member icon inside the modal */}
-              {draggingModalMemberDbid !== null && !editingGroup.virtualGroup && (
+              {/* Dynamic Trash Dropzone shown only while dragging member icon(s) */}
+              {draggingModalMemberDbids.length > 0 && !editingGroup.virtualGroup && (
                 <div
                   className={`ag-trash-dropzone${isOverTrash ? ' is-over' : ''}`}
                   onDragEnter={(e) => {
@@ -1475,8 +1388,12 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
                   <Trash2 size={20} />
                   <span>
                     {isOverTrash
-                      ? `놓으면 '${editingGroup.name}'에서 제거됩니다`
-                      : `여기로 드래그하여 '${editingGroup.name}'에서 제거`}
+                      ? `놓으면 ${
+                          draggingModalMemberDbids.length > 1 ? `${draggingModalMemberDbids.length}명이 ` : ''
+                        }'${editingGroup.name}'에서 제거됩니다`
+                      : `여기로 드래그하여 ${
+                          draggingModalMemberDbids.length > 1 ? `${draggingModalMemberDbids.length}명 ` : ''
+                        }'${editingGroup.name}'에서 제거`}
                   </span>
                 </div>
               )}
@@ -1538,6 +1455,114 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   );
 };
 
+function startMarqueeSelection({
+  e,
+  frameEl,
+  itemAttr,
+  baseSelected,
+  setSelected,
+  setRect,
+  cleanupRef,
+  lastEndedAtRef,
+}: {
+  e: React.PointerEvent<HTMLDivElement>;
+  frameEl: HTMLDivElement | null;
+  itemAttr: string;
+  baseSelected: Record<number, boolean>;
+  setSelected: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
+  setRect: React.Dispatch<React.SetStateAction<MarqueeRect | null>>;
+  cleanupRef: React.MutableRefObject<(() => void) | null>;
+  lastEndedAtRef: React.MutableRefObject<number>;
+}) {
+  if (e.button !== 0 || !frameEl) return;
+  const frameRect = frameEl.getBoundingClientRect();
+  if (e.clientX - frameRect.left > frameEl.clientWidth || e.clientY - frameRect.top > frameEl.clientHeight) {
+    return;
+  }
+
+  const target = e.target as HTMLElement | null;
+  if (target?.closest(`[${itemAttr}], button, input, label, a`)) {
+    return;
+  }
+
+  const toContentPos = (clientX: number, clientY: number) => ({
+    x: Math.max(0, Math.min(frameEl.scrollWidth, clientX - frameRect.left + frameEl.scrollLeft)),
+    y: Math.max(0, Math.min(frameEl.scrollHeight, clientY - frameRect.top + frameEl.scrollTop)),
+  });
+
+  const start = toContentPos(e.clientX, e.clientY);
+  const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+  const baseSel = additive ? { ...baseSelected } : {};
+  let active = false;
+
+  const onMove = (ev: PointerEvent) => {
+    const cur = toContentPos(ev.clientX, ev.clientY);
+    const dx = cur.x - start.x;
+    const dy = cur.y - start.y;
+    if (!active && Math.hypot(dx, dy) < 6) return;
+    active = true;
+
+    const box: MarqueeRect = {
+      left: Math.min(start.x, cur.x),
+      top: Math.min(start.y, cur.y),
+      width: Math.abs(dx),
+      height: Math.abs(dy),
+    };
+    setRect(box);
+
+    const boxRight = box.left + box.width;
+    const boxBottom = box.top + box.height;
+    const nextSel: Record<number, boolean> = { ...baseSel };
+
+    const curFrameRect = frameEl.getBoundingClientRect();
+    frameEl.querySelectorAll<HTMLElement>(`[${itemAttr}]`).forEach((itemEl) => {
+      const raw = itemEl.getAttribute(itemAttr);
+      if (!raw) return;
+      const dbid = Number(raw);
+      const ir = itemEl.getBoundingClientRect();
+      const itemLeft = ir.left - curFrameRect.left + frameEl.scrollLeft;
+      const itemTop = ir.top - curFrameRect.top + frameEl.scrollTop;
+      const itemRight = itemLeft + ir.width;
+      const itemBottom = itemTop + ir.height;
+      const intersects = !(
+        itemRight < box.left ||
+        itemLeft > boxRight ||
+        itemBottom < box.top ||
+        itemTop > boxBottom
+      );
+      if (intersects) nextSel[dbid] = true;
+    });
+    setSelected(nextSel);
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    cleanupRef.current = null;
+    setRect(null);
+  };
+
+  const onPointerUp = () => {
+    cleanup();
+    if (active) {
+      lastEndedAtRef.current = performance.now();
+    } else if (!additive) {
+      setSelected({});
+    }
+  };
+
+  const onPointerCancel = () => {
+    cleanup();
+  };
+
+  cleanupRef.current?.();
+  cleanupRef.current = cleanup;
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
+}
+
 function setCustomDragBadge(e: React.DragEvent, label: string, variant: 'assign' | 'remove') {
   const badge = document.createElement('div');
   badge.className = `ag-drag-ghost-pill is-${variant}`;
@@ -1547,16 +1572,6 @@ function setCustomDragBadge(e: React.DragEvent, label: string, variant: 'assign'
   window.setTimeout(() => {
     if (badge.parentNode) badge.parentNode.removeChild(badge);
   }, 0);
-}
-
-function matchesPersonQuery(p: AgentGroupPersonItem, q: string): boolean {
-  return (
-    p.displayName.toLowerCase().includes(q) ||
-    p.employeeId.toLowerCase().includes(q) ||
-    p.userName.toLowerCase().includes(q) ||
-    p.agentLogin.toLowerCase().includes(q) ||
-    (p.customerName || '').toLowerCase().includes(q)
-  );
 }
 
 function fallbackPerson(dbid: number): AgentGroupPersonItem {
