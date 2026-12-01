@@ -8,6 +8,8 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   CreditCard,
   Edit3,
@@ -23,6 +25,7 @@ import {
   Save,
   Search,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Table2,
   Trash2,
@@ -365,6 +368,7 @@ interface PropertyModalState {
   const [existingList, setExistingList] = useState<EditablePersonRow[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Record<string, boolean>>({});
   const [manageFilter, setManageFilter] = useState('');
+  const [detailOpen, setDetailOpen] = useState(false);
   const [viewMode, setViewMode] = useState<PersonViewMode>('icon');
   const [propertyModal, setPropertyModal] = useState<PropertyModalState | null>(null);
   const viewFrameRef = useRef<HTMLDivElement | null>(null);
@@ -476,7 +480,11 @@ interface PropertyModalState {
   useEffect(() => {
     setSortKey(null);
     setSortDir('asc');
+    setManageFilter('');
+    setDetailOpen(false);
   }, [customerName]);
+
+  const hasActiveDetail = manageFilter.trim().length > 0 || sortKey !== null;
 
   const filteredExisting = useMemo(() => {
     const q = manageFilter.trim().toLowerCase();
@@ -1691,7 +1699,7 @@ interface PropertyModalState {
             {selectedCustomer && canEditStructural && (
               <button type="button" className="person-register-cta" onClick={openCreateModal}>
                 <UserPlus size={15} strokeWidth={2.3} />
-                <span>Person 신규 등록</span>
+                <span>신규생성</span>
                 <Sparkles size={13} />
               </button>
             )}
@@ -1772,16 +1780,18 @@ interface PropertyModalState {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <div style={{ position: 'relative' }}>
-                  <Search size={13} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--muted)' }} />
-                  <input
-                    className="input sm"
-                    style={{ width: 240, paddingLeft: 28 }}
-                    value={manageFilter}
-                    onChange={(e) => setManageFilter(e.target.value)}
-                    placeholder="Employee ID / 이름 / Login 검색..."
-                  />
-                </div>
+                <button
+                  type="button"
+                  className={`btn sm person-detail-btn${detailOpen || hasActiveDetail ? ' is-active' : ''}`}
+                  onClick={() => setDetailOpen((v) => !v)}
+                  aria-expanded={detailOpen}
+                  title="검색 및 정렬 옵션 열기/접기"
+                >
+                  <SlidersHorizontal size={12} />
+                  <span>상세</span>
+                  {hasActiveDetail && <span className="person-detail-dot" />}
+                  {detailOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
                 <button
                   type="button"
                   className="btn sm"
@@ -1829,6 +1839,27 @@ interface PropertyModalState {
                     ? `총 ${existingList.length}명`
                     : `${filteredExisting.length} / ${existingList.length}명`}
                 </span>
+                {viewMode !== 'excel' && canEditStructural && existingList.length > 0 && (
+                  <label className="person-select-all-toggle">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredExisting.length > 0 &&
+                        filteredExisting.every((p) => Boolean(selectedRowKeys[p._rowKey]))
+                      }
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const next = { ...selectedRowKeys };
+                        filteredExisting.forEach((p) => {
+                          if (checked) next[p._rowKey] = true;
+                          else delete next[p._rowKey];
+                        });
+                        setSelectedRowKeys(next);
+                      }}
+                    />
+                    <span>전체 선택</span>
+                  </label>
+                )}
                 {dirtyCount > 0 && canEditLimited && (
                   <span className="pill warn">미저장 변경 {dirtyCount}명</span>
                 )}
@@ -1985,10 +2016,55 @@ interface PropertyModalState {
               </div>
             )}
 
-            {/* Existing Persons Views: Excel / Icon / Profile Card */}
-            {viewMode !== 'excel' ? (
-              <>
-                <div className="person-sort-bar">
+            {detailOpen && (
+              <div className="person-detail-drawer tab-panel-enter">
+                <div className="person-detail-search-row">
+                  <div className="person-detail-search-box">
+                    <Search size={13} className="person-detail-search-icon" />
+                    <input
+                      className="input sm"
+                      style={{ width: '100%', paddingLeft: 28, paddingRight: manageFilter ? 28 : 10 }}
+                      value={manageFilter}
+                      onChange={(e) => setManageFilter(e.target.value)}
+                      placeholder="Employee ID / 이름 / Login 검색..."
+                    />
+                    {manageFilter && (
+                      <button
+                        type="button"
+                        className="person-detail-clear"
+                        onClick={() => setManageFilter('')}
+                        title="검색어 지우기"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+
+                  {hasActiveDetail && (
+                    <button
+                      type="button"
+                      className="btn xs"
+                      onClick={() => {
+                        setManageFilter('');
+                        setSortKey(null);
+                        setSortDir('asc');
+                      }}
+                      title="검색어 및 정렬 기준 초기화"
+                    >
+                      <RotateCcw size={11} /> 초기화
+                    </button>
+                  )}
+
+                  <span style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--muted)' }}>
+                    {canEditStructural
+                      ? '드래그: 다중 선택 · 클릭: 상세 편집'
+                      : canEditLimited
+                        ? '클릭: First Name · User Name 수정'
+                        : '클릭: 상세 정보 확인'}
+                  </span>
+                </div>
+
+                <div className="person-sort-bar is-inside-detail">
                   <span className="person-sort-label">정렬:</span>
                   {(
                     [
@@ -2019,49 +2095,13 @@ interface PropertyModalState {
                       </button>
                     );
                   })}
-
-                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      {canEditStructural
-                        ? '드래그: 다중 선택 · 클릭: 상세 편집'
-                        : canEditLimited
-                          ? '클릭: First Name · User Name 수정'
-                          : '클릭: 상세 정보 확인'}
-                    </span>
-                    {canEditStructural && (
-                      <label
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 5,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          color: 'var(--text)',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={
-                            filteredExisting.length > 0 &&
-                            filteredExisting.every((p) => Boolean(selectedRowKeys[p._rowKey]))
-                          }
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            const next = { ...selectedRowKeys };
-                            filteredExisting.forEach((p) => {
-                              if (checked) next[p._rowKey] = true;
-                              else delete next[p._rowKey];
-                            });
-                            setSelectedRowKeys(next);
-                          }}
-                        />
-                        <span>전체 선택</span>
-                      </label>
-                    )}
-                  </div>
                 </div>
+              </div>
+            )}
 
+            {/* Existing Persons Views: Excel / Icon / Profile Card */}
+            {viewMode !== 'excel' ? (
+              <>
                 <div
                   ref={viewFrameRef}
                   className={`person-view-frame is-fit${marqueeRect ? ' is-marquee-dragging' : ''}`}
@@ -2078,7 +2118,7 @@ interface PropertyModalState {
                       <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', fontSize: 13 }}>
                         {canEditStructural ? (
                           <>
-                            조회된 Person이 없습니다. 상단 중앙 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                            조회된 Person이 없습니다. 상단 <strong>신규생성</strong> 버튼으로 추가할 수 있습니다.
                           </>
                         ) : (
                           '조회된 Person이 없습니다.'
@@ -2342,7 +2382,7 @@ interface PropertyModalState {
                       <td colSpan={canEditStructural ? 7 : 6} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
                         {canEditStructural ? (
                           <>
-                            조회된 Person이 없습니다. 상단 중앙 <strong>Person 신규 등록</strong>으로 추가할 수 있습니다.
+                            조회된 Person이 없습니다. 상단 <strong>신규생성</strong> 버튼으로 추가할 수 있습니다.
                           </>
                         ) : (
                           '조회된 Person이 없습니다.'

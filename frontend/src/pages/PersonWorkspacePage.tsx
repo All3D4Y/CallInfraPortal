@@ -204,7 +204,7 @@ export const PersonWorkspacePage: React.FC<Props> = ({
                 onClick={() => setPersonCreateNonce((n) => n + 1)}
               >
                 <UserPlus size={15} strokeWidth={2.3} />
-                <span>Person 신규 등록</span>
+                <span>신규생성</span>
                 <Sparkles size={13} />
               </button>
             ) : tempGrantState.hasTempGrant ? (
