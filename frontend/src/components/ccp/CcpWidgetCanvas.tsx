@@ -15,7 +15,9 @@ import {
   PixelRect,
   ResizeHandle,
   computeCoupledResize,
+  computeDetachedLockLayout,
   computeWhitespacePreservingScale,
+  estimateLockToEditCardsDeltaH,
   getVisibleBlockIds,
   removeBlockFromWorkspace,
   resolvePixelOverlaps,
@@ -53,6 +55,7 @@ interface Props {
   warnSla: number;
   layoutMode?: 'free' | 'portal-grid';
   locked?: boolean;
+  detachedCompact?: boolean;
   allowCenterRowClick?: boolean;
   blockIdsOverride?: CcpBlockId[];
   gridContainerRef?: React.MutableRefObject<HTMLDivElement | null>;
@@ -103,6 +106,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
   warnSla,
   layoutMode = 'free',
   locked,
+  detachedCompact = false,
   allowCenterRowClick = false,
   blockIdsOverride,
   gridContainerRef,
@@ -164,6 +168,27 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     [layoutMode, workspace.blocks, activeIds, stageSize.w, stageSize.h]
   );
 
+  const lockedRenderLayout = useMemo(() => {
+    if (layoutMode !== 'free' || !detachedCompact || !isLocked || activeIds.length === 0) {
+      return null;
+    }
+    const deltaH = estimateLockToEditCardsDeltaH(
+      workspace.blocks,
+      activeIds,
+      stageSize.w,
+      stageSize.h
+    );
+    const layout = computeDetachedLockLayout(
+      workspace.blocks,
+      activeIds,
+      stageSize.w,
+      stageSize.h + deltaH
+    );
+    const sx = stageSize.w > 40 && layout.lockUsedW > 0 ? stageSize.w / layout.lockUsedW : 1;
+    const sy = stageSize.h > 40 && layout.lockUsedH > 0 ? stageSize.h / layout.lockUsedH : 1;
+    return { layout, sx, sy };
+  }, [layoutMode, detachedCompact, isLocked, workspace.blocks, activeIds, stageSize.w, stageSize.h]);
+
   const interCtxRef = useRef({ workspace, activeIds, onUpdateWorkspace });
   interCtxRef.current = { workspace, activeIds, onUpdateWorkspace };
 
@@ -181,8 +206,14 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    const canvasW = Math.max(stageSize.w, ...activeIds.map((k) => workspace.blocks[k].x + workspace.blocks[k].w));
-    const canvasH = Math.max(stageSize.h, ...activeIds.map((k) => workspace.blocks[k].y + workspace.blocks[k].h));
+    const canvasW =
+      activeIds.length > 0
+        ? Math.max(1, ...activeIds.map((k) => workspace.blocks[k].x + workspace.blocks[k].w))
+        : stageSize.w;
+    const canvasH =
+      activeIds.length > 0
+        ? Math.max(1, ...activeIds.map((k) => workspace.blocks[k].y + workspace.blocks[k].h))
+        : stageSize.h;
 
     const origAll: Partial<Record<CcpBlockId, PixelRect>> = {};
     const curAll: Partial<Record<CcpBlockId, PixelRect>> = {};
@@ -401,11 +432,11 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
         onPointerDown={(e) => beginInteraction(e, b.id, 'move')}
         title="드래그하여 이동 · 클릭하여 세부 설정"
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-          <GripHorizontal size={12} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 3, minWidth: 0 }}>
+          <GripHorizontal size={detachedCompact ? 10 : 12} style={{ color: 'var(--muted)', flexShrink: 0 }} />
           <span className="ccp-block-title">{title}</span>
           {b.hideTitleBar && (
-            <span style={{ fontSize: '0.85em', color: 'var(--muted)' }}>(보기시 숨김)</span>
+            <span style={{ fontSize: '0.85em', color: 'var(--muted)', flexShrink: 0 }}>(숨김)</span>
           )}
         </div>
         <button
@@ -420,7 +451,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
           }}
           title="위젯에서 제거"
         >
-          <X size={12} />
+          <X size={detachedCompact ? 10 : 12} />
         </button>
       </div>
     );
@@ -980,8 +1011,8 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     );
   }
 
-  const renderScaleX = inter ? inter.scaleX : scaleX;
-  const renderScaleY = inter ? inter.scaleY : scaleY;
+  const renderScaleX = inter ? inter.scaleX : lockedRenderLayout ? lockedRenderLayout.sx : scaleX;
+  const renderScaleY = inter ? inter.scaleY : lockedRenderLayout ? lockedRenderLayout.sy : scaleY;
 
   return (
     <div ref={setStageRef} className="ccp-canvas-stage">
@@ -1006,8 +1037,8 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
           style={{
             left: Math.round(externalDropPreview.x * renderScaleX),
             top: Math.round(externalDropPreview.y * renderScaleY),
-            width: Math.max(80, Math.round(externalDropPreview.w * renderScaleX)),
-            height: Math.max(40, Math.round(externalDropPreview.h * renderScaleY)),
+            width: Math.max(40, Math.round((externalDropPreview.x + externalDropPreview.w) * renderScaleX) - Math.round(externalDropPreview.x * renderScaleX)),
+            height: Math.max(24, Math.round((externalDropPreview.y + externalDropPreview.h) * renderScaleY) - Math.round(externalDropPreview.y * renderScaleY)),
           }}
         >
           여기에 추가
@@ -1017,12 +1048,17 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       {activeIds.map((id) => {
         const b = workspace.blocks[id];
         const isInteracting = inter?.id === id;
-        const rect = inter?.curAll[id] || b;
+        const rect =
+          inter?.curAll[id] ||
+          (lockedRenderLayout ? lockedRenderLayout.layout.lockRects[id] : undefined) ||
+          b;
 
         const left = Math.round(rect.x * renderScaleX);
         const top = Math.round(rect.y * renderScaleY);
-        const width = Math.max(80, Math.round(rect.w * renderScaleX));
-        const height = Math.max(40, Math.round(rect.h * renderScaleY));
+        const right = Math.round((rect.x + rect.w) * renderScaleX);
+        const bottom = Math.round((rect.y + rect.h) * renderScaleY);
+        const width = Math.max(40, right - left);
+        const height = Math.max(20, bottom - top);
 
         return (
           <div

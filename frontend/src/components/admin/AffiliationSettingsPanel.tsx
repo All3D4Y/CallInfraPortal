@@ -4,7 +4,7 @@ import { AffiliationMajorDto, AffiliationSubDto, UserInfo } from '../../types/po
 
 export const PORTAL_PERMISSION_ROWS: { key: string; label: string; group: string }[] = [
   { key: 'dashboard', label: '대시보드', group: '홈' },
-  { key: 'ccp', label: '실시간 CCP · 미니 위젯', group: '홈' },
+  { key: 'ccp', label: '실시간 모니터링 · 미니 위젯', group: '홈' },
   { key: 'provision.read', label: '내선 · CTI 조회 / OXE 스크립트 생성', group: '프로비저닝' },
   { key: 'provision.write', label: '내선 · CTI Config 생성 / 삭제 실행', group: '프로비저닝' },
   { key: 'person.read', label: '상담사 조회 (소속 센터 확인)', group: '프로비저닝' },

@@ -32,7 +32,7 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
   });
 
   useEffect(() => {
-    document.title = `CCP 위젯 - ${selectedCenter || '전체 센터'}`;
+    document.title = `실시간 모니터링 - ${selectedCenter || '전체 센터'}`;
   }, [selectedCenter]);
 
   useEffect(() => {

@@ -1565,10 +1565,110 @@ body,
   color: var(--text);
 }
 
+.ccp-detached-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  height: 27px;
+  padding: 2px 5px;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.ccp-detached-topbar .btn.xs {
+  height: 20px;
+  padding: 0 5px;
+  font-size: 10.5px;
+}
+
+.ccp-detached-shell .ccp-widget-card {
+  padding: 1px 4px;
+  gap: 0;
+  border-radius: 6px;
+}
+
+.ccp-detached-shell .ccp-widget-card.is-editable {
+  padding: 3px 4px;
+  gap: 2px;
+}
+
+.ccp-detached-shell .ccp-widget-titlebar {
+  height: 14px;
+  min-height: 14px;
+  padding: 0 0 1px 0;
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.ccp-detached-shell .ccp-widget-body {
+  gap: 0.14em;
+}
+
+.ccp-detached-shell .ccp-widget-card .data-table th {
+  font-size: 0.82em;
+  padding: 0.14em 0.3em;
+  line-height: 1.15;
+}
+
+.ccp-detached-shell .ccp-widget-card .data-table td {
+  font-size: 0.94em;
+  padding: 0.12em 0.3em;
+  line-height: 1.18;
+}
+
+.ccp-detached-shell .ccp-widget-card .pill,
+.ccp-detached-shell .ccp-widget-card .chip {
+  font-size: 0.82em;
+  padding: 0.05em 0.34em;
+}
+
+.ccp-detached-shell .ccp-widget-card .ccp-kpi-flow {
+  gap: 0.16em;
+}
+
+.ccp-detached-shell .ccp-widget-card .kpi-card {
+  padding: 0.18em 0.34em;
+  gap: 0.04em;
+  border-radius: 5px;
+}
+
+.ccp-detached-shell .ccp-widget-card .kpi-label {
+  font-size: 0.74em;
+  line-height: 1.1;
+}
+
+.ccp-detached-shell .ccp-widget-card .kpi-value {
+  font-size: 1.06em;
+  line-height: 1.12;
+}
+
+.ccp-detached-shell .ccp-detail-footer-chips {
+  gap: 3px;
+  font-size: 0.8em;
+}
+
+.ccp-detached-shell .ccp-sla-metrics-list {
+  gap: 2px;
+}
+
+.ccp-detached-shell .ccp-sla-metric-row {
+  padding: 0.18em 0.4em;
+  border-radius: 5px;
+  font-size: 0.88em;
+}
+
+.ccp-detached-shell .ccp-sla-track {
+  height: 8px;
+}
+
 .ccp-floating-lock {
   position: absolute;
-  top: 4px;
-  right: 6px;
+  top: 2px;
+  right: 4px;
   z-index: 70;
   opacity: 0;
   pointer-events: none;
@@ -2028,28 +2128,31 @@ body,
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 5px;
+  height: 25px;
+  padding: 2px 6px;
   background: var(--header-bg);
   border-top: 1px solid var(--border);
   overflow-x: auto;
-  flex-wrap: wrap;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
 }
 
 .ccp-tray-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 6px;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 5px;
   background: var(--surface-alt);
   border: 1px dashed var(--primary);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: grab;
   user-select: none;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ccp-tray-chip:hover {

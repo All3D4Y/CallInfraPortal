@@ -55,9 +55,9 @@ const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
   'kpi-overview': '실시간 운영 현황',
   'quick-actions': '주요 바로가기',
   'recent-audits': '최근 운영 이력',
-  'ccp-global': '전체 센터 CCP',
+  'ccp-global': '전체 센터 모니터링',
   'favorite-centers': '관심 고객사',
-  'ccp-center': '소속 센터 CCP',
+  'ccp-center': '소속 센터 모니터링',
   'dialplan-status': '선번장 현황',
 };
 
@@ -348,7 +348,7 @@ export const DashboardPage: React.FC<Props> = ({
       items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
     }
     if (can('ccp')) {
-      items.push({ tab: 'ccp', label: '실시간 CCP', icon: <Activity size={14} /> });
+      items.push({ tab: 'ccp', label: '실시간 모니터링', icon: <Activity size={14} /> });
     }
     if (can('dialplan.read')) {
       items.push({ tab: 'dialplan', label: '선번장 조회', icon: <Table2 size={14} /> });
@@ -379,7 +379,7 @@ export const DashboardPage: React.FC<Props> = ({
 
             <button type="button" className="dash-hero-stat" onClick={() => toggleExpand('kpi-overview')}>
               <span>
-                운영 중 센터 {centerStats.active} · 실시간 CCP {waitingText}
+                운영 중 센터 {centerStats.active} · 실시간 모니터링 {waitingText}
               </span>
               {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             </button>
@@ -548,10 +548,10 @@ export const DashboardPage: React.FC<Props> = ({
                 <span className="dash-card-icon is-cyan">
                   <Activity size={14} />
                 </span>
-                전체 센터 실시간 CCP
+                전체 센터 실시간 모니터링
               </span>
               <button type="button" className="dash-expand-btn" onClick={() => onNavigate('ccp')}>
-                <span>CCP 열기</span>
+                <span>모니터링 열기</span>
                 <ChevronRight size={13} />
               </button>
             </div>
@@ -662,11 +662,11 @@ export const DashboardPage: React.FC<Props> = ({
                 <span className="dash-card-icon is-cyan">
                   <Activity size={14} />
                 </span>
-                {managerCenter?.customerName || user?.assignedCustomers?.[0] || '센터'} 실시간 CCP
+                {managerCenter?.customerName || user?.assignedCustomers?.[0] || '센터'} 실시간 모니터링
               </span>
               {can('ccp') && (
                 <button type="button" className="dash-expand-btn" onClick={() => onNavigate('ccp')}>
-                  <span>CCP 열기</span>
+                  <span>모니터링 열기</span>
                   <ChevronRight size={13} />
                 </button>
               )}

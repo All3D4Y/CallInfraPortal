@@ -259,9 +259,13 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
     const dpip = (window as any).documentPictureInPicture;
     if (dpip && typeof dpip.requestWindow === 'function') {
       try {
-        const pipWin: Window = await dpip.requestWindow({ width: 720, height: 480 });
+        const pipWin: Window = await dpip.requestWindow({
+          width: 580,
+          height: 360,
+          disallowReturnToOpener: true,
+        });
         copyStylesAndTheme(document, pipWin.document);
-        pipWin.document.title = `CCP 위젯 - ${targetCenter || '전체 센터'}`;
+        pipWin.document.title = `실시간 모니터링 - ${targetCenter || '전체 센터'}`;
         const host = pipWin.document.createElement('div');
         host.style.height = '100vh';
         host.style.width = '100%';
@@ -282,7 +286,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
     const pop = window.open(
       url,
       'call_infra_ccp_widget_popup',
-      'popup=yes,width=760,height=500,resizable=yes,scrollbars=yes'
+      'popup=yes,width=600,height=380,resizable=yes,scrollbars=yes'
     );
     if (pop) {
       pop.focus();
@@ -348,7 +352,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
         <>
           <div className="sub-header">
             <div className="block-title-group">
-              <span className="block-title">실시간 CCP</span>
+              <span className="block-title">실시간 모니터링</span>
               {pipTarget && !pipTarget.win.closed && (
                 <span className={`pill ${streamConnected ? 'ok' : 'warn'}`}>
                   <span className="dot" />
@@ -406,7 +410,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
               >
                 <ArrowLeft size={12} /> 선택 화면
               </button>
-              <span className="block-title">실시간 CCP</span>
+              <span className="block-title">실시간 모니터링</span>
               <span className={`pill ${summary?.statServerConnected && streamConnected ? 'ok' : 'warn'}`}>
                 <span className="dot" />
                 {summary?.statServerConnected
@@ -512,7 +516,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
                 <strong style={{ color: 'var(--text)', display: 'block', marginBottom: 6 }}>
                   배정된 소속 센터가 없습니다
                 </strong>
-                담당 센터가 지정되지 않아 실시간 CCP를 조회할 수 없습니다.
+                담당 센터가 지정되지 않아 실시간 모니터링을 조회할 수 없습니다.
                 <br />
                 관리자에게 담당 센터 배정을 요청하세요.
               </div>

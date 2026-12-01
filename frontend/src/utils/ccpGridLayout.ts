@@ -1,11 +1,24 @@
 import { CcpBlockConfig, CcpBlockId, CcpWorkspaceConfig } from '../types/portal';
 
-export const CCP_CANVAS_DEFAULT_W = 708;
-export const CCP_CANVAS_DEFAULT_H = 420;
+export const CCP_CANVAS_DEFAULT_W = 580;
+export const CCP_CANVAS_DEFAULT_H = 340;
 export const CCP_GAP = 6;
-export const CCP_MIN_W = 120;
-export const CCP_MIN_H = 54;
+export const CCP_MIN_W = 88;
+export const CCP_MIN_H = 38;
 export const CCP_SNAP_TOL = 12;
+
+// Exact CSS vertical chrome dimensions inside `.ccp-detached-shell` (synced with themes.css)
+export const CCP_DETACHED_EDIT_CARD_PAD_V = 3;
+export const CCP_DETACHED_LOCK_CARD_PAD_V = 1;
+export const CCP_DETACHED_EDIT_TITLEBAR_H = 14;
+export const CCP_DETACHED_EDIT_CARD_GAP = 2;
+export const CCP_DETACHED_EDIT_CARD_CHROME_V =
+  CCP_DETACHED_EDIT_CARD_PAD_V * 2 + CCP_DETACHED_EDIT_TITLEBAR_H + CCP_DETACHED_EDIT_CARD_GAP; // 22px
+export const CCP_DETACHED_LOCK_CARD_CHROME_V = CCP_DETACHED_LOCK_CARD_PAD_V * 2; // 2px
+export const CCP_DETACHED_CARD_CHROME_DIFF =
+  CCP_DETACHED_EDIT_CARD_CHROME_V - CCP_DETACHED_LOCK_CARD_CHROME_V; // 20px
+
+export const CCP_DETACHED_DEFAULT_OUTER_CHROME_H = 52;
 
 export type ResizeHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
@@ -828,11 +841,136 @@ export function computeWhitespacePreservingScale(
   if (activeIds.length === 0) {
     return { scaleX: 1, scaleY: 1, usedW: 0, usedH: 0 };
   }
-  const usedW = Math.max(...activeIds.map((id) => blocks[id].x + blocks[id].w));
-  const usedH = Math.max(...activeIds.map((id) => blocks[id].y + blocks[id].h));
-  const scaleX = viewportW > 40 && usedW > viewportW ? viewportW / usedW : 1;
-  const scaleY = viewportH > 40 && usedH > viewportH ? viewportH / usedH : 1;
+  const usedW = Math.max(1, ...activeIds.map((id) => blocks[id].x + blocks[id].w));
+  const usedH = Math.max(1, ...activeIds.map((id) => blocks[id].y + blocks[id].h));
+  const scaleX = viewportW > 40 ? viewportW / usedW : 1;
+  const scaleY = viewportH > 40 ? viewportH / usedH : 1;
   return { scaleX, scaleY, usedW, usedH };
+}
+
+export interface ProjectedLockRect extends PixelRect {
+  right: number;
+  bottom: number;
+}
+
+export interface DetachedLockLayoutResult {
+  lockRects: Partial<Record<CcpBlockId, ProjectedLockRect>>;
+  editUsedW: number;
+  editUsedH: number;
+  lockUsedW: number;
+  lockUsedH: number;
+  cardsDeltaH: number;
+}
+
+export function computeDetachedLockLayout(
+  blocks: Record<CcpBlockId, CcpBlockConfig>,
+  activeIds: CcpBlockId[],
+  refEditW: number,
+  refEditH: number,
+  cardChromeDiff = CCP_DETACHED_CARD_CHROME_DIFF
+): DetachedLockLayoutResult {
+  if (activeIds.length === 0) {
+    return {
+      lockRects: {},
+      editUsedW: refEditW,
+      editUsedH: refEditH,
+      lockUsedW: refEditW,
+      lockUsedH: refEditH,
+      cardsDeltaH: 0,
+    };
+  }
+
+  const rawUsedW = Math.max(1, ...activeIds.map((id) => blocks[id].x + blocks[id].w));
+  const rawUsedH = Math.max(1, ...activeIds.map((id) => blocks[id].y + blocks[id].h));
+  const safeW = refEditW > 40 ? refEditW : rawUsedW;
+  const safeH = refEditH > 40 ? refEditH : rawUsedH;
+  const sx = safeW / rawUsedW;
+  const sy = safeH / rawUsedH;
+
+  const editRects: Partial<Record<CcpBlockId, ProjectedLockRect>> = {};
+  for (const id of activeIds) {
+    const b = blocks[id];
+    const ex = Math.round(b.x * sx);
+    const ey = Math.round(b.y * sy);
+    const er = Math.round((b.x + b.w) * sx);
+    const eb = Math.round((b.y + b.h) * sy);
+    editRects[id] = {
+      x: ex,
+      y: ey,
+      w: Math.max(40, er - ex),
+      h: Math.max(24, eb - ey),
+      right: er,
+      bottom: eb,
+    };
+  }
+
+  const ordered = [...activeIds].sort(
+    (a, b) => editRects[a]!.y - editRects[b]!.y || editRects[a]!.x - editRects[b]!.x
+  );
+
+  const lockRects: Partial<Record<CcpBlockId, ProjectedLockRect>> = {};
+  const placedIds: CcpBlockId[] = [];
+
+  for (const id of ordered) {
+    const e = editRects[id]!;
+    const minLockedH = Math.max(18, e.h - cardChromeDiff);
+    const above = placedIds.filter((pid) => {
+      const pe = editRects[pid]!;
+      return pe.bottom <= e.y + 4 && pe.x < e.right - 2 && pe.right > e.x + 2;
+    });
+
+    const lockY =
+      above.length === 0
+        ? e.y
+        : Math.max(
+            ...above.map((pid) => {
+              const pe = editRects[pid]!;
+              const pl = lockRects[pid]!;
+              const gap = Math.max(0, e.y - pe.bottom);
+              return pl.bottom + gap;
+            })
+          );
+
+    lockRects[id] = {
+      x: e.x,
+      y: lockY,
+      w: e.w,
+      h: minLockedH,
+      right: e.right,
+      bottom: lockY + minLockedH,
+    };
+    placedIds.push(id);
+  }
+
+  const lockUsedW = Math.max(1, ...activeIds.map((id) => lockRects[id]!.right));
+  const lockUsedH = Math.max(1, ...activeIds.map((id) => lockRects[id]!.bottom));
+  const editMaxBottom = Math.max(1, ...activeIds.map((id) => editRects[id]!.bottom));
+  const cardsDeltaH = Math.max(0, editMaxBottom - lockUsedH);
+
+  return {
+    lockRects,
+    editUsedW: safeW,
+    editUsedH: editMaxBottom,
+    lockUsedW,
+    lockUsedH,
+    cardsDeltaH,
+  };
+}
+
+export function estimateLockToEditCardsDeltaH(
+  blocks: Record<CcpBlockId, CcpBlockConfig>,
+  activeIds: CcpBlockId[],
+  stageW: number,
+  lockStageH: number,
+  cardChromeDiff = CCP_DETACHED_CARD_CHROME_DIFF
+): number {
+  if (activeIds.length === 0 || lockStageH <= 0) return 0;
+  let delta = cardChromeDiff;
+  for (let i = 0; i < 4; i++) {
+    const proj = computeDetachedLockLayout(blocks, activeIds, stageW, lockStageH + delta, cardChromeDiff);
+    delta = proj.cardsDeltaH;
+  }
+  return delta;
 }
 
 export function mergeCcpWorkspace(

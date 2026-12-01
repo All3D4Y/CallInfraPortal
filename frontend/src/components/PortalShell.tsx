@@ -62,7 +62,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     title: '홈 · 모니터링',
     items: [
       { id: 'dashboard', label: '대시보드', icon: LayoutDashboard, permKey: 'dashboard' },
-      { id: 'ccp', label: '실시간 CCP', icon: Activity, permKey: 'ccp' },
+      { id: 'ccp', label: '실시간 모니터링', icon: Activity, permKey: 'ccp' },
     ],
   },
   {

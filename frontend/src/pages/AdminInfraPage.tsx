@@ -469,7 +469,7 @@ export const AdminInfraPage: React.FC = () => {
                 <Activity size={18} />
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="infra-card-title">Genesys Stat Server (실시간 CCP)</div>
+                <div className="infra-card-title">Genesys Stat Server (실시간 모니터링)</div>
                 <div className="infra-card-sub mono">{ssPrimaryHost}:{ssPrimaryPort}</div>
               </div>
               <span className={`pill ${ssHealth?.connected ? 'ok' : 'warn'}`}>
@@ -761,7 +761,7 @@ export const AdminInfraPage: React.FC = () => {
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Activity size={16} style={{ color: 'var(--oxe)' }} />
-                <span style={{ fontWeight: 700, fontSize: 14 }}>Genesys Stat Server (실시간 CCP) 설정</span>
+                <span style={{ fontWeight: 700, fontSize: 14 }}>Genesys Stat Server (실시간 모니터링) 설정</span>
                 <span className={`pill ${ssHealth?.connected ? 'ok' : 'warn'}`}>
                   <span className="dot" />
                   {ssHealth?.connected
