@@ -399,7 +399,7 @@ export const AdminInfraPage: React.FC = () => {
       </div>
 
       {/* Card Gallery Overview (Click any item to configure in popup) */}
-      <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
+      <div className="portal-page-viewport is-scroll">
         <div className="infra-gallery-grid">
           {/* Card 1: Genesys Config Server */}
           <div

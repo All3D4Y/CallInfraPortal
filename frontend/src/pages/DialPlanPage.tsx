@@ -766,19 +766,21 @@ export const DialPlanPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Unified Compact Bar: 3 Tabs | Tab Filters | Search (moved here) | Edit-Only Tools */}
-      <div
-        className="card"
-        style={{
-          margin: '8px 12px',
-          padding: '7px 10px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
+      {/* Unified Content Column matching Lookup results framing */}
+      <div className="portal-page-viewport is-fixed">
+        <div className="portal-page-shell is-fill" style={{ gap: 10 }}>
+          {/* Unified Compact Bar: 3 Tabs | Tab Filters | Search (moved here) | Edit-Only Tools */}
+          <div
+            className="card"
+            style={{
+              padding: '7px 10px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <SegmentedTabs
             value={subTab}
@@ -941,7 +943,7 @@ export const DialPlanPage: React.FC<Props> = ({
       </div>
 
       {/* Main Workspace */}
-      <div style={{ flex: 1, minHeight: 0, minWidth: 0, margin: '0 12px 12px', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         {loading || !db ? (
           <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
             선번장 데이터베이스 불러오는 중...
@@ -953,7 +955,7 @@ export const DialPlanPage: React.FC<Props> = ({
             className={`table-wrap is-fit tab-panel-enter${modeAnim ? ' mode-panel-flash' : ''}`}
             style={{ minWidth: 0 }}
           >
-            <table className="data-table centered">
+            <table className="data-table centered dp-master-table">
               <thead>
                 <tr>
                   <th style={{ width: 32 }}></th>
@@ -985,15 +987,15 @@ export const DialPlanPage: React.FC<Props> = ({
                       </button>
                     </div>
                   </th>
-                  <th style={{ textAlign: 'left' }}>프로젝트 (센터명)</th>
-                  <th style={{ textAlign: 'left' }}>세부업무</th>
+                  <th className="dp-col-project" style={{ textAlign: 'left' }}>프로젝트 (센터명)</th>
+                  <th className="dp-col-subtask" style={{ textAlign: 'left' }}>세부업무</th>
                   <th>대표번호</th>
                   <th>Entity NO</th>
                   <th>Agent PG</th>
                   <th>Phone 내선</th>
                   <th>Login-ID</th>
                   <th>라인</th>
-                  <th>Config 연동</th>
+                  <th className="dp-col-config">Config 연동</th>
                   <th>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <span>AP</span>
@@ -1021,6 +1023,10 @@ export const DialPlanPage: React.FC<Props> = ({
                   filteredCenters.map((c) => {
                     const isExp = Boolean(expandedIds[c.id]);
                     const lines = c.lines || [];
+                    const subTaskSummary = summarizeField(lines, 'subTask');
+                    const subTaskTooltip = Array.from(
+                      new Set(lines.map((l) => (l.subTask || '').trim()).filter(Boolean))
+                    ).join(', ');
                     const mainNum = summarizeNumericField(lines, 'mainNumber');
                     const entityNum = summarizeNumericField(lines, 'entityNo');
                     const agentPgNum = summarizeNumericField(lines, 'agentPg');
@@ -1040,19 +1046,23 @@ export const DialPlanPage: React.FC<Props> = ({
                           <td>{isExp ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
                           <td>{statusBadge(c.status)}</td>
                           <td>{c.location || '-'}</td>
-                          <td style={{ fontWeight: 700, textAlign: 'left' }}>{c.project}</td>
-                          <td style={{ textAlign: 'left' }}>{summarizeField(lines, 'subTask')}</td>
+                          <td className="dp-col-project" style={{ fontWeight: 700, textAlign: 'left' }} title={c.project}>
+                            <div className="dp-cell-truncate">{c.project}</div>
+                          </td>
+                          <td className="dp-col-subtask" style={{ textAlign: 'left' }} title={subTaskTooltip || undefined}>
+                            <div className="dp-cell-truncate">{subTaskSummary}</div>
+                          </td>
                           <td className="mono" title={mainNum.tooltip}>{mainNum.text}</td>
                           <td className="mono" title={entityNum.tooltip}>{entityNum.text}</td>
                           <td className="mono" title={agentPgNum.tooltip}>{agentPgNum.text}</td>
                           <td className="mono" title={phoneExtNum.tooltip}>{phoneExtNum.text}</td>
                           <td className="mono" title={loginIdNum.tooltip}>{loginIdNum.text}</td>
                           <td className="mono">{lines.length}</td>
-                          <td>
+                          <td className="dp-col-config" title={c.cmCustomerName || '미연결'}>
                             {c.cmCustomerName ? (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
-                                <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--oxe)' }} />
-                                {c.cmCustomerName}
+                              <span className="dp-config-badge">
+                                <span className="dp-config-dot" />
+                                <span className="dp-cell-truncate">{c.cmCustomerName}</span>
                               </span>
                             ) : (
                               <span style={{ color: 'var(--muted)' }}>미연결</span>
@@ -1696,6 +1706,8 @@ export const DialPlanPage: React.FC<Props> = ({
             </div>
           </div>
         )}
+      </div>
+        </div>
       </div>
 
       {/* Excel-Style Column AutoFilter Popover (상태 / 위치 / AP) */}

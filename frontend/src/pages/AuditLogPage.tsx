@@ -108,8 +108,9 @@ export const AuditLogPage: React.FC = () => {
         </button>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
-        <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+      <div className="portal-page-viewport is-fixed">
+        <div className="portal-page-shell is-fill" style={{ gap: 10 }}>
+          <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <input
             className="input sm"
             style={{ width: 120 }}
@@ -270,6 +271,7 @@ export const AuditLogPage: React.FC = () => {
               <ChevronsRight size={13} />
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

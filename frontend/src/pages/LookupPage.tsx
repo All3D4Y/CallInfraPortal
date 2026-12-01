@@ -499,8 +499,9 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
         </div>
       ) : (
         /* CENTER AUDIT */
-        <div key="audit" className="tab-panel-enter" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
-          <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div key="audit" className="portal-page-viewport is-fixed tab-panel-enter">
+          <div className="portal-page-shell is-fill" style={{ gap: 10 }}>
+            <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, fontSize: 12 }}>감사 대상</span>
               <select className="select sm" style={{ width: 200 }} value={auditCustomer} onChange={(e) => setAuditCustomer(e.target.value)}>
@@ -624,6 +625,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                 </tbody>
               </table>
             )}
+          </div>
           </div>
         </div>
       )}

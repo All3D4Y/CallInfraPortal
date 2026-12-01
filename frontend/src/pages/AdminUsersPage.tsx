@@ -532,8 +532,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         <div className="person-sub-header-right" aria-hidden="true" />
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflow: subTab === 'users' ? 'hidden' : 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {subTab === 'users' ? (
+      <div className={`portal-page-viewport ${subTab === 'users' ? 'is-fixed' : 'is-scroll'}`}>
+        <div className={`portal-page-shell ${subTab === 'users' ? 'is-fill' : ''}`}>
+          {subTab === 'users' ? (
           <div key="users" className="card is-fit tab-panel-enter">
             <div className="block-header">
               <div className="block-title-group">
@@ -764,6 +765,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             />
           </div>
         )}
+        </div>
       </div>
 
       {/* Modal 1: Progressive Disclosure Account Creation Wizard */}

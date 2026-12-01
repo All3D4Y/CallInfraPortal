@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, BarChart3, GitCompare, Monitor, PictureInPicture2, Pin, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, GitCompare, Pin, RefreshCw, Sparkles } from 'lucide-react';
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -48,6 +48,32 @@ function copyStylesAndTheme(srcDoc: Document, dstDoc: Document) {
   dstDoc.body.style.height = '100vh';
   dstDoc.body.style.overflow = 'hidden';
 }
+
+const MonitorSidebarIcon: React.FC = () => (
+  <svg
+    width="38"
+    height="38"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="2.9" y="3.9" width="5.6" height="12.2" rx="1.1" fill="currentColor" opacity="0.18" stroke="none" />
+    <rect x="2" y="3" width="20" height="14" rx="2.2" />
+    <line x1="8.6" y1="3.2" x2="8.6" y2="16.8" />
+    <line x1="4.5" y1="6.8" x2="6.6" y2="6.8" />
+    <line x1="4.5" y1="9.8" x2="6.6" y2="9.8" />
+    <line x1="4.5" y1="12.8" x2="6.6" y2="12.8" />
+    <rect x="11.2" y="6.3" width="8.2" height="3.3" rx="0.8" fill="currentColor" opacity="0.1" />
+    <line x1="11.2" y1="12.6" x2="15.4" y2="12.6" />
+    <line x1="17.2" y1="12.6" x2="19.4" y2="12.6" />
+    <line x1="12" y1="17" x2="12" y2="21" />
+    <line x1="8" y1="21" x2="16" y2="21" />
+  </svg>
+);
 
 export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 }) => {
   const { user } = useAuth();
@@ -323,9 +349,16 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
           <div className="ccp-entry-actions">
             <button type="button" className="ccp-entry-btn is-detail" onClick={handleOpenDetail}>
               <div className="ccp-entry-icon">
-                <Monitor size={38} strokeWidth={1.9} />
+                <MonitorSidebarIcon />
               </div>
-              <span className="ccp-entry-label">상세보기</span>
+              <div className="ccp-entry-copy">
+                <span className="ccp-entry-label">상세보기</span>
+                <span className="ccp-entry-sub">센터별 큐 · 상담사 실시간 현황</span>
+              </div>
+              <span className="ccp-entry-pill">
+                <span>대시보드 열기</span>
+                <ArrowRight size={13} />
+              </span>
             </button>
 
             <button
@@ -334,9 +367,16 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
               onClick={handleLaunchWidgetFromLanding}
             >
               <div className="ccp-entry-icon">
-                <PictureInPicture2 size={38} strokeWidth={1.9} />
+                <Pin size={34} strokeWidth={2} className="ccp-entry-pin-svg" />
               </div>
-              <span className="ccp-entry-label">위젯실행</span>
+              <div className="ccp-entry-copy">
+                <span className="ccp-entry-label">위젯실행</span>
+                <span className="ccp-entry-sub">화면 위 고정(Always-on-Top) 뷰</span>
+              </div>
+              <span className="ccp-entry-pill">
+                <span>위젯 띄우기</span>
+                <ArrowRight size={13} />
+              </span>
             </button>
           </div>
         </div>

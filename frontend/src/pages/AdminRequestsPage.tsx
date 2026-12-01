@@ -354,8 +354,9 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* 1. Pending Requests */}
+      <div className="portal-page-viewport is-scroll">
+        <div className="portal-page-shell">
+          {/* 1. Pending Requests */}
         <div className="card">
           <div className="block-header">
             <div className="block-title-group">
@@ -680,6 +681,7 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       </div>
 

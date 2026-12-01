@@ -463,11 +463,12 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
           {canRestore ? (
             <button
               type="button"
-              className="btn sm primary"
+              className="snap-save-cta"
               disabled={busy}
               onClick={() => setSaveModalOpen(true)}
             >
-              <Camera size={13} /> + 새 스냅샷 저장
+              <Camera size={14} strokeWidth={2.2} />
+              <span>새 스냅샷 저장</span>
             </button>
           ) : (
             <span className="pill warn">조회 · Diff 전용 권한 (캡처/삭제/복원 잠금)</span>
@@ -479,6 +480,13 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
       <div className={`snap-workspace ${diffResp ? 'is-compared' : ''}`}>
         <div className="snap-top-spacer" />
 
+        <div className="snap-hero-header">
+          <h2 className="snap-hero-title">스냅샷 비교 · 복구</h2>
+          <p className="snap-hero-sub">
+            저장된 스냅샷 {snapshots.length}개 · 기준과 비교 대상을 선택해 변경 이력을 비교하고 항목별로 복구합니다
+          </p>
+        </div>
+
         <div className="snap-compare-dock">
           <button
             type="button"
@@ -487,7 +495,7 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
             title="클릭하여 기준 스냅샷 선택 · 관리"
           >
             <div className="snap-source-icon-box">
-              <Camera size={20} />
+              <Camera size={21} strokeWidth={2} />
             </div>
             <div className="snap-source-text">
               <div className="snap-source-tag">기준 스냅샷 (Left · 복구 원본)</div>
@@ -500,13 +508,14 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
                   : `저장된 스냅샷 ${snapshots.length}개`}
               </div>
             </div>
+            <ChevronDown size={15} className="snap-source-caret" />
           </button>
 
           <div className="snap-vs-cluster">
             <span className="snap-vs-badge">VS</span>
             <button
               type="button"
-              className="btn xs"
+              className="snap-swap-btn"
               disabled={!leftId || !rightId || rightId === '__LIVE__'}
               onClick={handleSwapSources}
               title="Left / Right 맞바꾸기 (저장된 스냅샷 간 비교 시)"
@@ -522,10 +531,13 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
             title="클릭하여 비교 대상 선택"
           >
             <div className="snap-source-icon-box is-right">
-              {rightId === '__LIVE__' ? <Radio size={20} /> : <Camera size={20} />}
+              {rightId === '__LIVE__' ? <Radio size={21} strokeWidth={2} /> : <Camera size={21} strokeWidth={2} />}
             </div>
             <div className="snap-source-text">
-              <div className="snap-source-tag">비교 대상 (Right)</div>
+              <div className="snap-source-tag">
+                {rightId === '__LIVE__' && <span className="snap-live-dot" />}
+                <span>비교 대상 (Right){rightId === '__LIVE__' ? ' · LIVE' : ''}</span>
+              </div>
               <div className="snap-source-name">
                 {rightId === '__LIVE__'
                   ? '실시간 Config (__LIVE__)'
@@ -539,6 +551,7 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
                     : ''}
               </div>
             </div>
+            <ChevronDown size={15} className="snap-source-caret" />
           </button>
 
           <button
@@ -547,7 +560,9 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
             disabled={busy || !leftId || !rightId}
             onClick={handleDiff}
           >
-            {busy ? <Loader2 size={18} className="spin" /> : <GitCompare size={18} />}
+            <span className="snap-compare-go-icon">
+              {busy ? <Loader2 size={18} className="spin" /> : <GitCompare size={18} />}
+            </span>
             <span>{busy ? '비교 중...' : '차이 비교'}</span>
           </button>
         </div>
