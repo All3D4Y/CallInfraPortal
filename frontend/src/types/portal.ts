@@ -17,6 +17,11 @@ export interface UserInfo {
   username: string;
   displayName: string;
   role: 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER' | string;
+  affiliationMajorId?: string;
+  affiliationMajorName?: string;
+  affiliationSubId?: string;
+  affiliationSubName?: string;
+  centerScoped?: boolean;
   isActive: boolean;
   assignedCustomers?: string[];
   restrictToAssigned?: boolean;
@@ -1091,9 +1096,28 @@ export interface RbacPermissionRowDto {
   viewer: boolean;
 }
 
+export interface AffiliationSubDto {
+  id: string;
+  name: string;
+  description: string;
+  centerScoped: boolean;
+  permissions: Record<string, boolean>;
+}
+
+export interface AffiliationMajorDto {
+  id: string;
+  name: string;
+  subs: AffiliationSubDto[];
+}
+
 export interface MyPermissionsResponse {
   username: string;
   role: string;
+  affiliationMajorId?: string;
+  affiliationMajorName?: string;
+  affiliationSubId?: string;
+  affiliationSubName?: string;
+  centerScoped?: boolean;
   allowAgentGroup?: boolean;
   permissions: Record<string, boolean>;
 }
@@ -1123,6 +1147,9 @@ export interface TempGrantUserOptionDto {
   username: string;
   displayName: string;
   role: string;
+  affiliationMajorName?: string;
+  affiliationSubName?: string;
+  centerScoped?: boolean;
   isActive: boolean;
   assignedCustomers: string[];
   restrictToAssigned: boolean;

@@ -4403,6 +4403,60 @@ td.is-dirty-cell .input {
   }
 }
 
+/* Affiliation Management Tree + Editor */
+.aff-grid-2 {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.35fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.aff-major-group {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aff-major-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aff-sub-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.aff-sub-item:hover {
+  border-color: var(--primary);
+}
+
+.aff-sub-item.is-selected {
+  border-color: var(--primary);
+  background: var(--chip-bg);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+@media (max-width: 1020px) {
+  .aff-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* CCP 3-Zone Header & Tactile Widget CTA */
 .sub-header.ccp-sub-header {
   display: grid;

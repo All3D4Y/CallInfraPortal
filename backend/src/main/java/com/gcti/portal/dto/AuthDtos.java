@@ -28,6 +28,11 @@ public class AuthDtos {
         public String username;
         public String displayName;
         public String role;
+        public String affiliationMajorId = "";
+        public String affiliationMajorName = "";
+        public String affiliationSubId = "";
+        public String affiliationSubName = "";
+        public boolean centerScoped;
         public boolean isActive;
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
@@ -63,6 +68,8 @@ public class AuthDtos {
         public String password;
         public String displayName;
         public String role = "OPERATOR";
+        public String affiliationMajorId;
+        public String affiliationSubId;
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
         public Boolean allowAgentGroup;
@@ -73,6 +80,8 @@ public class AuthDtos {
         public String username;
         public String displayName;
         public String role;
+        public String affiliationMajorId;
+        public String affiliationSubId;
         public Boolean isActive;
         public String resetPassword;
         public Boolean resetToInitial;

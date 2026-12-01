@@ -1,5 +1,6 @@
 package com.gcti.portal.controller;
 
+import com.gcti.portal.dto.RbacDtos.AffiliationMajorDto;
 import com.gcti.portal.dto.RbacDtos.MyPermissionsResponse;
 import com.gcti.portal.dto.RbacDtos.RbacPermissionRowDto;
 import com.gcti.portal.dto.RbacDtos.UnusedResourceConnectorsResponse;
@@ -38,6 +39,18 @@ public class RbacPrefsController {
     public List<RbacPermissionRowDto> saveMatrix(@RequestBody List<RbacPermissionRowDto> rows) {
         rbacService.requirePermission("admin.users");
         return rbacService.saveMatrix(rows);
+    }
+
+    @GetMapping("/admin/affiliations")
+    public List<AffiliationMajorDto> getAffiliations() {
+        rbacService.requirePermission("admin.users");
+        return rbacService.getAffiliations();
+    }
+
+    @PutMapping("/admin/affiliations")
+    public List<AffiliationMajorDto> saveAffiliations(@RequestBody List<AffiliationMajorDto> catalog) {
+        rbacService.requirePermission("admin.users");
+        return rbacService.saveAffiliations(catalog);
     }
 
     @GetMapping("/preferences/me")

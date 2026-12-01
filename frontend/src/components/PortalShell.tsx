@@ -92,7 +92,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     items: [
       { id: 'admin-requests', label: '임시 권한 요청', icon: KeyRound, permKey: 'person.temp_grant' },
       { id: 'audit', label: '감사 로그', icon: ScrollText, permKey: 'audit' },
-      { id: 'admin-users', label: '계정 · 권한 관리', icon: ShieldCheck, permKey: 'admin.users', adminOnly: true },
+      { id: 'admin-users', label: '계정 · 소속 관리', icon: ShieldCheck, permKey: 'admin.users', adminOnly: true },
       { id: 'admin-infra', label: '연결 관리', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
     ],
   },
@@ -468,10 +468,17 @@ export const PortalShell: React.FC = () => {
                         {user?.displayName || user?.username} ({user?.username})
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                        권한: {user?.role}
-                        {user?.assignedCustomers?.length
-                          ? ` · 담당: ${user.assignedCustomers.join(', ')}`
-                          : ''}
+                        {user?.username === 'admin' || user?.role === 'ADMIN'
+                          ? '시스템 관리자 (슈퍼계정)'
+                          : `소속: ${
+                              user?.affiliationMajorName && user?.affiliationSubName
+                                ? `${user.affiliationMajorName} · ${user.affiliationSubName}`
+                                : user?.role || '미지정'
+                            }${
+                              user?.centerScoped && user?.assignedCustomers?.length
+                                ? ` · 담당: ${user.assignedCustomers.join(', ')}`
+                                : ''
+                            }`}
                       </div>
                     </div>
 

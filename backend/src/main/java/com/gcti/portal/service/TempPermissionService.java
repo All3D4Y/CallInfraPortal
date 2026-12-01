@@ -270,6 +270,9 @@ public class TempPermissionService {
             opt.username = u.username;
             opt.displayName = u.displayName;
             opt.role = u.role;
+            opt.affiliationMajorName = u.affiliationMajorName;
+            opt.affiliationSubName = u.affiliationSubName;
+            opt.centerScoped = u.centerScoped;
             opt.isActive = u.isActive;
             opt.assignedCustomers = u.assignedCustomers != null ? new ArrayList<>(u.assignedCustomers) : Collections.emptyList();
             opt.restrictToAssigned = u.restrictToAssigned;

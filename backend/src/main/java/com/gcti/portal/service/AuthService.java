@@ -11,6 +11,7 @@ import com.gcti.portal.dto.AuthDtos.LoginRequest;
 import com.gcti.portal.dto.AuthDtos.LoginResponse;
 import com.gcti.portal.dto.AuthDtos.UpdateUserRequest;
 import com.gcti.portal.dto.AuthDtos.UserInfoDto;
+import com.gcti.portal.service.RbacAndPrefsService.ResolvedAffiliation;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -32,8 +33,9 @@ public class AuthService {
 
     private static final String INITIAL_PASSWORD_MARKER = "__INITIAL_PASSWORD_PENDING__";
     private static final String USER_SELECT_COLS =
-            "SELECT id, username, %s AS password_hash, display_name, role, is_active, assigned_customers::text, "
-            + "restrict_to_assigned, allow_agent_group, permission_overrides::text, must_change_password, deleted_at, delete_scheduled_at, deleted_by, "
+            "SELECT id, username, %s AS password_hash, display_name, role, affiliation_major_id, affiliation_sub_id, "
+            + "is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, permission_overrides::text, "
+            + "must_change_password, deleted_at, delete_scheduled_at, deleted_by, "
             + "CASE WHEN deleted_at IS NOT NULL AND delete_scheduled_at IS NOT NULL "
             + "THEN GREATEST(0, EXTRACT(EPOCH FROM (delete_scheduled_at - NOW()))::BIGINT) ELSE 0 END AS remaining_delete_seconds, "
             + "last_login_at, created_at FROM users ";
@@ -42,6 +44,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtProvider;
     private final AuditService auditService;
+    private final RbacAndPrefsService rbacService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public static class UserScope {
@@ -74,11 +77,13 @@ public class AuthService {
             JdbcTemplate jdbc,
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtProvider,
-            AuditService auditService) {
+            AuditService auditService,
+            RbacAndPrefsService rbacService) {
         this.jdbc = jdbc;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
         this.auditService = auditService;
+        this.rbacService = rbacService;
     }
 
     @Scheduled(fixedDelay = 300_000)
@@ -258,10 +263,20 @@ public class AuthService {
             sc.allowAgentGroup = false;
             return sc;
         }
-        sc.role = row.role != null ? row.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
+        ResolvedAffiliation aff = rbacService.resolveAffiliationForUser(
+                row.username, row.role, row.affiliationMajorId, row.affiliationSubId);
+        if (aff.superAdmin) {
+            sc.role = "ADMIN";
+            sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
+            sc.allowAgentGroup = true;
+            sc.restrictToAssigned = false;
+            return sc;
+        }
+        boolean centerScoped = aff.sub != null && aff.sub.centerScoped;
+        sc.role = RbacAndPrefsService.deriveCompatRole(aff.sub);
         sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
         sc.allowAgentGroup = row.allowAgentGroup;
-        sc.restrictToAssigned = "STAFF".equals(sc.role) || (!"ADMIN".equals(sc.role) && !"OPERATOR".equals(sc.role) && row.restrictToAssigned);
+        sc.restrictToAssigned = centerScoped;
         return sc;
     }
 
@@ -307,12 +322,29 @@ public class AuthService {
         if (cnt != null && cnt > 0) {
             throw new IllegalStateException("이미 존재하는 사용자 ID입니다: " + uname);
         }
-        String role = normalizeRole(isBlank(req.role) ? "OPERATOR" : req.role);
-        boolean isStaffOrLower = "STAFF".equals(role) || "VIEWER".equals(role);
-        String assignedJson = isStaffOrLower ? toJsonList(req.assignedCustomers) : "[]";
-        boolean restrict = "STAFF".equals(role) || ("VIEWER".equals(role) && Boolean.TRUE.equals(req.restrictToAssigned));
-        Map<String, Boolean> overrides = sanitizeOverrides(req.permissionOverrides, role);
-        boolean allowAg = "STAFF".equals(role) && (overrides.containsKey("agentgroup.manage")
+        if ("ADMIN".equalsIgnoreCase(req.role) && isBlank(req.affiliationSubId)) {
+            throw new IllegalArgumentException("슈퍼계정(admin)은 추가 생성할 수 없습니다. 소속을 선택해 주세요.");
+        }
+        ResolvedAffiliation aff;
+        if (!isBlank(req.affiliationSubId)) {
+            aff = rbacService.resolveSubById(req.affiliationSubId);
+            if (aff == null || aff.sub == null) {
+                throw new IllegalArgumentException("선택한 소속을 찾을 수 없습니다.");
+            }
+        } else {
+            String fallbackSub = "STAFF".equalsIgnoreCase(req.role)
+                    ? "manager"
+                    : "VIEWER".equalsIgnoreCase(req.role)
+                            ? "etc_default"
+                            : "ds_support";
+            aff = rbacService.resolveAffiliationForUser(uname, isBlank(req.role) ? "OPERATOR" : req.role, "", fallbackSub);
+        }
+
+        boolean centerScoped = aff.sub != null && aff.sub.centerScoped;
+        String role = RbacAndPrefsService.deriveCompatRole(aff.sub);
+        String assignedJson = centerScoped ? toJsonList(req.assignedCustomers) : "[]";
+        Map<String, Boolean> overrides = sanitizeOverrides(req.permissionOverrides, uname, role, centerScoped);
+        boolean allowAg = centerScoped && (overrides.containsKey("agentgroup.manage")
                 ? Boolean.TRUE.equals(overrides.get("agentgroup.manage"))
                 : Boolean.TRUE.equals(req.allowAgentGroup));
 
@@ -321,13 +353,13 @@ public class AuthService {
                 : passwordEncoder.encode(req.password.trim());
 
         jdbc.update(
-                "INSERT INTO users (username, password_hash, display_name, role, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, permission_overrides, must_change_password) "
-                + "VALUES (?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, ?::jsonb, TRUE)",
-                uname, hash, dname, role, assignedJson, restrict, allowAg, toJsonOverrides(overrides));
+                "INSERT INTO users (username, password_hash, display_name, role, affiliation_major_id, affiliation_sub_id, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, permission_overrides, must_change_password) "
+                + "VALUES (?, ?, ?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, ?::jsonb, TRUE)",
+                uname, hash, dname, role, aff.majorId, aff.sub != null ? aff.sub.id : "", assignedJson, centerScoped, allowAg, toJsonOverrides(overrides));
         auditService.recordSimple("CREATE", "Auth", "User", uname, "", "",
-                "계정 생성 role=" + role
-                        + (isStaffOrLower && req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
-                        + ("STAFF".equals(role) ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : "")
+                "계정 생성 소속=" + aff.majorName + "/" + (aff.sub != null ? aff.sub.name : "")
+                        + (centerScoped && req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
+                        + (centerScoped ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : "")
                         + (!overrides.isEmpty() ? " 개별권한=" + overrides.size() + "건" : ""));
         return getUserInfo(uname);
     }
@@ -344,6 +376,8 @@ public class AuthService {
         }
         String uname = existing.username;
         String effectiveRole = existing.role != null ? existing.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
+        ResolvedAffiliation effectiveAff = rbacService.resolveAffiliationForUser(
+                uname, effectiveRole, existing.affiliationMajorId, existing.affiliationSubId);
 
         if (req.username != null && !req.username.trim().isEmpty()) {
             String nextUname = req.username.trim();
@@ -377,30 +411,43 @@ public class AuthService {
             }
             jdbc.update("UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?", dname, id);
         }
-        if (req.role != null && !req.role.trim().isEmpty()) {
-            String nextRole = normalizeRole(req.role);
-            if ("admin".equalsIgnoreCase(uname) && !"ADMIN".equals(nextRole)) {
-                throw new IllegalArgumentException("기본 admin 계정의 권한은 변경할 수 없습니다.");
+
+        if (!isBlank(req.affiliationSubId)) {
+            if ("admin".equalsIgnoreCase(uname)) {
+                throw new IllegalArgumentException("기본 admin 계정은 슈퍼계정으로 유지됩니다.");
             }
-            effectiveRole = nextRole;
-            jdbc.update("UPDATE users SET role = ?, updated_at = NOW() WHERE id = ?", nextRole, id);
-            if ("ADMIN".equals(nextRole) || "OPERATOR".equals(nextRole)) {
+            ResolvedAffiliation nextAff = rbacService.resolveSubById(req.affiliationSubId);
+            if (nextAff == null || nextAff.sub == null) {
+                throw new IllegalArgumentException("선택한 소속을 찾을 수 없습니다.");
+            }
+            effectiveAff = nextAff;
+            effectiveRole = RbacAndPrefsService.deriveCompatRole(nextAff.sub);
+            jdbc.update(
+                    "UPDATE users SET affiliation_major_id = ?, affiliation_sub_id = ?, role = ?, restrict_to_assigned = ?, updated_at = NOW() WHERE id = ?",
+                    nextAff.majorId, nextAff.sub.id, effectiveRole, nextAff.sub.centerScoped, id);
+            if (!nextAff.sub.centerScoped) {
                 jdbc.update(
-                        "UPDATE users SET assigned_customers = '[]'::jsonb, restrict_to_assigned = FALSE, allow_agent_group = FALSE WHERE id = ?",
+                        "UPDATE users SET assigned_customers = '[]'::jsonb, allow_agent_group = FALSE WHERE id = ?",
                         id);
-                if ("ADMIN".equals(nextRole)) {
-                    jdbc.update("UPDATE users SET permission_overrides = '{}'::jsonb WHERE id = ?", id);
-                }
-            } else if ("STAFF".equals(nextRole)) {
-                jdbc.update("UPDATE users SET restrict_to_assigned = TRUE WHERE id = ?", id);
             }
-            if (!"OPERATOR".equals(nextRole) && existing.permissionOverrides.containsKey("person.temp_grant")) {
-                Map<String, Boolean> cleaned = sanitizeOverrides(existing.permissionOverrides, effectiveRole);
+            if (nextAff.sub.centerScoped && existing.permissionOverrides.containsKey("person.temp_grant")) {
+                Map<String, Boolean> cleaned = sanitizeOverrides(existing.permissionOverrides, uname, effectiveRole, true);
                 jdbc.update("UPDATE users SET permission_overrides = ?::jsonb, updated_at = NOW() WHERE id = ?",
                         toJsonOverrides(cleaned), id);
                 existing.permissionOverrides = cleaned;
             }
+        } else if (req.role != null && !req.role.trim().isEmpty()) {
+            String nextRole = normalizeRole(req.role);
+            if ("admin".equalsIgnoreCase(uname) && !"ADMIN".equals(nextRole)) {
+                throw new IllegalArgumentException("기본 admin 계정의 권한은 변경할 수 없습니다.");
+            }
+            if (!"admin".equalsIgnoreCase(uname) && "ADMIN".equals(nextRole)) {
+                throw new IllegalArgumentException("슈퍼계정(admin)은 추가 지정할 수 없습니다. 소속을 선택하세요.");
+            }
+            effectiveRole = nextRole;
+            jdbc.update("UPDATE users SET role = ?, updated_at = NOW() WHERE id = ?", nextRole, id);
         }
+
         if (req.isActive != null) {
             if ("admin".equalsIgnoreCase(uname) && !req.isActive) {
                 throw new IllegalArgumentException("기본 admin 계정은 비활성화할 수 없습니다.");
@@ -416,17 +463,14 @@ public class AuthService {
                     "UPDATE users SET password_hash = ?, must_change_password = TRUE, updated_at = NOW() WHERE id = ?",
                     passwordEncoder.encode(req.resetPassword.trim()), id);
         }
-        boolean isStaffOrLower = "STAFF".equals(effectiveRole) || "VIEWER".equals(effectiveRole);
-        if (req.assignedCustomers != null && isStaffOrLower) {
+
+        boolean isCenterScoped = !effectiveAff.superAdmin && effectiveAff.sub != null && effectiveAff.sub.centerScoped;
+        if (req.assignedCustomers != null && isCenterScoped) {
             jdbc.update("UPDATE users SET assigned_customers = ?::jsonb, updated_at = NOW() WHERE id = ?",
                     toJsonList(req.assignedCustomers), id);
         }
-        if (req.restrictToAssigned != null && isStaffOrLower) {
-            boolean restrict = "STAFF".equals(effectiveRole) || Boolean.TRUE.equals(req.restrictToAssigned);
-            jdbc.update("UPDATE users SET restrict_to_assigned = ?, updated_at = NOW() WHERE id = ?", restrict, id);
-        }
-        if (req.allowAgentGroup != null) {
-            boolean allowAg = "STAFF".equals(effectiveRole) && Boolean.TRUE.equals(req.allowAgentGroup);
+        if (req.allowAgentGroup != null && isCenterScoped) {
+            boolean allowAg = Boolean.TRUE.equals(req.allowAgentGroup);
             jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
             if (existing.permissionOverrides.containsKey("agentgroup.manage")) {
                 Map<String, Boolean> cleaned = new LinkedHashMap<>(existing.permissionOverrides);
@@ -439,16 +483,19 @@ public class AuthService {
             if ("admin".equalsIgnoreCase(uname)) {
                 throw new IllegalArgumentException("기본 admin 계정의 권한은 제한할 수 없습니다.");
             }
-            Map<String, Boolean> cleanOverrides = sanitizeOverrides(req.permissionOverrides, effectiveRole);
+            Map<String, Boolean> cleanOverrides = sanitizeOverrides(req.permissionOverrides, uname, effectiveRole, isCenterScoped);
             jdbc.update("UPDATE users SET permission_overrides = ?::jsonb, updated_at = NOW() WHERE id = ?",
                     toJsonOverrides(cleanOverrides), id);
-            if ("STAFF".equals(effectiveRole)) {
+            if (isCenterScoped && cleanOverrides.containsKey("agentgroup.manage")) {
                 boolean allowAg = Boolean.TRUE.equals(cleanOverrides.get("agentgroup.manage"));
                 jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
+            } else if (isCenterScoped) {
+                jdbc.update("UPDATE users SET allow_agent_group = FALSE WHERE id = ?", id);
             }
         }
         auditService.recordSimple("UPDATE", "Auth", "User", uname, "", "",
                 "계정 정보 수정"
+                        + (!isBlank(req.affiliationSubId) ? " (소속=" + effectiveAff.majorName + "/" + effectiveAff.sub.name + ")" : "")
                         + (req.allowAgentGroup != null ? " (AgentGroup배정=" + (Boolean.TRUE.equals(req.allowAgentGroup) ? "ON" : "OFF") + ")" : "")
                         + (req.permissionOverrides != null ? " (개별 세부권한=" + req.permissionOverrides.size() + "건)" : "")
                         + (Boolean.TRUE.equals(req.resetToInitial) || (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) ? " (비밀번호 초기화)" : ""));
@@ -544,6 +591,8 @@ public class AuthService {
         u.passwordHash = rs.getString("password_hash");
         u.displayName = rs.getString("display_name");
         u.role = rs.getString("role");
+        u.affiliationMajorId = rs.getString("affiliation_major_id");
+        u.affiliationSubId = rs.getString("affiliation_sub_id");
         u.isActive = rs.getBoolean("is_active");
         u.assignedCustomers = parseJsonList(rs.getString("assigned_customers"));
         u.restrictToAssigned = rs.getBoolean("restrict_to_assigned");
@@ -576,14 +625,15 @@ public class AuthService {
         return out;
     }
 
-    private static Map<String, Boolean> sanitizeOverrides(Map<String, Boolean> input, String role) {
+    private static Map<String, Boolean> sanitizeOverrides(
+            Map<String, Boolean> input, String username, String role, boolean centerScoped) {
         Map<String, Boolean> clean = new LinkedHashMap<>();
-        if (input == null || "ADMIN".equalsIgnoreCase(role)) return clean;
+        if (input == null || "admin".equalsIgnoreCase(username) || "ADMIN".equalsIgnoreCase(role)) return clean;
         for (Map.Entry<String, Boolean> e : input.entrySet()) {
             String key = e.getKey() != null ? e.getKey().trim() : "";
             Boolean val = e.getValue();
             if (key.isEmpty() || val == null || key.startsWith("admin.")) continue;
-            if ("person.temp_grant".equals(key) && !"OPERATOR".equalsIgnoreCase(role)) continue;
+            if ("person.temp_grant".equals(key) && centerScoped) continue;
             clean.put(key, val);
         }
         return clean;
@@ -623,16 +673,23 @@ public class AuthService {
         }
     }
 
-    private static UserInfoDto toDto(UserRow u) {
+    private UserInfoDto toDto(UserRow u) {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        ResolvedAffiliation aff = rbacService.resolveAffiliationForUser(
+                u.username, u.role, u.affiliationMajorId, u.affiliationSubId);
         UserInfoDto d = new UserInfoDto();
         d.id = u.id;
         d.username = u.username;
         d.displayName = u.displayName;
-        d.role = u.role;
+        d.role = aff.superAdmin ? "ADMIN" : RbacAndPrefsService.deriveCompatRole(aff.sub);
+        d.affiliationMajorId = aff.majorId;
+        d.affiliationMajorName = aff.majorName;
+        d.affiliationSubId = aff.sub != null ? aff.sub.id : "";
+        d.affiliationSubName = aff.sub != null ? aff.sub.name : "";
+        d.centerScoped = !aff.superAdmin && aff.sub != null && aff.sub.centerScoped;
         d.isActive = u.isActive;
         d.assignedCustomers = u.assignedCustomers != null ? new ArrayList<>(u.assignedCustomers) : Collections.emptyList();
-        d.restrictToAssigned = "STAFF".equalsIgnoreCase(u.role) || u.restrictToAssigned;
+        d.restrictToAssigned = d.centerScoped;
         d.allowAgentGroup = u.allowAgentGroup;
         d.permissionOverrides = u.permissionOverrides != null ? new LinkedHashMap<>(u.permissionOverrides) : new LinkedHashMap<>();
         d.mustChangePassword = u.mustChangePassword;
@@ -653,6 +710,8 @@ public class AuthService {
         String passwordHash;
         String displayName;
         String role;
+        String affiliationMajorId = "";
+        String affiliationSubId = "";
         boolean isActive;
         List<String> assignedCustomers = new ArrayList<>();
         boolean restrictToAssigned;

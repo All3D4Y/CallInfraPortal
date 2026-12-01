@@ -1,4 +1,5 @@
 import {
+  AffiliationMajorDto,
   AuditLogPageResponse,
   BatchActionResponse,
   BatchCheckResponse,
@@ -181,7 +182,9 @@ export const api = {
     username: string;
     password?: string;
     displayName: string;
-    role: string;
+    role?: string;
+    affiliationMajorId?: string;
+    affiliationSubId?: string;
     assignedCustomers?: string[];
     restrictToAssigned?: boolean;
     allowAgentGroup?: boolean;
@@ -193,6 +196,8 @@ export const api = {
       username?: string;
       displayName?: string;
       role?: string;
+      affiliationMajorId?: string;
+      affiliationSubId?: string;
       isActive?: boolean;
       resetPassword?: string;
       resetToInitial?: boolean;
@@ -494,6 +499,12 @@ export const api = {
     requestJson<RbacPermissionRowDto[]>('/api/admin/rbac', {
       method: 'PUT',
       body: JSON.stringify(rows),
+    }),
+  getAffiliations: () => requestJson<AffiliationMajorDto[]>('/api/admin/affiliations'),
+  saveAffiliations: (catalog: AffiliationMajorDto[]) =>
+    requestJson<AffiliationMajorDto[]>('/api/admin/affiliations', {
+      method: 'PUT',
+      body: JSON.stringify(catalog),
     }),
   getMyPreferences: () => requestJson<Record<string, unknown>>('/api/preferences/me'),
   saveMyPreferences: (prefs: Record<string, unknown>) =>

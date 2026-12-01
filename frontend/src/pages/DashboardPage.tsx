@@ -207,7 +207,9 @@ export const DashboardPage: React.FC<Props> = ({
   }, [ccpSummary]);
 
   const managerCenter = useMemo(() => {
-    const assigned = user?.assignedCustomers?.[0] || prefs.ccpSelectedCustomer;
+    const assigned = user?.centerScoped
+      ? user?.assignedCustomers?.[0] || prefs.ccpSelectedCustomer
+      : prefs.ccpSelectedCustomer;
     if (assigned && ccpByCustomer.has(assigned)) return ccpByCustomer.get(assigned)!;
     return ccpSummary?.centers?.[0] || null;
   }, [user, prefs.ccpSelectedCustomer, ccpByCustomer, ccpSummary]);
@@ -232,13 +234,13 @@ export const DashboardPage: React.FC<Props> = ({
       case 'dialplan-status':
         return can('dialplan.read');
       case 'ccp-global':
-        return can('ccp') && !user?.restrictToAssigned && realRole !== 'STAFF';
+        return can('ccp') && !user?.centerScoped && !user?.restrictToAssigned && realRole !== 'STAFF';
       case 'ccp-center':
         return can('ccp');
       case 'kpi-overview':
         return realRole === 'ADMIN' || realRole === 'OPERATOR' || can('dialplan.read');
       case 'favorite-centers':
-        return (can('ccp') || can('lookup')) && realRole !== 'STAFF';
+        return (can('ccp') || can('lookup')) && !user?.centerScoped && realRole !== 'STAFF';
       case 'quick-actions':
         return true;
       default:
@@ -742,19 +744,19 @@ export const DashboardPage: React.FC<Props> = ({
           {isAdmin && (
             <select
               className="select sm"
-              style={{ width: 132, borderRadius: 999, paddingLeft: 12, fontWeight: 600 }}
+              style={{ width: 168, borderRadius: 999, paddingLeft: 12, fontWeight: 600 }}
               value={previewRole}
               onChange={(e) => {
                 const next = e.target.value as RoleKind;
                 setPreviewRole(next);
                 if (next !== 'ADMIN') setCustomizing(false);
               }}
-              title="대시보드 권한 뷰 전환"
+              title="대시보드 소속/역할 뷰 전환"
             >
-              <option value="ADMIN">ADMIN 뷰</option>
-              <option value="OPERATOR">OPERATOR 뷰</option>
-              <option value="STAFF">STAFF 뷰</option>
-              <option value="VIEWER">VIEWER 뷰</option>
+              <option value="ADMIN">관리자(슈퍼) 뷰</option>
+              <option value="OPERATOR">운영자(DS지원팀) 뷰</option>
+              <option value="STAFF">매니저(센터 담당) 뷰</option>
+              <option value="VIEWER">일반/협력사 뷰</option>
             </select>
           )}
           {onSavePrefs && (!isAdmin || previewRole === 'ADMIN') && (
@@ -777,7 +779,7 @@ export const DashboardPage: React.FC<Props> = ({
             <div>
               {showUnifiedSearch
                 ? '무엇을 조회하거나 관리할까요?'
-                : user?.assignedCustomers?.length
+                : user?.centerScoped && user?.assignedCustomers?.length
                   ? `${user.assignedCustomers[0]} 운영 현황입니다.`
                   : '오늘의 운영 현황을 확인해 보세요.'}
             </div>

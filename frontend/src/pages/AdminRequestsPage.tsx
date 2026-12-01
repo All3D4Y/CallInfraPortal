@@ -251,11 +251,14 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
 
   const openDirectGrantModal = () => {
     const users = data?.users || [];
-    const staffUsers = users.filter((u) => u.role === 'STAFF');
+    const staffUsers = users.filter((u) => u.centerScoped || u.role === 'STAFF');
     const firstUser: TempGrantUserOptionDto | undefined = staffUsers[0] || users[0];
     setDirectUsername(firstUser?.username || '');
+    const isScoped = Boolean(firstUser?.centerScoped || firstUser?.role === 'STAFF' || firstUser?.restrictToAssigned);
     const firstCust =
-      firstUser?.assignedCustomers?.[0] || (!firstUser?.restrictToAssigned ? data?.customers?.[0] : '') || '';
+      (isScoped ? firstUser?.assignedCustomers?.[0] : undefined) ||
+      (!isScoped ? data?.customers?.[0] : '') ||
+      '';
     setDirectCustomer(firstCust);
     setDirectMinutes(presets.includes(30) ? 30 : presets[0] || 30);
     setDirectReason('');
@@ -269,7 +272,11 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
 
   const directAvailableCustomers = useMemo(() => {
     if (!selectedDirectUser) return data?.customers || [];
-    if (selectedDirectUser.role === 'STAFF' || selectedDirectUser.restrictToAssigned) {
+    if (
+      selectedDirectUser.centerScoped ||
+      selectedDirectUser.role === 'STAFF' ||
+      selectedDirectUser.restrictToAssigned
+    ) {
       return selectedDirectUser.assignedCustomers || [];
     }
     return data?.customers || [];
@@ -824,20 +831,29 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
                       setDirectUsername(uname);
                       const picked = (data?.users || []).find((u) => u.username === uname);
                       if (picked) {
-                        const cands =
-                          picked.role === 'STAFF' || picked.restrictToAssigned
-                            ? picked.assignedCustomers || []
-                            : data?.customers || [];
+                        const isScoped = Boolean(
+                          picked.centerScoped || picked.role === 'STAFF' || picked.restrictToAssigned
+                        );
+                        const cands = isScoped ? picked.assignedCustomers || [] : data?.customers || [];
                         setDirectCustomer(cands[0] || '');
                       }
                     }}
                   >
-                    {(data?.users || []).map((u) => (
-                      <option key={u.username} value={u.username}>
-                        {u.displayName || u.username} ({u.username}) · {u.role}
-                        {u.assignedCustomers?.length ? ` [${u.assignedCustomers.join(', ')}]` : ''}
-                      </option>
-                    ))}
+                    {(data?.users || []).map((u) => {
+                      const affLabel =
+                        u.role === 'ADMIN'
+                          ? '시스템 관리자'
+                          : u.affiliationMajorName && u.affiliationSubName
+                            ? `${u.affiliationMajorName} · ${u.affiliationSubName}`
+                            : u.role;
+                      const showCenter = Boolean(u.centerScoped && u.assignedCustomers?.length);
+                      return (
+                        <option key={u.username} value={u.username}>
+                          {u.displayName || u.username} ({u.username}) · {affLabel}
+                          {showCenter ? ` [${u.assignedCustomers.join(', ')}]` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

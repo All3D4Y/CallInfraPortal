@@ -31,6 +31,9 @@ public final class TempPermissionDtos {
         public String username;
         public String displayName;
         public String role;
+        public String affiliationMajorName = "";
+        public String affiliationSubName = "";
+        public boolean centerScoped;
         public boolean isActive;
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;

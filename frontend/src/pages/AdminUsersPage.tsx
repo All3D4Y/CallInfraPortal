@@ -6,10 +6,10 @@ import {
   CheckCircle2,
   Edit3,
   KeyRound,
+  Layers,
   Lock,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   Sliders,
   Trash2,
   UserPlus,
@@ -20,33 +20,8 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { CenterPickerModal } from '../components/CenterPickerModal';
-import { CustomerDto, RbacPermissionRowDto, UserInfo } from '../types/portal';
-
-const DEFAULT_MATRIX: RbacPermissionRowDto[] = [
-  { key: 'dashboard', label: '대시보드 (역할별 위젯)', group: '홈', admin: true, operator: true, staff: true, viewer: true },
-  { key: 'ccp', label: '실시간 CCP · 미니 위젯', group: '홈', admin: true, operator: true, staff: true, viewer: true },
-  { key: 'provision.read', label: '내선 · CTI 조회 / OXE 스크립트 생성', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'provision.write', label: '내선 · CTI Config 생성 / 삭제 실행', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'person.read', label: '상담사 조회 (소속 센터 확인)', group: '프로비저닝', admin: true, operator: true, staff: true, viewer: false },
-  { key: 'person.manage', label: '상담사 등록 / 수정 / 삭제', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'agentgroup.manage', label: 'Agent Group 상담사 배정 (계정별 ON/OFF 가능)', group: '프로비저닝', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'dialplan.read', label: '선번장 조회 / Excel 내보내기', group: '센터 관리', admin: true, operator: true, staff: false, viewer: true },
-  { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 백업 복원', group: '센터 관리', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'lookup', label: '통합 조회 (정합성 감사 포함)', group: '점검', admin: true, operator: true, staff: false, viewer: true },
-  { key: 'snapshots.read', label: '스냅샷 조회 · Diff 비교', group: '점검', admin: true, operator: true, staff: false, viewer: false },
-  { key: 'snapshots.restore', label: '스냅샷 캡처 · 삭제 · Config 실복원', group: '점검', admin: true, operator: false, staff: false, viewer: false },
-  { key: 'person.temp_grant', label: '임시 수정 권한 부여 · 요청 관리 (Person First/User Name)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
-  { key: 'audit', label: '운영 감사 로그 열람', group: '관리', admin: true, operator: false, staff: false, viewer: false },
-  { key: 'admin.users', label: '계정 · 권한 관리 (관리자 전용)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
-  { key: 'admin.infra', label: '연결 관리 (관리자 전용)', group: '관리', admin: true, operator: false, staff: false, viewer: false },
-];
-
-const ROLE_CARDS: { value: 'ADMIN' | 'OPERATOR' | 'STAFF' | 'VIEWER'; label: string; desc: string; centerScoped: boolean }[] = [
-  { value: 'OPERATOR', label: 'OPERATOR', desc: '전체 센터 운영 · 프로비저닝', centerScoped: false },
-  { value: 'STAFF', label: 'STAFF', desc: '소속 센터 매니저 · 간부 (CCP · 상담사 확인)', centerScoped: true },
-  { value: 'VIEWER', label: 'VIEWER', desc: '조회 · CCP 모니터링', centerScoped: true },
-  { value: 'ADMIN', label: 'ADMIN', desc: '시스템 · 계정 · 전체 관리', centerScoped: false },
-];
+import { AffiliationSettingsPanel, PORTAL_PERMISSION_ROWS } from '../components/admin/AffiliationSettingsPanel';
+import { AffiliationMajorDto, AffiliationSubDto, CustomerDto, UserInfo } from '../types/portal';
 
 interface AdminUsersProps {
   onRbacChanged?: () => void;
@@ -56,16 +31,18 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const { user, refreshUser } = useAuth();
   const { notify } = useToast();
 
-  const [subTab, setSubTab] = useState<'users' | 'matrix'>('users');
+  const [subTab, setSubTab] = useState<'users' | 'affiliations'>('users');
   const [users, setUsers] = useState<UserInfo[]>([]);
+  const [catalog, setCatalog] = useState<AffiliationMajorDto[]>([]);
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [loading, setLoading] = useState(false);
+  const [savingCatalog, setSavingCatalog] = useState(false);
 
   // Create Account Progressive Disclosure Popup
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [createRole, setCreateRole] = useState<string>('');
+  const [createMajorId, setCreateMajorId] = useState('');
+  const [createSubId, setCreateSubId] = useState('');
   const [createAssignedCustomers, setCreateAssignedCustomers] = useState<string[]>([]);
-  const [createRestrictToAssigned, setCreateRestrictToAssigned] = useState(true);
   const [createAllowAgentGroup, setCreateAllowAgentGroup] = useState(false);
   const [createCenterPopupOpen, setCreateCenterPopupOpen] = useState(false);
   const [createUsername, setCreateUsername] = useState('');
@@ -73,10 +50,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [createBusy, setCreateBusy] = useState(false);
   const createDisplayInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  // Assigned centers modal editor (Staff / Viewer only)
+  // Assigned centers modal editor (centerScoped affiliations only)
   const [scopeModalUser, setScopeModalUser] = useState<UserInfo | null>(null);
   const [scopeCustomers, setScopeCustomers] = useState<string[]>([]);
-  const [scopeRestrict, setScopeRestrict] = useState(false);
   const [scopeAllowAgentGroup, setScopeAllowAgentGroup] = useState(false);
   const [scopeCenterPopupOpen, setScopeCenterPopupOpen] = useState(false);
   const [savingScope, setSavingScope] = useState(false);
@@ -98,10 +74,10 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [editModalUser, setEditModalUser] = useState<UserInfo | null>(null);
   const [editUsername, setEditUsername] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
-  const [editRole, setEditRole] = useState('OPERATOR');
+  const [editMajorId, setEditMajorId] = useState('');
+  const [editSubId, setEditSubId] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
   const [editAssignedCustomers, setEditAssignedCustomers] = useState<string[]>([]);
-  const [editRestrictToAssigned, setEditRestrictToAssigned] = useState(false);
   const [editAllowAgentGroup, setEditAllowAgentGroup] = useState(false);
   const [editCenterPopupOpen, setEditCenterPopupOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -111,23 +87,19 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [permDraftOverrides, setPermDraftOverrides] = useState<Record<string, boolean>>({});
   const [savingPerms, setSavingPerms] = useState(false);
 
-  // Role matrix (PostgreSQL persisted)
-  const [matrix, setMatrix] = useState<RbacPermissionRowDto[]>(DEFAULT_MATRIX);
-  const [savingMatrix, setSavingMatrix] = useState(false);
-
-  const loadUsers = async () => {
+  const loadAll = async () => {
     setLoading(true);
     try {
-      const [list, mat, custList] = await Promise.all([
+      const [list, affs, custList] = await Promise.all([
         api.listUsers(),
-        api.getRbacMatrix().catch(() => DEFAULT_MATRIX),
+        api.getAffiliations(),
         api.listCustomers().catch(() => []),
       ]);
       setUsers(list);
+      setCatalog(Array.isArray(affs) ? affs : []);
+      setCustomers(Array.isArray(custList) ? custList : []);
       setUsersLoadedAtMs(Date.now());
       setNowMs(Date.now());
-      setCustomers(Array.isArray(custList) ? custList : []);
-      if (Array.isArray(mat) && mat.length > 0) setMatrix(mat);
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -141,8 +113,21 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   }, []);
 
   useEffect(() => {
-    if (user?.role === 'ADMIN') loadUsers();
+    if (user?.role === 'ADMIN') loadAll();
   }, [user]);
+
+  const subLookup = useMemo(() => {
+    const map = new Map<string, { major: AffiliationMajorDto; sub: AffiliationSubDto }>();
+    catalog.forEach((m) => {
+      (m.subs || []).forEach((s) => map.set(s.id, { major: m, sub: s }));
+    });
+    return map;
+  }, [catalog]);
+
+  const totalSubCount = useMemo(
+    () => catalog.reduce((acc, m) => acc + (m.subs?.length || 0), 0),
+    [catalog]
+  );
 
   const trimmedUsername = createUsername.trim();
   const isDuplicateUsername = useMemo(() => {
@@ -150,21 +135,41 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     return users.some((u) => u.username.toLowerCase() === trimmedUsername.toLowerCase());
   }, [users, trimmedUsername]);
 
+  const selectedCreateMajor = useMemo(
+    () => catalog.find((m) => m.id === createMajorId) || null,
+    [catalog, createMajorId]
+  );
+  const selectedCreateSub = useMemo(
+    () => (createSubId ? subLookup.get(createSubId)?.sub || null : null),
+    [subLookup, createSubId]
+  );
+  const createCenterScoped = Boolean(selectedCreateSub?.centerScoped);
+
+  const selectedEditMajor = useMemo(
+    () => catalog.find((m) => m.id === editMajorId) || catalog[0] || null,
+    [catalog, editMajorId]
+  );
+  const selectedEditSub = useMemo(
+    () => (editSubId ? subLookup.get(editSubId)?.sub || null : null),
+    [subLookup, editSubId]
+  );
+  const editCenterScoped = Boolean(selectedEditSub?.centerScoped);
+
   if (user?.role !== 'ADMIN') {
     return (
       <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
         <Lock size={28} style={{ marginBottom: 8 }} />
-        <div>관리자(ADMIN) 전용 페이지입니다.</div>
+        <div>최고 관리자(admin) 전용 페이지입니다.</div>
       </div>
     );
   }
 
-  const isStaffOrLowerRole = (role: string) => role === 'STAFF' || role === 'VIEWER';
+  const isSuperUser = (u: UserInfo) => u.username === 'admin' || u.role === 'ADMIN';
 
   const openCreateWizard = () => {
-    setCreateRole('');
+    setCreateMajorId(catalog[0]?.id || '');
+    setCreateSubId('');
     setCreateAssignedCustomers([]);
-    setCreateRestrictToAssigned(true);
     setCreateAllowAgentGroup(false);
     setCreateCenterPopupOpen(false);
     setCreateUsername('');
@@ -172,54 +177,35 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     setCreateModalOpen(true);
   };
 
-  const handleSelectWizardRole = (nextRole: string) => {
-    setCreateRole(nextRole);
-    if (nextRole === 'STAFF') {
-      setCreateRestrictToAssigned(true);
-      setCreateAllowAgentGroup(false);
-      if (createAssignedCustomers.length === 0) {
-        setCreateCenterPopupOpen(true);
-      }
-    } else if (nextRole === 'VIEWER') {
-      setCreateAllowAgentGroup(false);
-      if (createAssignedCustomers.length === 0) {
-        setCreateCenterPopupOpen(true);
-      }
-    } else {
+  const handleSelectWizardSub = (majorId: string, sub: AffiliationSubDto) => {
+    setCreateMajorId(majorId);
+    setCreateSubId(sub.id);
+    if (!sub.centerScoped) {
       setCreateAssignedCustomers([]);
-      setCreateRestrictToAssigned(false);
       setCreateAllowAgentGroup(false);
     }
   };
 
-  // Progressive disclosure steps in Add Account wizard:
-  // 1) Role chosen -> 2) If STAFF, >=1 center required (VIEWER center optional) -> 3) Username >=4 & unique -> 4) DisplayName >=2 -> Create CTA
+  const wizardAffReady = Boolean(selectedCreateSub);
   const wizardCenterReady =
-    createRole !== '' &&
-    (!isStaffOrLowerRole(createRole) ||
-      createRole === 'VIEWER' ||
-      createAssignedCustomers.length > 0);
+    wizardAffReady && (!createCenterScoped || createAssignedCustomers.length > 0);
   const wizardUsernameReady =
     wizardCenterReady && trimmedUsername.length >= 4 && !isDuplicateUsername;
   const wizardDisplayNameReady = wizardUsernameReady && createDisplayName.trim().length >= 2;
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!wizardDisplayNameReady) return;
+    if (!wizardDisplayNameReady || !selectedCreateSub) return;
     setCreateBusy(true);
     try {
       const created = await api.createUser({
         username: trimmedUsername,
         displayName: createDisplayName.trim(),
-        role: createRole,
-        assignedCustomers: isStaffOrLowerRole(createRole) ? createAssignedCustomers : [],
-        restrictToAssigned:
-          createRole === 'STAFF'
-            ? true
-            : createRole === 'VIEWER'
-              ? createRestrictToAssigned && createAssignedCustomers.length > 0
-              : false,
-        allowAgentGroup: createRole === 'STAFF' ? createAllowAgentGroup : false,
+        affiliationMajorId: createMajorId,
+        affiliationSubId: selectedCreateSub.id,
+        assignedCustomers: createCenterScoped ? createAssignedCustomers : [],
+        restrictToAssigned: createCenterScoped,
+        allowAgentGroup: createCenterScoped ? createAllowAgentGroup : false,
       });
       setUsers((p) => [...p, created]);
       setCreateModalOpen(false);
@@ -228,19 +214,6 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       notify(e.message, 'err');
     } finally {
       setCreateBusy(false);
-    }
-  };
-
-  const handleChangeRole = async (u: UserInfo, role: string) => {
-    try {
-      const updated = await api.updateUser(u.id, { role });
-      setUsers((p) => p.map((x) => (x.id === u.id ? updated : x)));
-      notify(`'${u.username}' 권한 변경: ${role}`, 'ok');
-      if (role === 'STAFF' && (!updated.assignedCustomers || updated.assignedCustomers.length === 0)) {
-        openScopeModal(updated);
-      }
-    } catch (e: any) {
-      notify(e.message, 'err');
     }
   };
 
@@ -258,18 +231,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     }
   };
 
-  const roleDefaultFor = (row: RbacPermissionRowDto, role: string): boolean => {
-    const r = (role || 'VIEWER').toUpperCase();
-    if (r === 'ADMIN') return true;
-    if (r === 'OPERATOR') return row.operator;
-    if (r === 'STAFF') return row.staff;
-    if (r === 'VIEWER') return row.viewer;
-    return false;
-  };
-
   const openPermModal = (u: UserInfo) => {
     const base: Record<string, boolean> = { ...(u.permissionOverrides || {}) };
-    if (u.role === 'STAFF' && u.allowAgentGroup && !Object.prototype.hasOwnProperty.call(base, 'agentgroup.manage')) {
+    if (u.centerScoped && u.allowAgentGroup && !Object.prototype.hasOwnProperty.call(base, 'agentgroup.manage')) {
       base['agentgroup.manage'] = true;
     }
     setPermModalUser(u);
@@ -302,13 +266,14 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   };
 
   const openEditModal = (u: UserInfo) => {
+    const defaultSub = subLookup.get(u.affiliationSubId || '') || subLookup.values().next().value;
     setEditModalUser(u);
     setEditUsername(u.username || '');
     setEditDisplayName(u.displayName || '');
-    setEditRole(u.role || 'OPERATOR');
+    setEditMajorId(u.affiliationMajorId || defaultSub?.major.id || catalog[0]?.id || '');
+    setEditSubId(u.affiliationSubId || defaultSub?.sub.id || '');
     setEditIsActive(Boolean(u.isActive));
     setEditAssignedCustomers(u.assignedCustomers ? [...u.assignedCustomers] : []);
-    setEditRestrictToAssigned(u.role === 'STAFF' ? true : Boolean(u.restrictToAssigned));
     setEditAllowAgentGroup(Boolean(u.allowAgentGroup));
     setEditCenterPopupOpen(false);
   };
@@ -316,23 +281,21 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const handleSaveEditModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editModalUser) return;
+    const superAcc = isSuperUser(editModalUser);
     const nextUname = editUsername.trim();
     const nextDname = editDisplayName.trim();
-    const canRenameUname =
-      editModalUser.username !== 'admin' && editModalUser.username !== user?.username;
+    const canRenameUname = editModalUser.username !== 'admin' && editModalUser.username !== user?.username;
+
     if (canRenameUname) {
-      if (nextUname.length < 4) {
-        return notify('아이디는 최소 4자 이상이어야 합니다.', 'warn');
-      }
+      if (nextUname.length < 4) return notify('아이디는 최소 4자 이상이어야 합니다.', 'warn');
       if (users.some((x) => x.id !== editModalUser.id && x.username.toLowerCase() === nextUname.toLowerCase())) {
         return notify(`이미 존재하는 아이디입니다: ${nextUname}`, 'warn');
       }
     }
-    if (nextDname.length < 2) {
-      return notify('이름은 최소 2자 이상이어야 합니다.', 'warn');
-    }
-    if (editRole === 'STAFF' && editAssignedCustomers.length === 0) {
-      return notify('STAFF 계정은 소속 센터를 1개 이상 선택해야 합니다.', 'warn');
+    if (nextDname.length < 2) return notify('이름은 최소 2자 이상이어야 합니다.', 'warn');
+    if (!superAcc && !editSubId) return notify('소속을 선택하세요.', 'warn');
+    if (!superAcc && editCenterScoped && editAssignedCustomers.length === 0) {
+      return notify('이 소속은 담당 센터를 1개 이상 선택해야 합니다.', 'warn');
     }
 
     setSavingEdit(true);
@@ -343,17 +306,17 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       if (canRenameUname && nextUname !== editModalUser.username) {
         payload.username = nextUname;
       }
-      if (editModalUser.username !== 'admin') {
-        payload.role = editRole;
+      if (!superAcc) {
+        payload.affiliationMajorId = editMajorId;
+        payload.affiliationSubId = editSubId;
         if (editModalUser.username !== user?.username) {
           payload.isActive = editIsActive;
         }
-      }
-      if (isStaffOrLowerRole(editRole)) {
-        payload.assignedCustomers = editAssignedCustomers;
-        payload.restrictToAssigned =
-          editRole === 'STAFF' ? true : editRestrictToAssigned && editAssignedCustomers.length > 0;
-        payload.allowAgentGroup = editRole === 'STAFF' ? editAllowAgentGroup : false;
+        if (editCenterScoped) {
+          payload.assignedCustomers = editAssignedCustomers;
+          payload.restrictToAssigned = true;
+          payload.allowAgentGroup = editAllowAgentGroup;
+        }
       }
       const updated = await api.updateUser(editModalUser.id, payload);
       setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
@@ -464,33 +427,26 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
   const openScopeModal = (u: UserInfo) => {
     setScopeModalUser(u);
-    setScopeCustomers(Array.isArray(u.assignedCustomers) ? [...u.assignedCustomers] : []);
-    setScopeRestrict(u.role === 'STAFF' ? true : Boolean(u.restrictToAssigned));
+    setScopeCustomers(u.assignedCustomers ? [...u.assignedCustomers] : []);
     setScopeAllowAgentGroup(Boolean(u.allowAgentGroup));
+    setScopeCenterPopupOpen(false);
   };
 
   const saveScopeModal = async () => {
     if (!scopeModalUser) return;
+    if (scopeCustomers.length === 0) {
+      return notify('담당 센터를 1개 이상 지정해야 합니다.', 'warn');
+    }
     setSavingScope(true);
     try {
-      const payload: {
-        assignedCustomers: string[];
-        restrictToAssigned: boolean;
-        allowAgentGroup?: boolean;
-      } = {
+      const updated = await api.updateUser(scopeModalUser.id, {
         assignedCustomers: scopeCustomers,
-        restrictToAssigned: scopeModalUser.role === 'STAFF' ? true : scopeRestrict,
-      };
-      if (scopeModalUser.role === 'STAFF') {
-        payload.allowAgentGroup = scopeAllowAgentGroup;
-      }
-      const updated = await api.updateUser(scopeModalUser.id, payload);
-      setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-      if (updated.username === user?.username) {
-        await refreshUser();
-      }
-      notify(`'${updated.username}' 담당 센터 설정 저장 완료`, 'ok');
+        restrictToAssigned: true,
+        allowAgentGroup: scopeAllowAgentGroup,
+      });
+      setUsers((p) => p.map((x) => (x.id === updated.id ? updated : x)));
       setScopeModalUser(null);
+      notify(`'${updated.username}' 담당 센터 저장 (${updated.assignedCustomers?.length || 0}개)`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -498,35 +454,33 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     }
   };
 
-  const toggleMatrixCell = (key: string, roleCol: 'operator' | 'staff' | 'viewer') => {
-    if (key.startsWith('admin.')) return;
-    if (key === 'person.temp_grant' && roleCol !== 'operator') return;
-    setMatrix((prev) =>
-      prev.map((r) => (r.key === key ? { ...r, [roleCol]: !r[roleCol] } : r))
-    );
-  };
-
-  const saveMatrixToDb = async () => {
-    setSavingMatrix(true);
+  const handleSaveAffiliationsCatalog = async (next: AffiliationMajorDto[]) => {
+    setSavingCatalog(true);
     try {
-      const saved = await api.saveRbacMatrix(matrix);
-      setMatrix(saved);
+      const saved = await api.saveAffiliations(next);
+      setCatalog(saved);
+      const refreshedUsers = await api.listUsers();
+      setUsers(refreshedUsers);
       onRbacChanged?.();
-      notify('권한 설정이 DB에 저장되고 즉시 적용되었습니다.', 'ok');
+      notify('소속 분류 및 기능 권한 설정이 DB에 저장되었습니다.', 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
-      setSavingMatrix(false);
+      setSavingCatalog(false);
     }
   };
 
+  const permModalSub = permModalUser?.affiliationSubId
+    ? subLookup.get(permModalUser.affiliationSubId)?.sub || null
+    : null;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Clean 3-column Sub-Header: Title Left | Centered Tabs | Add Account CTA Right */}
+      {/* Clean 3-column Sub-Header: Title Left | Centered Tabs */}
       <div className="sub-header person-sub-header">
         <div className="block-title-group">
           <span className="block-accent" />
-          <span className="block-title">계정 · 권한 관리</span>
+          <span className="block-title">계정 · 소속 관리</span>
         </div>
 
         <div className="person-sub-header-center">
@@ -541,11 +495,11 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             </button>
             <button
               type="button"
-              className={`segmented-btn ${subTab === 'matrix' ? 'active' : ''}`}
-              onClick={() => setSubTab('matrix')}
+              className={`segmented-btn ${subTab === 'affiliations' ? 'active' : ''}`}
+              onClick={() => setSubTab('affiliations')}
             >
-              <ShieldCheck size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              권한 설정
+              <Layers size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+              소속 설정 ({totalSubCount})
             </button>
           </div>
         </div>
@@ -562,7 +516,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 <span className="block-title">사용자</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <button type="button" className="btn sm" disabled={loading} onClick={loadUsers}>
+                <button type="button" className="btn sm" disabled={loading} onClick={loadAll}>
                   <RefreshCw size={12} className={loading ? 'spin' : undefined} /> 새로고침
                 </button>
                 <button type="button" className="btn sm primary" onClick={openCreateWizard}>
@@ -577,9 +531,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                     <th>ID</th>
                     <th>아이디</th>
                     <th>이름</th>
-                    <th>권한</th>
+                    <th>소속</th>
                     <th>상태</th>
-                    <th>소속 센터 · 접근 범위</th>
                     <th>개별 권한 · 옵션</th>
                     <th>생성 일시</th>
                     <th>최근 로그인</th>
@@ -588,7 +541,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 </thead>
                 <tbody>
                   {users.map((u) => {
-                    const scopedRole = isStaffOrLowerRole(u.role);
+                    const superAcc = isSuperUser(u);
+                    const isCenterScoped = !superAcc && Boolean(u.centerScoped);
                     const isPendingDelete = Boolean(u.deletedAt);
                     const ovEntries = Object.entries(u.permissionOverrides || {});
                     const allowCount = ovEntries.filter(([, v]) => v === true).length;
@@ -608,18 +562,33 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           </div>
                         </td>
                         <td>
-                          <select
-                            className="select sm"
-                            style={{ width: 124 }}
-                            disabled={u.username === 'admin' || isPendingDelete}
-                            value={u.role}
-                            onChange={(e) => handleChangeRole(u, e.target.value)}
-                          >
-                            <option value="ADMIN">ADMIN</option>
-                            <option value="OPERATOR">OPERATOR</option>
-                            <option value="STAFF">STAFF</option>
-                            <option value="VIEWER">VIEWER</option>
-                          </select>
+                          {superAcc ? (
+                            <span className="pill ok" style={{ fontWeight: 700 }}>
+                              시스템 관리자 (슈퍼계정)
+                            </span>
+                          ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+                              <span className="chip" style={{ fontWeight: 600 }}>
+                                {u.affiliationMajorName || '기타'} · {u.affiliationSubName || '일반'}
+                              </span>
+                              {isCenterScoped && (
+                                <>
+                                  {u.assignedCustomers && u.assignedCustomers.length > 0 ? (
+                                    <>
+                                      {u.assignedCustomers.slice(0, 2).map((c) => (
+                                        <span key={c} className="pill neutral" style={{ fontSize: 10.5 }}>{c}</span>
+                                      ))}
+                                      {u.assignedCustomers.length > 2 && (
+                                        <span className="pill neutral" style={{ fontSize: 10.5 }}>+{u.assignedCustomers.length - 2}</span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="pill warn" style={{ fontSize: 10.5 }}>담당 센터 미지정</span>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td>
                           {isPendingDelete ? (
@@ -636,58 +605,39 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           )}
                         </td>
                         <td>
-                          {!scopedRole ? (
-                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>전체 센터</span>
-                          ) : (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                              {u.assignedCustomers && u.assignedCustomers.length > 0 ? (
-                                u.assignedCustomers.slice(0, 2).map((c) => (
-                                  <span key={c} className="chip">{c}</span>
-                                ))
-                              ) : u.role === 'STAFF' ? (
-                                <span className="pill warn" style={{ fontSize: 10.5 }}>소속 센터 미지정</span>
-                              ) : (
-                                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>전체(미지정)</span>
-                              )}
-                              {u.assignedCustomers && u.assignedCustomers.length > 2 && (
-                                <span className="chip">+{u.assignedCustomers.length - 2}</span>
-                              )}
-                              {(u.restrictToAssigned || u.role === 'STAFF') && (
-                                <span className="pill neutral" style={{ fontSize: 10 }}>소속만</span>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                        <td>
                           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                            {u.role === 'STAFF' && (
-                              <button
-                                type="button"
-                                disabled={isPendingDelete}
-                                className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
-                                onClick={() => handleToggleAllowAgentGroup(u)}
-                                title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
-                              >
-                                {u.allowAgentGroup ? 'AgentGroup ON' : 'AgentGroup OFF'}
-                              </button>
-                            )}
-                            {u.role === 'ADMIN' ? (
+                            {superAcc ? (
                               <span style={{ fontSize: 11, color: 'var(--muted)' }}>전체 허용</span>
-                            ) : ovEntries.length > 0 ? (
-                              <button
-                                type="button"
-                                disabled={isPendingDelete}
-                                className="btn xs"
-                                onClick={() => openPermModal(u)}
-                                title="개별 세부 권한 편집"
-                              >
-                                {allowCount > 0 && <span style={{ color: 'var(--ok-fg)', fontWeight: 700 }}>+{allowCount}</span>}
-                                {denyCount > 0 && <span style={{ color: 'var(--err-fg)', fontWeight: 700, marginLeft: allowCount > 0 ? 4 : 0 }}>-{denyCount}</span>}
-                                <span style={{ marginLeft: 3 }}>개별설정</span>
-                              </button>
-                            ) : u.role !== 'STAFF' ? (
-                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>역할 기본값</span>
-                            ) : null}
+                            ) : (
+                              <>
+                                {isCenterScoped && (
+                                  <button
+                                    type="button"
+                                    disabled={isPendingDelete}
+                                    className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
+                                    onClick={() => handleToggleAllowAgentGroup(u)}
+                                    title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
+                                  >
+                                    {u.allowAgentGroup ? 'AgentGroup ON' : 'AgentGroup OFF'}
+                                  </button>
+                                )}
+                                {ovEntries.length > 0 ? (
+                                  <button
+                                    type="button"
+                                    disabled={isPendingDelete}
+                                    className="btn xs"
+                                    onClick={() => openPermModal(u)}
+                                    title="개별 세부 권한 편집"
+                                  >
+                                    {allowCount > 0 && <span style={{ color: 'var(--ok-fg)', fontWeight: 700 }}>+{allowCount}</span>}
+                                    {denyCount > 0 && <span style={{ color: 'var(--err-fg)', fontWeight: 700, marginLeft: allowCount > 0 ? 4 : 0 }}>-{denyCount}</span>}
+                                    <span style={{ marginLeft: 3 }}>개별설정</span>
+                                  </button>
+                                ) : !isCenterScoped ? (
+                                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>소속 기본값</span>
+                                ) : null}
+                              </>
+                            )}
                           </div>
                         </td>
                         <td className="mono" style={{ fontSize: 11.5 }}>{u.createdAt || '-'}</td>
@@ -719,26 +669,26 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                                   type="button"
                                   className="btn xs primary"
                                   onClick={() => openEditModal(u)}
-                                  title="계정 아이디 · 이름 · 권한 · 센터 · 상태 수정"
+                                  title="계정 정보 수정"
                                 >
                                   <Edit3 size={11} /> 정보 수정
                                 </button>
-                                {u.role !== 'ADMIN' && (
+                                {!superAcc && (
                                   <button
                                     type="button"
                                     className="btn xs"
                                     onClick={() => openPermModal(u)}
-                                    title="계정별 메뉴·기능 3상태(기본값/허용/차단) 세부 권한 설정"
+                                    title="계정별 기능 3상태(소속 기본값/허용/차단) 세부 권한 설정"
                                   >
                                     <Sliders size={11} /> 세부 권한
                                   </button>
                                 )}
-                                {scopedRole && (
+                                {isCenterScoped && (
                                   <button
                                     type="button"
                                     className="btn xs"
                                     onClick={() => openScopeModal(u)}
-                                    title="담당 센터 지정 및 접근 제한 설정 (STAFF · VIEWER)"
+                                    title="담당 센터 지정"
                                   >
                                     <Building2 size={11} /> 담당 센터
                                   </button>
@@ -750,7 +700,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                                 >
                                   PW 초기화
                                 </button>
-                                {u.username !== 'admin' && (
+                                {!superAcc && (
                                   <button
                                     type="button"
                                     className={`btn xs ${u.isActive ? 'warn' : 'primary'}`}
@@ -759,7 +709,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                                     {u.isActive ? '계정 중지' : '활성화'}
                                   </button>
                                 )}
-                                {u.username !== 'admin' && u.username !== user?.username && (
+                                {!superAcc && u.username !== user?.username && (
                                   <button
                                     type="button"
                                     className="btn xs danger"
@@ -781,98 +731,21 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             </div>
           </div>
         ) : (
-          <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <div className="block-header">
-              <div className="block-title-group">
-                <span className="block-accent" />
-                <span className="block-title">권한 설정</span>
-                <span className="pill ok">실시간 인가 연동</span>
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="btn sm" onClick={() => setMatrix(DEFAULT_MATRIX)} disabled={savingMatrix}>
-                  기본값 복원
-                </button>
-                <button type="button" className="btn sm primary" onClick={saveMatrixToDb} disabled={savingMatrix}>
-                  {savingMatrix ? '저장 중...' : '권한 설정 저장'}
-                </button>
-              </div>
-            </div>
-
-            <div className="table-wrap" style={{ flex: 1 }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>분류</th>
-                    <th>메뉴 / 기능</th>
-                    <th style={{ textAlign: 'center', width: 105 }}>ADMIN</th>
-                    <th style={{ textAlign: 'center', width: 105 }}>OPERATOR</th>
-                    <th style={{ textAlign: 'center', width: 120 }}>STAFF (매니저)</th>
-                    <th style={{ textAlign: 'center', width: 105 }}>VIEWER</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {matrix.map((row) => {
-                    const isAdminOnlyKey = row.key.startsWith('admin.');
-                    const isTempGrantKey = row.key === 'person.temp_grant';
-                    return (
-                      <tr key={row.key}>
-                        <td><span className="chip">{row.group}</span></td>
-                        <td style={{ fontWeight: 600 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>{row.label}</span>
-                            {isTempGrantKey && (
-                              <span className="pill neutral" style={{ fontSize: 10 }}>OPERATOR 위임 가능</span>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <input type="checkbox" checked={row.admin} disabled />
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={isAdminOnlyKey ? false : row.operator}
-                            disabled={isAdminOnlyKey}
-                            onChange={() => toggleMatrixCell(row.key, 'operator')}
-                          />
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <input
-                              type="checkbox"
-                              checked={isAdminOnlyKey || isTempGrantKey ? false : row.staff}
-                              disabled={isAdminOnlyKey || isTempGrantKey}
-                              onChange={() => toggleMatrixCell(row.key, 'staff')}
-                            />
-                            {row.key === 'agentgroup.manage' && (
-                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>(계정별)</span>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={isAdminOnlyKey || isTempGrantKey ? false : row.viewer}
-                            disabled={isAdminOnlyKey || isTempGrantKey}
-                            onChange={() => toggleMatrixCell(row.key, 'viewer')}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <AffiliationSettingsPanel
+            catalog={catalog}
+            users={users}
+            saving={savingCatalog}
+            onSaveCatalog={handleSaveAffiliationsCatalog}
+          />
         )}
       </div>
 
-      {/* Modal 1: Progressive Disclosure Add Account Wizard */}
+      {/* Modal 1: Progressive Disclosure Account Creation Wizard */}
       {createModalOpen && (
         <div className="modal-backdrop" onClick={() => !createBusy && setCreateModalOpen(false)}>
           <div
             className="modal-card"
-            style={{ width: 580, maxWidth: '94vw' }}
+            style={{ width: 640, maxWidth: '94vw', maxHeight: '90vh' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
@@ -890,63 +763,90 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               </button>
             </div>
 
-            <form onSubmit={handleCreateSubmit}>
+            <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {/* Step 1: Role Selection */}
+                {/* Step 1: Select Affiliation (Major -> Sub) */}
                 <div className="user-wizard-step">
                   <div className="user-wizard-step-head">
-                    <span className={`user-wizard-num ${createRole ? 'is-done' : 'is-active'}`}>
-                      {createRole ? <Check size={11} /> : '1'}
+                    <span className={`user-wizard-num ${wizardAffReady ? 'is-done' : 'is-active'}`}>
+                      {wizardAffReady ? <Check size={11} /> : '1'}
                     </span>
-                    <span className="user-wizard-step-title">권한 등급 선택 *</span>
+                    <span className="user-wizard-step-title">소속 선택 *</span>
+                    {selectedCreateSub && (
+                      <span className="chip" style={{ marginLeft: 'auto' }}>
+                        {selectedCreateMajor?.name} · {selectedCreateSub.name}
+                      </span>
+                    )}
                   </div>
-                  <div className="user-role-card-grid">
-                    {ROLE_CARDS.map((rc) => {
-                      const active = createRole === rc.value;
-                      return (
-                        <button
-                          key={rc.value}
-                          type="button"
-                          className={`user-role-card${active ? ' is-selected' : ''}`}
-                          onClick={() => handleSelectWizardRole(rc.value)}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                            <span className="user-role-card-name">{rc.label}</span>
-                            {rc.centerScoped && (
-                              <span className="pill neutral" style={{ fontSize: 10, padding: '1px 5px' }}>
-                                센터 지정
-                              </span>
-                            )}
-                          </div>
-                          <span className="user-role-card-desc">{rc.desc}</span>
-                        </button>
-                      );
-                    })}
+
+                  {/* Major category tabs */}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {catalog.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`btn sm ${selectedCreateMajor?.id === m.id ? 'primary' : ''}`}
+                        onClick={() => {
+                          setCreateMajorId(m.id);
+                          setCreateSubId('');
+                          setCreateAssignedCustomers([]);
+                          setCreateAllowAgentGroup(false);
+                        }}
+                      >
+                        <Building2 size={12} /> {m.name} ({m.subs.length})
+                      </button>
+                    ))}
                   </div>
+
+                  {/* Sub-affiliation cards for chosen Major */}
+                  {selectedCreateMajor && (
+                    <div className="user-role-grid">
+                      {selectedCreateMajor.subs.map((sub) => {
+                        const selected = createSubId === sub.id;
+                        const activePermCount = Object.values(sub.permissions || {}).filter(Boolean).length;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            className={`user-role-card ${selected ? 'is-selected' : ''}`}
+                            onClick={() => handleSelectWizardSub(selectedCreateMajor.id, sub)}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                              <span className="user-role-card-name">{sub.name}</span>
+                              {sub.centerScoped && (
+                                <span className="pill warn" style={{ fontSize: 10 }}>센터 지정</span>
+                              )}
+                            </div>
+                            <span className="user-role-card-desc">
+                              {sub.description ? `${sub.description} · ` : ''}권한 {activePermCount}개
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
-                {/* Step 2 (Staff or Viewer ONLY): Center Selection via Infra Center Picker Popup */}
-                {createRole !== '' && isStaffOrLowerRole(createRole) && (
+                {/* Step 2: Center Scope (ONLY when chosen sub-affiliation requires center assignment) */}
+                {wizardAffReady && createCenterScoped && (
                   <div className="user-wizard-step prov-step-reveal">
                     <div className="user-wizard-step-head">
                       <span className={`user-wizard-num ${wizardCenterReady ? 'is-done' : 'is-active'}`}>
                         {wizardCenterReady ? <Check size={11} /> : '2'}
                       </span>
-                      <span className="user-wizard-step-title">
-                        {createRole === 'STAFF' ? '소속 센터 지정 *' : '담당 센터 지정 (선택)'}
-                      </span>
+                      <span className="user-wizard-step-title">담당 센터 지정 (필수) *</span>
                     </div>
 
                     <div className="user-wizard-center-box">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', flex: 1 }}>
                         {createAssignedCustomers.length > 0 ? (
-                          createAssignedCustomers.map((cname) => (
-                            <span key={cname} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              {cname}
+                          createAssignedCustomers.map((c) => (
+                            <span key={c} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              {c}
                               <button
                                 type="button"
                                 style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: 'var(--muted)', display: 'inline-flex' }}
-                                onClick={() => setCreateAssignedCustomers((prev) => prev.filter((x) => x !== cname))}
+                                onClick={() => setCreateAssignedCustomers((prev) => prev.filter((x) => x !== c))}
                                 title="제거"
                               >
                                 <X size={11} />
@@ -954,10 +854,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                             </span>
                           ))
                         ) : (
-                          <span style={{ fontSize: 12, color: createRole === 'STAFF' ? 'var(--warn)' : 'var(--muted)' }}>
-                            {createRole === 'STAFF'
-                              ? '소속 센터를 1개 이상 선택하세요.'
-                              : '미선택 시 전체 센터 조회로 설정됩니다.'}
+                          <span style={{ fontSize: 12, color: 'var(--warn)' }}>
+                            소속 담당 센터를 1개 이상 선택하세요.
                           </span>
                         )}
                       </div>
@@ -970,46 +868,24 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       </button>
                     </div>
 
-                    {createRole === 'STAFF' && (
-                      <label
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          marginTop: 4,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={createAllowAgentGroup}
-                          onChange={(e) => setCreateAllowAgentGroup(e.target.checked)}
-                        />
-                        소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
-                      </label>
-                    )}
-
-                    {createRole === 'VIEWER' && createAssignedCustomers.length > 0 && (
-                      <label
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: 12,
-                          marginTop: 4,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={createRestrictToAssigned}
-                          onChange={(e) => setCreateRestrictToAssigned(e.target.checked)}
-                        />
-                        지정 센터 외 타 센터 CCP 모니터링 제한
-                      </label>
-                    )}
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginTop: 8,
+                        fontSize: 12,
+                        color: 'var(--text)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={createAllowAgentGroup}
+                        onChange={(e) => setCreateAllowAgentGroup(e.target.checked)}
+                      />
+                      소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
+                    </label>
                   </div>
                 )}
 
@@ -1018,7 +894,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   <div className="user-wizard-step prov-step-reveal">
                     <div className="user-wizard-step-head">
                       <span className={`user-wizard-num ${wizardUsernameReady ? 'is-done' : 'is-active'}`}>
-                        {wizardUsernameReady ? <Check size={11} /> : isStaffOrLowerRole(createRole) ? '3' : '2'}
+                        {wizardUsernameReady ? <Check size={11} /> : createCenterScoped ? '3' : '2'}
                       </span>
                       <span className="user-wizard-step-title">아이디 입력 (4자 이상) *</span>
                       <span
@@ -1028,14 +904,14 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           fontWeight: 600,
                           color: isDuplicateUsername
                             ? 'var(--err-fg)'
-                            : wizardUsernameReady
+                            : trimmedUsername.length >= 4
                               ? '#15803d'
                               : 'var(--muted)',
                         }}
                       >
                         {isDuplicateUsername
-                          ? '이미 존재하는 아이디입니다'
-                          : wizardUsernameReady
+                          ? '이미 사용 중인 아이디입니다'
+                          : trimmedUsername.length >= 4
                             ? '사용 가능 ✓'
                             : `${trimmedUsername.length}/4자 이상`}
                       </span>
@@ -1044,24 +920,18 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       className="input mono"
                       value={createUsername}
                       onChange={(e) => setCreateUsername(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && wizardUsernameReady && !wizardDisplayNameReady) {
-                          e.preventDefault();
-                          createDisplayInputRef.current?.focus();
-                        }
-                      }}
-                      placeholder="예: manager01 (영문/숫자 4자 이상)"
+                      placeholder="예: op_kim (영문 · 숫자 4자 이상)"
                       autoFocus
                     />
                   </div>
                 )}
 
-                {/* Step 4: Display Name (min 2 chars, shown ONLY after valid username) */}
+                {/* Step 4: Name (min 2 chars) */}
                 {wizardUsernameReady && (
                   <div className="user-wizard-step prov-step-reveal">
                     <div className="user-wizard-step-head">
                       <span className={`user-wizard-num ${wizardDisplayNameReady ? 'is-done' : 'is-active'}`}>
-                        {wizardDisplayNameReady ? <Check size={11} /> : isStaffOrLowerRole(createRole) ? '4' : '3'}
+                        {wizardDisplayNameReady ? <Check size={11} /> : createCenterScoped ? '4' : '3'}
                       </span>
                       <span className="user-wizard-step-title">이름 입력 (2자 이상) *</span>
                       <span
@@ -1080,7 +950,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       className="input"
                       value={createDisplayName}
                       onChange={(e) => setCreateDisplayName(e.target.value)}
-                      placeholder="예: 홍길동 (센터장)"
+                      placeholder="예: 홍길동"
                     />
                   </div>
                 )}
@@ -1110,15 +980,15 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
               <div className="modal-footer">
                 <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  {!createRole
-                    ? '1단계: 권한 등급을 선택하세요'
+                  {!wizardAffReady
+                    ? '1단계: 소속을 선택하세요'
                     : !wizardCenterReady
-                      ? '2단계: 소속 센터를 지정하세요'
+                      ? '2단계: 담당 센터를 지정하세요'
                       : !wizardUsernameReady
                         ? '아이디를 4자 이상 입력하세요'
                         : !wizardDisplayNameReady
                           ? '이름을 2자 이상 입력하세요'
-                          : `${createRole} · ${trimmedUsername} 생성 준비 완료`}
+                          : `${selectedCreateMajor?.name} · ${selectedCreateSub?.name} (${trimmedUsername}) 생성 준비 완료`}
                 </span>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button
@@ -1141,21 +1011,21 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         </div>
       )}
 
-      {/* Infra Provisioning Center Picker Popup reused in Add Account Wizard */}
+      {/* Center Picker Popup reused inside Account Creation Wizard */}
       <CenterPickerModal
         open={createCenterPopupOpen}
         isSubModal
         multiple
         customers={customers}
         selected={createAssignedCustomers}
-        requireAtLeastOne={createRole === 'STAFF'}
-        title={createRole === 'STAFF' ? '소속 센터 선택 (필수)' : '담당 센터 선택'}
-        subtitle="인프라 프로비저닝 센터 목록에서 계정에 허용할 센터를 선택하세요."
+        requireAtLeastOne
+        title="담당 센터 선택 (필수)"
+        subtitle="인프라 프로비저닝 센터 목록에서 허용할 센터를 선택하세요."
         onClose={() => setCreateCenterPopupOpen(false)}
         onConfirmMulti={(picked) => setCreateAssignedCustomers(picked)}
       />
 
-      {/* Modal 2: Scope Editor Modal (Staff / Viewer only) */}
+      {/* Modal 2: Center Scope Editor Modal (for centerScoped affiliations) */}
       {scopeModalUser && (
         <div className="modal-backdrop" onClick={() => setScopeModalUser(null)}>
           <div
@@ -1165,7 +1035,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           >
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="chip">CENTER SCOPE</span>
+                <span className="chip">{scopeModalUser.affiliationMajorName} · {scopeModalUser.affiliationSubName}</span>
                 <span style={{ fontWeight: 700, fontSize: 13.5 }}>
                   담당 센터 설정 ({scopeModalUser.displayName || scopeModalUser.username})
                 </span>
@@ -1177,34 +1047,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {scopeModalUser.role === 'STAFF'
-                  ? 'STAFF(센터 매니저·간부) 계정은 지정된 소속 센터의 CCP, 상담사 확인 및 허용 시 Agent Group 배정만 접근합니다.'
-                  : 'VIEWER 계정에 담당 센터를 지정하면 해당 센터 중심으로 모니터링합니다.'}
+                센터 지정이 필요한 소속 계정은 선택된 담당 센터에 대해서만 CCP·상담사 등을 확인하며 타 센터 접근이 제한됩니다.
               </div>
-
-              {scopeModalUser.role === 'STAFF' && (
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    border: '1px solid var(--border)',
-                    background: scopeAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
-                    cursor: 'pointer',
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={scopeAllowAgentGroup}
-                    onChange={(e) => setScopeAllowAgentGroup(e.target.checked)}
-                  />
-                  본인 소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
-                </label>
-              )}
 
               <label
                 style={{
@@ -1214,22 +1058,18 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   padding: '8px 10px',
                   borderRadius: 6,
                   border: '1px solid var(--border)',
-                  background: 'var(--surface-alt)',
-                  cursor: scopeModalUser.role === 'STAFF' ? 'default' : 'pointer',
+                  background: scopeAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
+                  cursor: 'pointer',
                   fontSize: 12.5,
                   fontWeight: 600,
-                  opacity: scopeModalUser.role === 'STAFF' ? 0.85 : 1,
                 }}
               >
                 <input
                   type="checkbox"
-                  checked={scopeModalUser.role === 'STAFF' ? true : scopeRestrict}
-                  disabled={scopeModalUser.role === 'STAFF'}
-                  onChange={(e) => setScopeRestrict(e.target.checked)}
+                  checked={scopeAllowAgentGroup}
+                  onChange={(e) => setScopeAllowAgentGroup(e.target.checked)}
                 />
-                {scopeModalUser.role === 'STAFF'
-                  ? '소속 센터 외 타 센터 접근 · API 호출 제한 (STAFF 필수 적용)'
-                  : '담당 센터 외 타 센터 CCP 모니터링 · API 접근 제한'}
+                본인 소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
               </label>
 
               <div className="user-wizard-center-box">
@@ -1249,8 +1089,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       </span>
                     ))
                   ) : (
-                    <span style={{ fontSize: 12, color: scopeModalUser.role === 'STAFF' ? 'var(--warn)' : 'var(--muted)' }}>
-                      {scopeModalUser.role === 'STAFF' ? '소속 센터를 1개 이상 선택하세요.' : '선택된 센터 없음 (전체)'}
+                    <span style={{ fontSize: 12, color: 'var(--warn)' }}>
+                      담당 센터를 1개 이상 선택하세요.
                     </span>
                   )}
                 </div>
@@ -1281,20 +1121,19 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         </div>
       )}
 
-      {/* Infra Provisioning Center Picker Popup reused in Scope Editor */}
       <CenterPickerModal
         open={scopeCenterPopupOpen}
         isSubModal
         multiple
         customers={customers}
         selected={scopeCustomers}
-        requireAtLeastOne={scopeModalUser?.role === 'STAFF'}
-        title="소속 / 담당 센터 선택"
+        requireAtLeastOne
+        title="담당 센터 선택"
         onClose={() => setScopeCenterPopupOpen(false)}
         onConfirmMulti={(picked) => setScopeCustomers(picked)}
       />
 
-      {/* Modal 3: PW Reset Modal */}
+      {/* Modal 3: Password Reset Modal */}
       {pwResetUser && (
         <div className="modal-backdrop" onClick={() => !pwResetBusy && setPwResetUser(null)}>
           <div className="modal-card" style={{ width: 460 }} onClick={(e) => e.stopPropagation()}>
@@ -1310,70 +1149,47 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               </button>
             </div>
             <form onSubmit={handleConfirmPwReset}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 8,
-                    padding: '9px 11px',
-                    borderRadius: 7,
-                    border: `1px solid ${pwResetMode === 'initial' ? 'var(--primary)' : 'var(--border)'}`,
-                    background: pwResetMode === 'initial' ? 'var(--chip-bg)' : 'var(--surface-alt)',
-                    cursor: 'pointer',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name="pwResetMode"
-                    checked={pwResetMode === 'initial'}
-                    onChange={() => setPwResetMode('initial')}
-                  />
-                  <div>
-                    <div style={{ fontWeight: 700 }}>최초 로그인 상태로 초기화 (권장)</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-                      다음 로그인 시 사용자가 직접 새 비밀번호를 설정하도록 안내합니다.
-                    </div>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label className={`user-role-card ${pwResetMode === 'initial' ? 'is-selected' : ''}`} style={{ padding: '10px 12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="radio"
+                      name="pwResetMode"
+                      checked={pwResetMode === 'initial'}
+                      onChange={() => setPwResetMode('initial')}
+                    />
+                    <span style={{ fontWeight: 700, fontSize: 12.5 }}>최초 비밀번호 설정 상태로 초기화 (권장)</span>
                   </div>
+                  <span className="user-role-card-desc">
+                    기존 비밀번호를 지우고 다음 로그인 시 사용자가 직접 새 비밀번호를 설정합니다.
+                  </span>
                 </label>
 
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 8,
-                    padding: '9px 11px',
-                    borderRadius: 7,
-                    border: `1px solid ${pwResetMode === 'temp' ? 'var(--primary)' : 'var(--border)'}`,
-                    background: pwResetMode === 'temp' ? 'var(--chip-bg)' : 'var(--surface-alt)',
-                    cursor: 'pointer',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name="pwResetMode"
-                    checked={pwResetMode === 'temp'}
-                    onChange={() => setPwResetMode('temp')}
-                  />
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 700 }}>임시 비밀번호 직접 지정</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2, marginBottom: pwResetMode === 'temp' ? 8 : 0 }}>
-                      임시 비밀번호로 로그인 후 즉시 새 비밀번호 재설정을 요구합니다.
-                    </div>
-                    {pwResetMode === 'temp' && (
-                      <input
-                        type="password"
-                        className="input sm"
-                        value={pwResetTemp}
-                        onChange={(e) => setPwResetTemp(e.target.value)}
-                        placeholder="임시 비밀번호 (6자 이상)"
-                        autoFocus
-                      />
-                    )}
+                <label className={`user-role-card ${pwResetMode === 'temp' ? 'is-selected' : ''}`} style={{ padding: '10px 12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="radio"
+                      name="pwResetMode"
+                      checked={pwResetMode === 'temp'}
+                      onChange={() => setPwResetMode('temp')}
+                    />
+                    <span style={{ fontWeight: 700, fontSize: 12.5 }}>임시 비밀번호 직접 지정</span>
                   </div>
+                  <span className="user-role-card-desc">
+                    관리자가 임시 비밀번호를 부여하며 다음 로그인 시 비밀번호 재설정이 요구됩니다.
+                  </span>
                 </label>
+
+                {pwResetMode === 'temp' && (
+                  <input
+                    type="text"
+                    className="input mono"
+                    value={pwResetTemp}
+                    onChange={(e) => setPwResetTemp(e.target.value)}
+                    placeholder="임시 비밀번호 (6자 이상)"
+                    autoFocus
+                  />
+                )}
               </div>
               <div className="modal-footer">
                 <span />
@@ -1381,12 +1197,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   <button type="button" className="btn sm" disabled={pwResetBusy} onClick={() => setPwResetUser(null)}>
                     취소
                   </button>
-                  <button
-                    type="submit"
-                    className="btn sm primary"
-                    disabled={pwResetBusy || (pwResetMode === 'temp' && pwResetTemp.trim().length < 6)}
-                  >
-                    {pwResetBusy ? '처리 중...' : '비밀번호 초기화'}
+                  <button type="submit" className="btn sm primary" disabled={pwResetBusy}>
+                    {pwResetBusy ? '처리 중...' : '초기화 적용'}
                   </button>
                 </div>
               </div>
@@ -1395,7 +1207,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         </div>
       )}
 
-      {/* Modal 4: User Delete / Permanent Confirm Modal */}
+      {/* Modal 4: User Delete Confirmation Modal (24h Grace or Immediate Permanent) */}
       {deleteTargetState && (
         <div className="modal-backdrop" onClick={() => !deleteBusy && setDeleteTargetState(null)}>
           <div className="modal-card" style={{ width: 450 }} onClick={(e) => e.stopPropagation()}>
@@ -1413,8 +1225,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 13, lineHeight: 1.55 }}>
                 {deleteTargetState.permanent
-                  ? '유예기간 종료 전에 다음 계정을 즉시 영구 삭제하시겠습니까?'
-                  : '다음 계정을 삭제 처리하시겠습니까?'}
+                  ? '유예 기간이 끝나기 전에 다음 계정을 즉시 영구 삭제하시겠습니까?'
+                  : '다음 계정을 삭제 대기 처리하시겠습니까?'}
               </div>
               <div
                 style={{
@@ -1430,7 +1242,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               >
                 <div><strong>아이디:</strong> <span className="mono">{deleteTargetState.user.username}</span></div>
                 <div><strong>이름:</strong> {deleteTargetState.user.displayName}</div>
-                <div><strong>권한 등급:</strong> {deleteTargetState.user.role}</div>
+                <div><strong>소속:</strong> {deleteTargetState.user.affiliationMajorName} · {deleteTargetState.user.affiliationSubName}</div>
               </div>
               <div style={{ fontSize: 11.5, color: deleteTargetState.permanent ? 'var(--err-fg)' : 'var(--muted)', lineHeight: 1.5 }}>
                 {deleteTargetState.permanent
@@ -1494,7 +1306,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               >
                 <div><strong>아이디:</strong> <span className="mono">{restoreTargetUser.username}</span></div>
                 <div><strong>이름:</strong> {restoreTargetUser.displayName}</div>
-                <div><strong>권한 등급:</strong> {restoreTargetUser.role}</div>
+                <div><strong>소속:</strong> {restoreTargetUser.affiliationMajorName} · {restoreTargetUser.affiliationSubName}</div>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
                 복구 즉시 계정이 다시 활성화되어 로그인할 수 있습니다.
@@ -1526,9 +1338,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           <div className="modal-card" style={{ width: 740, maxWidth: '95vw', maxHeight: '88vh' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="chip">{permModalUser.role}</span>
+                <span className="chip">{permModalUser.affiliationMajorName} · {permModalUser.affiliationSubName}</span>
                 <span style={{ fontWeight: 700, fontSize: 13.5 }}>
-                  계정별 세부 권한 설정 ({permModalUser.displayName || permModalUser.username})
+                  계정별 세부 권한 ({permModalUser.displayName || permModalUser.username})
                 </span>
               </div>
               <button type="button" className="btn xs" disabled={savingPerms} onClick={() => setPermModalUser(null)}>
@@ -1538,7 +1350,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-                역할(<strong>{permModalUser.role}</strong>)의 기본 권한을 그대로 상속하거나, 계정 단위로 특정 기능만 <strong>허용</strong> 또는 <strong>차단</strong>할 수 있습니다. (계정·인프라 관리자 메뉴 제외)
+                소속(<strong>{permModalUser.affiliationMajorName} · {permModalUser.affiliationSubName}</strong>)의 기본 권한을 그대로 상속하거나, 계정 단위로 특정 기능만 <strong>허용</strong> 또는 <strong>차단</strong>할 수 있습니다.
               </div>
 
               <div className="table-wrap" style={{ maxHeight: '54vh' }}>
@@ -1547,72 +1359,70 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                     <tr>
                       <th style={{ width: 84 }}>분류</th>
                       <th>메뉴 / 기능</th>
-                      <th style={{ width: 96, textAlign: 'center' }}>역할 기본값</th>
+                      <th style={{ width: 96, textAlign: 'center' }}>소속 기본값</th>
                       <th style={{ width: 220, textAlign: 'center' }}>계정 개별 설정</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {matrix
-                      .filter((r) => !r.key.startsWith('admin.'))
-                      .map((row) => {
-                        const baseAllowed = roleDefaultFor(row, permModalUser.role);
-                        const hasOv = Object.prototype.hasOwnProperty.call(permDraftOverrides, row.key);
-                        const mode: 'inherit' | 'allow' | 'deny' = !hasOv
-                          ? 'inherit'
-                          : permDraftOverrides[row.key]
-                            ? 'allow'
-                            : 'deny';
-                        const lockedTempGrant =
-                          row.key === 'person.temp_grant' && permModalUser.role !== 'OPERATOR';
-                        return (
-                          <tr key={row.key}>
-                            <td><span className="chip">{row.group}</span></td>
-                            <td style={{ fontSize: 12, fontWeight: 600 }}>
-                              <div>{row.label}</div>
-                              {lockedTempGrant && (
-                                <div style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 400 }}>
-                                  OPERATOR 이상 등급에서만 위임 가능합니다.
-                                </div>
-                              )}
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              <span className={`pill ${baseAllowed ? 'ok' : 'neutral'}`} style={{ fontSize: 10.5 }}>
-                                {baseAllowed ? '허용' : '차단'}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              <div className="segmented" style={{ display: 'inline-flex' }}>
-                                <button
-                                  type="button"
-                                  disabled={savingPerms || lockedTempGrant}
-                                  className={`segmented-btn ${mode === 'inherit' ? 'active' : ''}`}
-                                  onClick={() => setPermOverrideState(row.key, 'inherit')}
-                                >
-                                  기본값
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={savingPerms || lockedTempGrant}
-                                  className={`segmented-btn ${mode === 'allow' ? 'active' : ''}`}
-                                  style={mode === 'allow' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)', borderColor: 'var(--ok-border)' } : undefined}
-                                  onClick={() => setPermOverrideState(row.key, 'allow')}
-                                >
-                                  허용
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={savingPerms || lockedTempGrant}
-                                  className={`segmented-btn ${mode === 'deny' ? 'active' : ''}`}
-                                  style={mode === 'deny' ? { background: 'var(--err-bg)', color: 'var(--err-fg)', borderColor: 'var(--err-border)' } : undefined}
-                                  onClick={() => setPermOverrideState(row.key, 'deny')}
-                                >
-                                  차단
-                                </button>
+                    {PORTAL_PERMISSION_ROWS.map((row) => {
+                      const baseAllowed = Boolean(permModalSub?.permissions?.[row.key]);
+                      const hasOv = Object.prototype.hasOwnProperty.call(permDraftOverrides, row.key);
+                      const mode: 'inherit' | 'allow' | 'deny' = !hasOv
+                        ? 'inherit'
+                        : permDraftOverrides[row.key]
+                          ? 'allow'
+                          : 'deny';
+                      const lockedTempGrant =
+                        row.key === 'person.temp_grant' && Boolean(permModalUser.centerScoped);
+                      return (
+                        <tr key={row.key}>
+                          <td><span className="chip">{row.group}</span></td>
+                          <td style={{ fontSize: 12, fontWeight: 600 }}>
+                            <div>{row.label}</div>
+                            {lockedTempGrant && (
+                              <div style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 400 }}>
+                                담당 센터 지정 필수 소속에서는 활성화할 수 없습니다.
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span className={`pill ${baseAllowed ? 'ok' : 'neutral'}`} style={{ fontSize: 10.5 }}>
+                              {baseAllowed ? '허용' : '차단'}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <div className="segmented" style={{ display: 'inline-flex' }}>
+                              <button
+                                type="button"
+                                disabled={savingPerms || lockedTempGrant}
+                                className={`segmented-btn ${mode === 'inherit' ? 'active' : ''}`}
+                                onClick={() => setPermOverrideState(row.key, 'inherit')}
+                              >
+                                기본값
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingPerms || lockedTempGrant}
+                                className={`segmented-btn ${mode === 'allow' ? 'active' : ''}`}
+                                style={mode === 'allow' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)', borderColor: 'var(--ok-border)' } : undefined}
+                                onClick={() => setPermOverrideState(row.key, 'allow')}
+                              >
+                                허용
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingPerms || lockedTempGrant}
+                                className={`segmented-btn ${mode === 'deny' ? 'active' : ''}`}
+                                style={mode === 'deny' ? { background: 'var(--err-bg)', color: 'var(--err-fg)', borderColor: 'var(--err-border)' } : undefined}
+                                onClick={() => setPermOverrideState(row.key, 'deny')}
+                              >
+                                차단
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1693,138 +1503,124 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       value={editDisplayName}
                       disabled={savingEdit}
                       onChange={(e) => setEditDisplayName(e.target.value)}
-                      placeholder="예: 홍길동 (센터장)"
+                      placeholder="예: 홍길동"
                     />
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div>
-                    <label className="field-label">권한 등급</label>
-                    <select
-                      className="select"
-                      value={editRole}
-                      disabled={savingEdit || editModalUser.username === 'admin'}
-                      onChange={(e) => {
-                        const nextRole = e.target.value;
-                        setEditRole(nextRole);
-                        if (nextRole === 'STAFF') {
-                          setEditRestrictToAssigned(true);
-                        } else if (nextRole === 'VIEWER') {
-                          setEditAllowAgentGroup(false);
-                        } else {
-                          setEditAssignedCustomers([]);
-                          setEditRestrictToAssigned(false);
-                          setEditAllowAgentGroup(false);
-                        }
-                      }}
-                    >
-                      <option value="ADMIN">ADMIN (관리자)</option>
-                      <option value="OPERATOR">OPERATOR (운영자)</option>
-                      <option value="STAFF">STAFF (센터 매니저·간부)</option>
-                      <option value="VIEWER">VIEWER (조회 전용)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="field-label">계정 상태</label>
-                    <select
-                      className="select"
-                      value={editIsActive ? 'ACTIVE' : 'STOPPED'}
-                      disabled={savingEdit || editModalUser.username === 'admin' || editModalUser.username === user?.username}
-                      onChange={(e) => setEditIsActive(e.target.value === 'ACTIVE')}
-                    >
-                      <option value="ACTIVE">활성 (로그인 허용)</option>
-                      <option value="STOPPED">중지 (로그인 차단)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {isStaffOrLowerRole(editRole) && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4 }}>
-                    <label className="field-label" style={{ marginBottom: 0 }}>
-                      {editRole === 'STAFF' ? '소속 센터 지정 (필수) *' : '담당 센터 지정 (선택)'}
-                    </label>
-                    <div className="user-wizard-center-box">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', flex: 1 }}>
-                        {editAssignedCustomers.length > 0 ? (
-                          editAssignedCustomers.map((c) => (
-                            <span key={c} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              {c}
-                              <button
-                                type="button"
-                                style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: 'var(--muted)', display: 'inline-flex' }}
-                                onClick={() => setEditAssignedCustomers((prev) => prev.filter((x) => x !== c))}
-                                title="제거"
-                              >
-                                <X size={11} />
-                              </button>
-                            </span>
-                          ))
-                        ) : (
-                          <span style={{ fontSize: 12, color: editRole === 'STAFF' ? 'var(--warn)' : 'var(--muted)' }}>
-                            {editRole === 'STAFF'
-                              ? '소속 센터를 1개 이상 선택해 주세요.'
-                              : '미지정 (전체 센터 조회 가능)'}
-                          </span>
-                        )}
+                {!isSuperUser(editModalUser) && (
+                  <>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.85fr', gap: 10 }}>
+                      <div>
+                        <label className="field-label">대분류 소속</label>
+                        <select
+                          className="select"
+                          value={editMajorId}
+                          disabled={savingEdit}
+                          onChange={(e) => {
+                            const nextM = catalog.find((m) => m.id === e.target.value);
+                            setEditMajorId(e.target.value);
+                            setEditSubId(nextM?.subs[0]?.id || '');
+                          }}
+                        >
+                          {catalog.map((m) => (
+                            <option key={m.id} value={m.id}>{m.name}</option>
+                          ))}
+                        </select>
                       </div>
-                      <button
-                        type="button"
-                        className="btn sm oxe"
-                        disabled={savingEdit}
-                        onClick={() => setEditCenterPopupOpen(true)}
-                      >
-                        <Building2 size={13} /> 목록에서 선택
-                      </button>
+
+                      <div>
+                        <label className="field-label">소분류 소속</label>
+                        <select
+                          className="select"
+                          value={editSubId}
+                          disabled={savingEdit || !selectedEditMajor?.subs?.length}
+                          onChange={(e) => setEditSubId(e.target.value)}
+                        >
+                          {(selectedEditMajor?.subs || []).map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}{s.description ? ` (${s.description})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="field-label">계정 상태</label>
+                        <select
+                          className="select"
+                          value={editIsActive ? 'ACTIVE' : 'STOPPED'}
+                          disabled={savingEdit || editModalUser.username === user?.username}
+                          onChange={(e) => setEditIsActive(e.target.value === 'ACTIVE')}
+                        >
+                          <option value="ACTIVE">활성</option>
+                          <option value="STOPPED">중지</option>
+                        </select>
+                      </div>
                     </div>
 
-                    {editRole === 'STAFF' && (
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '7px 10px',
-                          borderRadius: 6,
-                          border: '1px solid var(--border)',
-                          background: editAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
-                          cursor: 'pointer',
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={editAllowAgentGroup}
-                          disabled={savingEdit}
-                          onChange={(e) => setEditAllowAgentGroup(e.target.checked)}
-                        />
-                        소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
-                      </label>
-                    )}
+                    {editCenterScoped && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 2 }}>
+                        <label className="field-label" style={{ marginBottom: 0 }}>
+                          담당 센터 지정 (필수) *
+                        </label>
+                        <div className="user-wizard-center-box">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', flex: 1 }}>
+                            {editAssignedCustomers.length > 0 ? (
+                              editAssignedCustomers.map((c) => (
+                                <span key={c} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  {c}
+                                  <button
+                                    type="button"
+                                    style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: 'var(--muted)', display: 'inline-flex' }}
+                                    onClick={() => setEditAssignedCustomers((prev) => prev.filter((x) => x !== c))}
+                                    title="제거"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </span>
+                              ))
+                            ) : (
+                              <span style={{ fontSize: 12, color: 'var(--warn)' }}>
+                                담당 센터를 1개 이상 선택해 주세요.
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="btn sm oxe"
+                            disabled={savingEdit}
+                            onClick={() => setEditCenterPopupOpen(true)}
+                          >
+                            <Building2 size={13} /> 목록에서 선택
+                          </button>
+                        </div>
 
-                    {editRole === 'VIEWER' && editAssignedCustomers.length > 0 && (
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          fontSize: 12,
-                          color: 'var(--text)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={editRestrictToAssigned}
-                          disabled={savingEdit}
-                          onChange={(e) => setEditRestrictToAssigned(e.target.checked)}
-                        />
-                        담당 센터 외 타 센터 접근 제한
-                      </label>
+                        <label
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '7px 10px',
+                            borderRadius: 6,
+                            border: '1px solid var(--border)',
+                            background: editAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
+                            cursor: 'pointer',
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={editAllowAgentGroup}
+                            disabled={savingEdit}
+                            onChange={(e) => setEditAllowAgentGroup(e.target.checked)}
+                          />
+                          소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
+                        </label>
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
               </div>
 
@@ -1857,9 +1653,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         multiple
         customers={customers}
         selected={editAssignedCustomers}
-        requireAtLeastOne={editRole === 'STAFF'}
-        title={editRole === 'STAFF' ? '소속 센터 선택 (필수)' : '담당 센터 선택'}
-        subtitle="인프라 프로비저닝 센터 목록에서 계정에 허용할 센터를 선택하세요."
+        requireAtLeastOne
+        title="담당 센터 선택 (필수)"
+        subtitle="인프라 프로비저닝 센터 목록에서 허용할 센터를 선택하세요."
         onClose={() => setEditCenterPopupOpen(false)}
         onConfirmMulti={(picked) => setEditAssignedCustomers(picked)}
       />

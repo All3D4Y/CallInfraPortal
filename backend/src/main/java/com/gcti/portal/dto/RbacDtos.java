@@ -40,6 +40,11 @@ public final class RbacDtos {
     public static class MyPermissionsResponse {
         public String username;
         public String role;
+        public String affiliationMajorId = "";
+        public String affiliationMajorName = "";
+        public String affiliationSubId = "";
+        public String affiliationSubName = "";
+        public boolean centerScoped;
         public boolean allowAgentGroup;
         public Map<String, Boolean> permissions = new LinkedHashMap<>();
     }
@@ -50,6 +55,43 @@ public final class RbacDtos {
         public String status;
         public String detail;
         public boolean configurable;
+    }
+
+    public static class AffiliationSubDto {
+        public String id = "";
+        public String name = "";
+        public String description = "";
+        public boolean centerScoped = false;
+        public Map<String, Boolean> permissions = new LinkedHashMap<>();
+
+        public AffiliationSubDto() {}
+
+        public AffiliationSubDto(
+                String id,
+                String name,
+                String description,
+                boolean centerScoped,
+                Map<String, Boolean> permissions) {
+            this.id = id;
+            this.name = name;
+            this.description = description;
+            this.centerScoped = centerScoped;
+            if (permissions != null) this.permissions.putAll(permissions);
+        }
+    }
+
+    public static class AffiliationMajorDto {
+        public String id = "";
+        public String name = "";
+        public List<AffiliationSubDto> subs = new ArrayList<>();
+
+        public AffiliationMajorDto() {}
+
+        public AffiliationMajorDto(String id, String name, List<AffiliationSubDto> subs) {
+            this.id = id;
+            this.name = name;
+            if (subs != null) this.subs.addAll(subs);
+        }
     }
 
     public static class UnusedResourceConnectorsResponse {

@@ -3,16 +3,22 @@ package com.gcti.portal.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gcti.portal.dto.RbacDtos.AffiliationMajorDto;
+import com.gcti.portal.dto.RbacDtos.AffiliationSubDto;
 import com.gcti.portal.dto.RbacDtos.ExternalResourceConnectorDto;
 import com.gcti.portal.dto.RbacDtos.MyPermissionsResponse;
 import com.gcti.portal.dto.RbacDtos.RbacPermissionRowDto;
 import com.gcti.portal.dto.RbacDtos.UnusedResourceConnectorsResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import javax.annotation.PostConstruct;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -25,35 +31,346 @@ import org.springframework.transaction.annotation.Transactional;
 public class RbacAndPrefsService {
 
     private static final String RBAC_SETTING_KEY = "rbac.matrix";
+    private static final String AFFILIATIONS_SETTING_KEY = "affiliations.catalog";
 
     private final JdbcTemplate jdbc;
     private final AuditService auditService;
     private final ObjectMapper mapper = new ObjectMapper();
+
+    public static class ResolvedAffiliation {
+        public String majorId = "";
+        public String majorName = "";
+        public AffiliationSubDto sub;
+        public boolean superAdmin;
+    }
 
     public RbacAndPrefsService(JdbcTemplate jdbc, AuditService auditService) {
         this.jdbc = jdbc;
         this.auditService = auditService;
     }
 
+    @PostConstruct
+    public void initAffiliationsAndMigrateUsers() {
+        try {
+            ensureCatalogSeededAndUsersMigrated();
+        } catch (Exception ignored) {
+        }
+    }
+
     public static List<RbacPermissionRowDto> defaultMatrix() {
         return Arrays.asList(
-            new RbacPermissionRowDto("dashboard", "대시보드 (역할별 위젯)", "홈", true, true, true, true),
+            new RbacPermissionRowDto("dashboard", "대시보드", "홈", true, true, true, true),
             new RbacPermissionRowDto("ccp", "실시간 CCP · 미니 위젯", "홈", true, true, true, true),
             new RbacPermissionRowDto("provision.read", "내선 · CTI 조회 / OXE 스크립트 생성", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("provision.write", "내선 · CTI Config 생성 / 삭제 실행", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("person.read", "상담사 조회 (소속 센터 확인)", "프로비저닝", true, true, true, false),
             new RbacPermissionRowDto("person.manage", "상담사 등록 / 수정 / 삭제", "프로비저닝", true, true, false, false),
-            new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정 (계정별 ON/OFF 가능)", "프로비저닝", true, true, false, false),
-            new RbacPermissionRowDto("dialplan.read", "선번장 조회 / Excel 내보내기", "센터 관리", true, true, false, true),
-            new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 백업 복원", "센터 관리", true, true, false, false),
+            new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("dialplan.read", "선번장 조회 / 내보내기", "센터 관리", true, true, false, true),
+            new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 복원", "센터 관리", true, true, false, false),
             new RbacPermissionRowDto("lookup", "통합 조회 (정합성 감사 포함)", "점검", true, true, false, true),
             new RbacPermissionRowDto("snapshots.read", "스냅샷 조회 · Diff 비교", "점검", true, true, false, false),
             new RbacPermissionRowDto("snapshots.restore", "스냅샷 캡처 · 삭제 · Config 실복원", "점검", true, false, false, false),
             new RbacPermissionRowDto("person.temp_grant", "임시 수정 권한 부여 · 요청 관리 (Person First/User Name)", "관리", true, false, false, false),
             new RbacPermissionRowDto("audit", "운영 감사 로그 열람", "관리", true, false, false, false),
-            new RbacPermissionRowDto("admin.users", "계정 · 권한 관리 (관리자 전용)", "관리", true, false, false, false),
-            new RbacPermissionRowDto("admin.infra", "연결 관리 (관리자 전용)", "관리", true, false, false, false)
+            new RbacPermissionRowDto("admin.users", "계정 · 소속 관리 (슈퍼계정 전용)", "관리", true, false, false, false),
+            new RbacPermissionRowDto("admin.infra", "연결 관리 (슈퍼계정 전용)", "관리", true, false, false, false)
         );
+    }
+
+    private static Map<String, Boolean> permsMapFromMatrix(List<RbacPermissionRowDto> matrix, String roleCol) {
+        Map<String, Boolean> m = new LinkedHashMap<>();
+        for (RbacPermissionRowDto row : matrix) {
+            if (row.key.startsWith("admin.")) continue;
+            boolean val = "operator".equals(roleCol)
+                    ? row.operator
+                    : "staff".equals(roleCol)
+                            ? row.staff
+                            : row.viewer;
+            m.put(row.key, val);
+        }
+        return m;
+    }
+
+    public static List<AffiliationMajorDto> defaultAffiliations() {
+        List<RbacPermissionRowDto> defMat = defaultMatrix();
+        return defaultAffiliationsFromMatrix(defMat);
+    }
+
+    private static List<AffiliationMajorDto> defaultAffiliationsFromMatrix(List<RbacPermissionRowDto> matrix) {
+        List<AffiliationMajorDto> majors = new ArrayList<>();
+
+        AffiliationSubDto dsSupport = new AffiliationSubDto(
+                "ds_support", "DS지원팀", "운영자", false, permsMapFromMatrix(matrix, "operator"));
+        AffiliationSubDto manager = new AffiliationSubDto(
+                "manager", "매니저", "센터 담당자", true, permsMapFromMatrix(matrix, "staff"));
+        majors.add(new AffiliationMajorDto("lb_ucess", "LBUcess", new ArrayList<>(Arrays.asList(dsSupport, manager))));
+
+        Map<String, Boolean> partnerPerms = new LinkedHashMap<>();
+        for (RbacPermissionRowDto row : matrix) {
+            if (row.key.startsWith("admin.")) continue;
+            partnerPerms.put(row.key, "dashboard".equals(row.key) || "ccp".equals(row.key)
+                    || "dialplan.read".equals(row.key) || "lookup".equals(row.key));
+        }
+        AffiliationSubDto partnerDefault = new AffiliationSubDto(
+                "partner_default", "일반 협력사", "", false, partnerPerms);
+        majors.add(new AffiliationMajorDto("partner", "협력사", new ArrayList<>(Arrays.asList(partnerDefault))));
+
+        AffiliationSubDto etcDefault = new AffiliationSubDto(
+                "etc_default", "일반", "", false, permsMapFromMatrix(matrix, "viewer"));
+        majors.add(new AffiliationMajorDto("etc", "기타", new ArrayList<>(Arrays.asList(etcDefault))));
+
+        return majors;
+    }
+
+    private synchronized void ensureCatalogSeededAndUsersMigrated() {
+        List<String> existing = jdbc.query(
+                "SELECT setting_value::text FROM portal_settings WHERE setting_key = ?",
+                (rs, rn) -> rs.getString(1), AFFILIATIONS_SETTING_KEY);
+        if (existing.isEmpty()) {
+            List<RbacPermissionRowDto> mat = getMatrix();
+            List<AffiliationMajorDto> seeded = defaultAffiliationsFromMatrix(mat);
+            try {
+                String json = mapper.writeValueAsString(seeded);
+                jdbc.update(
+                        "INSERT INTO portal_settings (setting_key, setting_value, updated_by, updated_at) "
+                        + "VALUES (?, ?::jsonb, 'system', NOW()) ON CONFLICT (setting_key) DO NOTHING",
+                        AFFILIATIONS_SETTING_KEY, json);
+            } catch (Exception ignored) {
+            }
+        }
+        // Migrate legacy role-only users without affiliation_sub_id (except admin superuser)
+        jdbc.update(
+                "UPDATE users SET affiliation_major_id = CASE "
+                + "WHEN UPPER(role) IN ('OPERATOR', 'STAFF') THEN 'lb_ucess' "
+                + "ELSE 'etc' END, "
+                + "affiliation_sub_id = CASE "
+                + "WHEN UPPER(role) = 'OPERATOR' THEN 'ds_support' "
+                + "WHEN UPPER(role) = 'STAFF' THEN 'manager' "
+                + "ELSE 'etc_default' END "
+                + "WHERE (affiliation_sub_id IS NULL OR affiliation_sub_id = '') "
+                + "AND LOWER(username) <> 'admin' AND UPPER(role) <> 'ADMIN'");
+    }
+
+    public List<AffiliationMajorDto> getAffiliations() {
+        List<String> rows = jdbc.query(
+                "SELECT setting_value::text FROM portal_settings WHERE setting_key = ?",
+                (rs, rn) -> rs.getString(1), AFFILIATIONS_SETTING_KEY);
+        if (rows.isEmpty()) {
+            ensureCatalogSeededAndUsersMigrated();
+            rows = jdbc.query(
+                    "SELECT setting_value::text FROM portal_settings WHERE setting_key = ?",
+                    (rs, rn) -> rs.getString(1), AFFILIATIONS_SETTING_KEY);
+        }
+        if (rows.isEmpty()) return defaultAffiliations();
+        try {
+            List<AffiliationMajorDto> list = mapper.readValue(rows.get(0), new TypeReference<List<AffiliationMajorDto>>() {});
+            if (list == null || list.isEmpty()) return defaultAffiliations();
+            for (AffiliationMajorDto m : list) {
+                if (m.subs == null) m.subs = new ArrayList<>();
+                for (AffiliationSubDto s : m.subs) {
+                    if (s.permissions == null) s.permissions = new LinkedHashMap<>();
+                    sanitizeSubPermissions(s);
+                }
+            }
+            return list;
+        } catch (Exception ex) {
+            return defaultAffiliations();
+        }
+    }
+
+    private static void sanitizeSubPermissions(AffiliationSubDto sub) {
+        Map<String, Boolean> normalized = new LinkedHashMap<>();
+        List<RbacPermissionRowDto> def = defaultMatrix();
+        for (RbacPermissionRowDto row : def) {
+            if (row.key.startsWith("admin.")) continue;
+            boolean val = sub.permissions != null && Boolean.TRUE.equals(sub.permissions.get(row.key));
+            if ("person.temp_grant".equals(row.key) && sub.centerScoped) {
+                val = false;
+            }
+            normalized.put(row.key, val);
+        }
+        sub.permissions = normalized;
+    }
+
+    @Transactional
+    public List<AffiliationMajorDto> saveAffiliations(List<AffiliationMajorDto> incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            throw new IllegalArgumentException("최소 1개 이상의 대분류 소속이 필요합니다.");
+        }
+        List<AffiliationMajorDto> previous = getAffiliations();
+        List<AffiliationMajorDto> clean = new ArrayList<>();
+        Set<String> majorIds = new HashSet<>();
+        Set<String> subIds = new HashSet<>();
+
+        for (AffiliationMajorDto mIn : incoming) {
+            if (mIn == null) continue;
+            String mName = mIn.name != null ? mIn.name.trim() : "";
+            if (mName.isEmpty()) {
+                throw new IllegalArgumentException("대분류 소속 이름을 입력하세요.");
+            }
+            String mId = (mIn.id != null && !mIn.id.trim().isEmpty())
+                    ? mIn.id.trim()
+                    : "grp_" + UUID.randomUUID().toString().substring(0, 8);
+            while (majorIds.contains(mId)) {
+                mId = "grp_" + UUID.randomUUID().toString().substring(0, 8);
+            }
+            majorIds.add(mId);
+
+            AffiliationMajorDto mOut = new AffiliationMajorDto();
+            mOut.id = mId;
+            mOut.name = mName;
+            mOut.subs = new ArrayList<>();
+
+            if (mIn.subs != null) {
+                for (AffiliationSubDto sIn : mIn.subs) {
+                    if (sIn == null) continue;
+                    String sName = sIn.name != null ? sIn.name.trim() : "";
+                    if (sName.isEmpty()) {
+                        throw new IllegalArgumentException("소분류 소속 이름을 입력하세요. (" + mName + ")");
+                    }
+                    String sId = (sIn.id != null && !sIn.id.trim().isEmpty())
+                            ? sIn.id.trim()
+                            : "sub_" + UUID.randomUUID().toString().substring(0, 8);
+                    while (subIds.contains(sId)) {
+                        sId = "sub_" + UUID.randomUUID().toString().substring(0, 8);
+                    }
+                    subIds.add(sId);
+
+                    AffiliationSubDto sOut = new AffiliationSubDto();
+                    sOut.id = sId;
+                    sOut.name = sName;
+                    sOut.description = sIn.description != null ? sIn.description.trim() : "";
+                    sOut.centerScoped = sIn.centerScoped;
+                    sOut.permissions = sIn.permissions != null ? new LinkedHashMap<>(sIn.permissions) : new LinkedHashMap<>();
+                    sanitizeSubPermissions(sOut);
+                    mOut.subs.add(sOut);
+                }
+            }
+            clean.add(mOut);
+        }
+
+        if (subIds.isEmpty()) {
+            throw new IllegalArgumentException("최소 1개 이상의 소분류 소속이 필요합니다.");
+        }
+
+        // Verify no existing users reference deleted sub-affiliations
+        for (AffiliationMajorDto oldMajor : previous) {
+            for (AffiliationSubDto oldSub : oldMajor.subs) {
+                if (!subIds.contains(oldSub.id)) {
+                    Integer assignedCnt = jdbc.queryForObject(
+                            "SELECT COUNT(*) FROM users WHERE affiliation_sub_id = ?",
+                            Integer.class, oldSub.id);
+                    if (assignedCnt != null && assignedCnt > 0) {
+                        throw new IllegalArgumentException(
+                                "'" + oldMajor.name + " · " + oldSub.name + "' 소속에 배정된 계정이 "
+                                + assignedCnt + "명 있어 삭제할 수 없습니다. 먼저 계정의 소속을 변경하세요.");
+                    }
+                }
+            }
+        }
+
+        try {
+            String json = mapper.writeValueAsString(clean);
+            String op = auditService.currentUsername();
+            jdbc.update(
+                "INSERT INTO portal_settings (setting_key, setting_value, updated_by, updated_at) "
+                + "VALUES (?, ?::jsonb, ?, NOW()) "
+                + "ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = NOW()",
+                AFFILIATIONS_SETTING_KEY, json, op);
+
+            // Propagate major_id, derived role, and centerScoped policy to assigned users
+            for (AffiliationMajorDto m : clean) {
+                for (AffiliationSubDto s : m.subs) {
+                    String compatRole = deriveCompatRole(s);
+                    jdbc.update(
+                            "UPDATE users SET affiliation_major_id = ?, role = ?, restrict_to_assigned = ?, updated_at = NOW() "
+                            + "WHERE affiliation_sub_id = ? AND LOWER(username) <> 'admin' AND UPPER(role) <> 'ADMIN'",
+                            m.id, compatRole, s.centerScoped, s.id);
+                }
+            }
+
+            auditService.recordSimple("UPDATE", "Portal", "Affiliation", AFFILIATIONS_SETTING_KEY, "", "",
+                    "소속 분류 및 권한 설정 저장 (대분류 " + clean.size() + "개, 소분류 " + subIds.size() + "개)");
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException("소속 설정 저장 실패: " + ex.getMessage(), ex);
+        }
+        return clean;
+    }
+
+    public static String deriveCompatRole(AffiliationSubDto sub) {
+        if (sub == null) return "VIEWER";
+        if (sub.centerScoped) return "STAFF";
+        Map<String, Boolean> p = sub.permissions;
+        if (p != null && (Boolean.TRUE.equals(p.get("provision.read"))
+                || Boolean.TRUE.equals(p.get("provision.write"))
+                || Boolean.TRUE.equals(p.get("person.manage"))
+                || Boolean.TRUE.equals(p.get("dialplan.write"))
+                || Boolean.TRUE.equals(p.get("lookup"))
+                || Boolean.TRUE.equals(p.get("snapshots.read"))
+                || Boolean.TRUE.equals(p.get("person.temp_grant")))) {
+            return "OPERATOR";
+        }
+        return "VIEWER";
+    }
+
+    public ResolvedAffiliation resolveSubById(String subId) {
+        List<AffiliationMajorDto> catalog = getAffiliations();
+        if (subId != null && !subId.trim().isEmpty()) {
+            String target = subId.trim();
+            for (AffiliationMajorDto m : catalog) {
+                for (AffiliationSubDto s : m.subs) {
+                    if (s.id.equalsIgnoreCase(target)) {
+                        ResolvedAffiliation res = new ResolvedAffiliation();
+                        res.majorId = m.id;
+                        res.majorName = m.name;
+                        res.sub = s;
+                        return res;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    public ResolvedAffiliation resolveAffiliationForUser(
+            String username, String role, String majorId, String subId) {
+        if ("admin".equalsIgnoreCase(username) || "ADMIN".equalsIgnoreCase(role)) {
+            ResolvedAffiliation res = new ResolvedAffiliation();
+            res.superAdmin = true;
+            res.majorId = "system";
+            res.majorName = "시스템";
+            res.sub = new AffiliationSubDto("super_admin", "관리자 (슈퍼계정)", "", false, new LinkedHashMap<>());
+            return res;
+        }
+        ResolvedAffiliation hit = resolveSubById(subId);
+        if (hit != null) return hit;
+
+        String fallbackSub = "STAFF".equalsIgnoreCase(role)
+                ? "manager"
+                : "OPERATOR".equalsIgnoreCase(role)
+                        ? "ds_support"
+                        : "etc_default";
+        hit = resolveSubById(fallbackSub);
+        if (hit != null) return hit;
+
+        List<AffiliationMajorDto> catalog = getAffiliations();
+        for (AffiliationMajorDto m : catalog) {
+            if (!m.subs.isEmpty()) {
+                ResolvedAffiliation res = new ResolvedAffiliation();
+                res.majorId = m.id;
+                res.majorName = m.name;
+                res.sub = m.subs.get(0);
+                return res;
+            }
+        }
+        ResolvedAffiliation empty = new ResolvedAffiliation();
+        empty.majorId = "etc";
+        empty.majorName = "기타";
+        empty.sub = new AffiliationSubDto("etc_default", "일반", "", false, new LinkedHashMap<>());
+        return empty;
     }
 
     public List<RbacPermissionRowDto> getMatrix() {
@@ -139,9 +456,13 @@ public class RbacAndPrefsService {
     }
 
     private static class UserAccessInfo {
+        String username = "";
         String role = "VIEWER";
+        String affiliationMajorId = "";
+        String affiliationSubId = "";
         boolean allowAgentGroup = false;
         Map<String, Boolean> overrides = new LinkedHashMap<>();
+        ResolvedAffiliation resolved;
     }
 
     private Map<String, Boolean> parseOverrides(String rawJson) {
@@ -168,9 +489,10 @@ public class RbacAndPrefsService {
         String uname = String.valueOf(auth.getPrincipal());
         if (!uname.isEmpty() && !"anonymousUser".equals(uname)) {
             List<UserAccessInfo> found = jdbc.query(
-                    "SELECT role, allow_agent_group, permission_overrides::text, is_active, deleted_at FROM users WHERE username = ?",
+                    "SELECT username, role, affiliation_major_id, affiliation_sub_id, allow_agent_group, permission_overrides::text, is_active, deleted_at FROM users WHERE username = ?",
                     (rs, rn) -> {
                         UserAccessInfo u = new UserAccessInfo();
+                        u.username = rs.getString("username");
                         boolean active = rs.getBoolean("is_active");
                         java.sql.Timestamp deletedAt = rs.getTimestamp("deleted_at");
                         if (!active || deletedAt != null) {
@@ -179,8 +501,11 @@ public class RbacAndPrefsService {
                         } else {
                             String r = rs.getString("role");
                             u.role = r != null ? r.trim().toUpperCase(Locale.ROOT) : "VIEWER";
+                            u.affiliationMajorId = rs.getString("affiliation_major_id");
+                            u.affiliationSubId = rs.getString("affiliation_sub_id");
                             u.allowAgentGroup = rs.getBoolean("allow_agent_group");
                             u.overrides = parseOverrides(rs.getString("permission_overrides"));
+                            u.resolved = resolveAffiliationForUser(u.username, u.role, u.affiliationMajorId, u.affiliationSubId);
                         }
                         return u;
                     }, uname);
@@ -190,9 +515,11 @@ public class RbacAndPrefsService {
             String a = ga.getAuthority();
             if (a != null && a.startsWith("ROLE_")) {
                 info.role = a.substring(5).toUpperCase(Locale.ROOT);
+                info.resolved = resolveAffiliationForUser(info.username, info.role, "", "");
                 return info;
             }
         }
+        info.resolved = resolveAffiliationForUser(info.username, info.role, "", "");
         return info;
     }
 
@@ -206,11 +533,18 @@ public class RbacAndPrefsService {
         resp.username = auditService.currentUsername();
         resp.role = access.role;
         resp.allowAgentGroup = access.allowAgentGroup;
+        if (access.resolved != null) {
+            resp.affiliationMajorId = access.resolved.majorId;
+            resp.affiliationMajorName = access.resolved.majorName;
+            resp.affiliationSubId = access.resolved.sub != null ? access.resolved.sub.id : "";
+            resp.affiliationSubName = access.resolved.sub != null ? access.resolved.sub.name : "";
+            resp.centerScoped = access.resolved.sub != null && access.resolved.sub.centerScoped;
+        }
 
-        List<RbacPermissionRowDto> matrix = getMatrix();
+        List<RbacPermissionRowDto> matrix = defaultMatrix();
         boolean canManagePerson = false;
         for (RbacPermissionRowDto row : matrix) {
-            boolean allowed = evalAccess(row, access);
+            boolean allowed = evalAccess(row.key, access);
             resp.permissions.put(row.key, allowed);
             if ("person.manage".equals(row.key) && allowed) {
                 canManagePerson = true;
@@ -223,23 +557,15 @@ public class RbacAndPrefsService {
     }
 
     public boolean hasPermission(String permKey) {
+        if (permKey == null) return false;
         UserAccessInfo access = currentUserAccess();
-        if ("ADMIN".equals(access.role)) return true;
-        if (permKey != null && permKey.startsWith("admin.")) return false;
-        if ("person.temp_grant".equals(permKey) && !"OPERATOR".equals(access.role)) return false;
-
-        List<RbacPermissionRowDto> matrix = getMatrix();
-        if ("person.read".equals(permKey)) {
-            for (RbacPermissionRowDto row : matrix) {
-                if ("person.manage".equals(row.key) && evalAccess(row, access)) return true;
-            }
+        if ("DISABLED".equalsIgnoreCase(access.role)) return false;
+        if ("admin".equalsIgnoreCase(access.username) || "ADMIN".equalsIgnoreCase(access.role)) return true;
+        if (permKey.startsWith("admin.")) return false;
+        if ("person.read".equals(permKey) && evalAccess("person.manage", access)) {
+            return true;
         }
-        for (RbacPermissionRowDto row : matrix) {
-            if (row.key.equals(permKey)) {
-                return evalAccess(row, access);
-            }
-        }
-        return false;
+        return evalAccess(permKey, access);
     }
 
     public void requirePermission(String permKey) {
@@ -248,26 +574,21 @@ public class RbacAndPrefsService {
         }
     }
 
-    private static boolean evalAccess(RbacPermissionRowDto row, UserAccessInfo access) {
-        if ("ADMIN".equalsIgnoreCase(access.role)) return true;
+    private static boolean evalAccess(String key, UserAccessInfo access) {
         if ("DISABLED".equalsIgnoreCase(access.role)) return false;
-        if (row.key != null && row.key.startsWith("admin.")) return false;
-        if ("person.temp_grant".equals(row.key) && !"OPERATOR".equalsIgnoreCase(access.role)) return false;
-        if (access.overrides != null && access.overrides.containsKey(row.key)) {
-            return Boolean.TRUE.equals(access.overrides.get(row.key));
+        if ("admin".equalsIgnoreCase(access.username) || "ADMIN".equalsIgnoreCase(access.role)) return true;
+        if (key == null || key.startsWith("admin.")) return false;
+        boolean isCenterScoped = access.resolved != null && access.resolved.sub != null && access.resolved.sub.centerScoped;
+        if ("person.temp_grant".equals(key) && isCenterScoped) return false;
+        if (access.overrides != null && access.overrides.containsKey(key)) {
+            return Boolean.TRUE.equals(access.overrides.get(key));
         }
-        if (evalRole(row, access.role)) return true;
-        return "agentgroup.manage".equals(row.key)
-                && "STAFF".equalsIgnoreCase(access.role)
-                && access.allowAgentGroup;
-    }
-
-    private static boolean evalRole(RbacPermissionRowDto row, String role) {
-        if ("ADMIN".equalsIgnoreCase(role)) return true;
-        if ("OPERATOR".equalsIgnoreCase(role)) return row.operator;
-        if ("STAFF".equalsIgnoreCase(role)) return row.staff;
-        if ("VIEWER".equalsIgnoreCase(role)) return row.viewer;
-        return false;
+        if (access.resolved != null && access.resolved.sub != null && access.resolved.sub.permissions != null) {
+            if (Boolean.TRUE.equals(access.resolved.sub.permissions.get(key))) {
+                return true;
+            }
+        }
+        return "agentgroup.manage".equals(key) && isCenterScoped && access.allowAgentGroup;
     }
 
     public Map<String, Object> getUserPreferences(String username) {
