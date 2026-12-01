@@ -134,6 +134,7 @@ export const PortalShell: React.FC = () => {
     fallbackPermsForRole(user?.role, user?.allowAgentGroup)
   );
   const [pendingTempCount, setPendingTempCount] = useState(0);
+  const [ccpEntryNonce, setCcpEntryNonce] = useState(0);
   const userNavigatedRef = useRef(false);
 
   const hasPerm = useCallback(
@@ -300,6 +301,9 @@ export const PortalShell: React.FC = () => {
     userNavigatedRef.current = true;
     setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
     setActiveTab(tab);
+    if (tab === 'ccp') {
+      setCcpEntryNonce((n) => n + 1);
+    }
   };
 
   useEffect(() => {
@@ -564,7 +568,7 @@ export const PortalShell: React.FC = () => {
 
           {visitedTabs.ccp && hasPerm('ccp') && (
             <div style={{ display: activeTab === 'ccp' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <CcpPage prefs={prefs} onSavePrefs={handleSavePrefs} />
+              <CcpPage prefs={prefs} onSavePrefs={handleSavePrefs} entryNonce={ccpEntryNonce} />
             </div>
           )}
 

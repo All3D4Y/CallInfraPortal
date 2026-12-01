@@ -241,6 +241,9 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
               {!summary?.restrictedToAssigned && (
                 <option value="">전체 센터 ({summary?.centers.length || 0})</option>
               )}
+              {summary?.restrictedToAssigned && (summary?.centers.length || 0) === 0 && (
+                <option value="">배정된 센터 없음</option>
+              )}
               {(summary?.centers || []).map((c) => (
                 <option key={c.customerName} value={c.customerName}>
                   {c.customerName}

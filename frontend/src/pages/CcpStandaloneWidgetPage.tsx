@@ -21,12 +21,14 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
   const [streamConnected, setStreamConnected] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
+  const isRestrictedUser = Boolean(user?.centerScoped || user?.restrictToAssigned);
+
   const [selectedCenter, setSelectedCenter] = useState<string>(() => {
     const paramCenter = new URLSearchParams(window.location.search).get('center') || '';
-    if (user?.restrictToAssigned && user?.assignedCustomers?.length) {
-      return user.assignedCustomers[0];
+    if (isRestrictedUser) {
+      return user?.assignedCustomers?.[0] || '';
     }
-    return paramCenter || loadUserPrefs(user?.username).ccpSelectedCustomer || user?.assignedCustomers?.[0] || '';
+    return paramCenter || '';
   });
 
   useEffect(() => {
@@ -62,9 +64,14 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
   }, [user?.username]);
 
   useEffect(() => {
-    if (summary?.restrictedToAssigned && summary.centers.length > 0) {
-      if (!selectedCenter || !summary.centers.some((c) => c.customerName === selectedCenter)) {
-        setSelectedCenter(summary.centers[0].customerName);
+    if (!summary) return;
+    if (summary.restrictedToAssigned) {
+      if (summary.centers.length > 0) {
+        if (!selectedCenter || !summary.centers.some((c) => c.customerName === selectedCenter)) {
+          setSelectedCenter(summary.centers[0].customerName);
+        }
+      } else if (selectedCenter) {
+        setSelectedCenter('');
       }
     }
   }, [summary, selectedCenter]);
