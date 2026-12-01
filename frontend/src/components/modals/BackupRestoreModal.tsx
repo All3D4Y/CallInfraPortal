@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Camera, Download, Eye, GitCompare, History, RotateCcw, Search, Table2, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { useToast } from '../Toast';
+import { SegmentedTabs } from '../SegmentedTabs';
 import {
   DialPlanBackupMetaDto,
   DialPlanBackupPreviewResponse,
@@ -349,31 +350,33 @@ export const BackupRestoreModal: React.FC<Props> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div className="segmented">
-                    <button
-                      type="button"
-                      className={`segmented-btn ${previewTab === 'diff' ? 'active' : ''}`}
-                      onClick={() => setPreviewTab('diff')}
-                    >
-                      <GitCompare size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                      현재 대비 차이 ({diffCounts.added + diffCounts.removed + diffCounts.modified})
-                    </button>
-                    <button
-                      type="button"
-                      className={`segmented-btn ${previewTab === 'centers' ? 'active' : ''}`}
-                      onClick={() => setPreviewTab('centers')}
-                    >
-                      <Table2 size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                      센터 · 회선 ({preview.backupCenterCount})
-                    </button>
-                    <button
-                      type="button"
-                      className={`segmented-btn ${previewTab === 'resources' ? 'active' : ''}`}
-                      onClick={() => setPreviewTab('resources')}
-                    >
-                      자원 · 멘트 · PRI+
-                    </button>
-                  </div>
+                  <SegmentedTabs
+                    value={previewTab}
+                    onChange={setPreviewTab}
+                    ariaLabel="백업 미리보기 탭"
+                    items={[
+                      {
+                        value: 'diff',
+                        label: (
+                          <>
+                            <GitCompare size={11} /> 현재 대비 차이 ({diffCounts.added + diffCounts.removed + diffCounts.modified})
+                          </>
+                        ),
+                      },
+                      {
+                        value: 'centers',
+                        label: (
+                          <>
+                            <Table2 size={11} /> 센터 · 회선 ({preview.backupCenterCount})
+                          </>
+                        ),
+                      },
+                      {
+                        value: 'resources',
+                        label: '자원 · 멘트 · PRI+',
+                      },
+                    ]}
+                  />
                   <button type="button" className="btn xs" onClick={() => setPreview(null)}>
                     미리보기 닫기
                   </button>

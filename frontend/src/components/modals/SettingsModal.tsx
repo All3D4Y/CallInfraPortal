@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { PORTAL_THEMES, useTheme } from '../../context/ThemeContext';
 import { useToast } from '../Toast';
+import { SegmentedTabs } from '../SegmentedTabs';
 import { CustomerDto, NavTabId } from '../../types/portal';
 import { UserPreferences } from '../../utils/userPrefs';
 
@@ -103,32 +104,40 @@ export const SettingsModal: React.FC<Props> = ({
             background: 'var(--surface-alt)',
           }}
         >
-          <div className="segmented">
-            <button
-              className={`segmented-btn ${tab === 'general' ? 'active' : ''}`}
-              onClick={() => setTab('general')}
-            >
-              <Layout size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              시작화면 · 테마
-            </button>
-            <button
-              className={`segmented-btn ${tab === 'personal-rules' ? 'active' : ''}`}
-              onClick={() => setTab('personal-rules')}
-            >
-              <Sliders size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              정합성 · 미사용 자원 기준
-            </button>
-            <button
-              className={`segmented-btn ${tab === 'password' ? 'active' : ''}`}
-              onClick={() => setTab('password')}
-            >
-              <KeyRound size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              비밀번호 변경
-            </button>
-          </div>
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            ariaLabel="개인 설정 탭"
+            items={[
+              {
+                value: 'general',
+                label: (
+                  <>
+                    <Layout size={12} /> 시작화면 · 테마
+                  </>
+                ),
+              },
+              {
+                value: 'personal-rules',
+                label: (
+                  <>
+                    <Sliders size={12} /> 정합성 · 미사용 자원 기준
+                  </>
+                ),
+              },
+              {
+                value: 'password',
+                label: (
+                  <>
+                    <KeyRound size={12} /> 비밀번호 변경
+                  </>
+                ),
+              },
+            ]}
+          />
         </div>
 
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div key={tab} className="modal-body tab-panel-enter" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {tab === 'general' ? (
             <>
               <div className="card">

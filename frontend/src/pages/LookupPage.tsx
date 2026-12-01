@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import {
   CenterAuditResponse,
   CustomerDto,
@@ -210,18 +211,33 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
         <div className="block-title-group">
           <span className="block-title">통합 조회</span>
         </div>
-        <div className="segmented">
-          <button className={`segmented-btn ${mode === 'search' ? 'active' : ''}`} onClick={() => setMode('search')}>
-            <Search size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} /> 통합 교차 검색
-          </button>
-          <button className={`segmented-btn ${mode === 'audit' ? 'active' : ''}`} onClick={() => setMode('audit')}>
-            <ShieldCheck size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} /> 센터 정합성 감사
-          </button>
-        </div>
+        <SegmentedTabs
+          value={mode}
+          onChange={setMode}
+          ariaLabel="통합 조회 모드 전환"
+          items={[
+            {
+              value: 'search',
+              label: (
+                <>
+                  <Search size={12} /> 통합 교차 검색
+                </>
+              ),
+            },
+            {
+              value: 'audit',
+              label: (
+                <>
+                  <ShieldCheck size={12} /> 센터 정합성 감사
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {mode === 'search' ? (
-        <div className={`lookup-workspace ${searchResp ? 'is-searched' : ''}`}>
+        <div key="search" className={`lookup-workspace tab-panel-enter ${searchResp ? 'is-searched' : ''}`}>
           <div className="lookup-top-spacer" />
 
           <div className="lookup-search-dock">
@@ -272,20 +288,18 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
               </div>
 
               {filterOpen && (
-                <div className="dash-filter-drawer">
+                <div className="dash-filter-drawer tab-panel-enter">
                   <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
-                  <div className="segmented">
-                    {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
-                      <button
-                        key={sm}
-                        type="button"
-                        className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
-                        onClick={() => setSourceMode(sm)}
-                      >
-                        {sm === 'ALL' ? 'Config + 선번장' : sm === 'CONFIG' ? 'Config만' : '선번장만'}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedTabs
+                    value={sourceMode}
+                    onChange={setSourceMode}
+                    ariaLabel="검색 범위"
+                    items={[
+                      { value: 'ALL', label: 'Config + 선번장' },
+                      { value: 'CONFIG', label: 'Config만' },
+                      { value: 'DIALPLAN', label: '선번장만' },
+                    ]}
+                  />
 
                   <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
                   <select
@@ -485,7 +499,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
         </div>
       ) : (
         /* CENTER AUDIT */
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
+        <div key="audit" className="tab-panel-enter" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
           <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, fontSize: 12 }}>감사 대상</span>
@@ -537,19 +551,19 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
             )}
           </div>
 
-          <div className="segmented" style={{ alignSelf: 'flex-start' }}>
-            <button className={`segmented-btn ${auditTab === 'issues' ? 'active' : ''}`} onClick={() => setAuditTab('issues')}>
-              이상 · 누락 내역 ({filteredIssues.length})
-            </button>
-            <button className={`segmented-btn ${auditTab === 'pairs' ? 'active' : ''}`} onClick={() => setAuditTab('pairs')}>
-              DN↔Place · Login↔ACD 페어 ({filteredPairs.length})
-            </button>
-            <button className={`segmented-btn ${auditTab === 'summary' ? 'active' : ''}`} onClick={() => setAuditTab('summary')}>
-              고객사별 현황 ({filteredSummaries.length})
-            </button>
-          </div>
+          <SegmentedTabs
+            value={auditTab}
+            onChange={setAuditTab}
+            style={{ alignSelf: 'flex-start' }}
+            ariaLabel="정합성 감사 결과 탭"
+            items={[
+              { value: 'issues', label: `이상 · 누락 내역 (${filteredIssues.length})` },
+              { value: 'pairs', label: `DN↔Place · Login↔ACD 페어 (${filteredPairs.length})` },
+              { value: 'summary', label: `고객사별 현황 (${filteredSummaries.length})` },
+            ]}
+          />
 
-          <div className="table-wrap is-fit">
+          <div key={auditTab} className="table-wrap is-fit tab-panel-enter">
             {auditTab === 'issues' ? (
               <table className="data-table">
                 <thead>

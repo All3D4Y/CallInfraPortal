@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import {
   TempGrantUserOptionDto,
   TempPermissionAdminListResponse,
@@ -612,24 +613,18 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
             <div className="block-title-group">
               <span className="block-title">처리 이력 ({historyItems.length})</span>
             </div>
-            <div className="segmented">
-              {[
-                ['ALL', '전체'],
-                ['EXPIRED', '만료됨'],
-                ['REJECTED', '반려'],
-                ['REVOKED', '회수됨'],
-                ['CANCELLED', '요청 취소'],
-              ].map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`segmented-btn ${historyFilter === k ? 'active' : ''}`}
-                  onClick={() => setHistoryFilter(k)}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              value={historyFilter}
+              onChange={setHistoryFilter}
+              ariaLabel="처리 이력 필터"
+              items={[
+                { value: 'ALL', label: '전체' },
+                { value: 'EXPIRED', label: '만료됨' },
+                { value: 'REJECTED', label: '반려' },
+                { value: 'REVOKED', label: '회수됨' },
+                { value: 'CANCELLED', label: '요청 취소' },
+              ]}
+            />
           </div>
 
           <div className="table-wrap" style={{ maxHeight: 460 }}>

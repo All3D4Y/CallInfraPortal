@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Download, FileCode2, GitCompare, RefreshCw, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { useToast } from '../../components/Toast';
+import { SegmentedTabs } from '../../components/SegmentedTabs';
 
 interface RawMetricSnapshot {
   key: string;
@@ -123,14 +124,29 @@ const CcpVerifyPanel: React.FC<Props> = ({ customerName, onClose }) => {
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <div className="segmented">
-            <button className={`segmented-btn ${tab === 'raw' ? 'active' : ''}`} onClick={() => setTab('raw')}>
-              <FileCode2 size={11} /> 원시 EventInfo ({filteredRaw.length})
-            </button>
-            <button className={`segmented-btn ${tab === 'diff' ? 'active' : ''}`} onClick={() => setTab('diff')}>
-              <CheckCircle2 size={11} /> CCPulse+ 수치 비교
-            </button>
-          </div>
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            ariaLabel="교차 검증 보기 탭"
+            items={[
+              {
+                value: 'raw',
+                label: (
+                  <>
+                    <FileCode2 size={11} /> 원시 EventInfo ({filteredRaw.length})
+                  </>
+                ),
+              },
+              {
+                value: 'diff',
+                label: (
+                  <>
+                    <CheckCircle2 size={11} /> CCPulse+ 수치 비교
+                  </>
+                ),
+              },
+            ]}
+          />
           <button className="btn xs" disabled={loading} onClick={loadRaw}>
             <RefreshCw size={11} /> 새로고침
           </button>

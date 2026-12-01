@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import {
   CustomerDto,
   DialPlanCenterDto,
@@ -168,6 +169,7 @@ export const DialPlanPage: React.FC<Props> = ({
   const [undoStack, setUndoStack] = useState<DialPlanDatabaseDto[]>([]);
   const [redoStack, setRedoStack] = useState<DialPlanDatabaseDto[]>([]);
   const [editMode, setEditMode] = useState(false);
+  const [modeAnim, setModeAnim] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -364,6 +366,12 @@ export const DialPlanPage: React.FC<Props> = ({
   useEffect(() => {
     if (!canWrite && editMode) setEditMode(false);
   }, [canWrite, editMode]);
+
+  useEffect(() => {
+    setModeAnim(true);
+    const id = window.setTimeout(() => setModeAnim(false), 260);
+    return () => window.clearTimeout(id);
+  }, [editMode]);
 
   const statusCounts = useMemo(() => {
     const centers = db?.centers || [];
@@ -691,27 +699,53 @@ export const DialPlanPage: React.FC<Props> = ({
       <div className="sub-header" style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center' }}>
         <div className="block-title-group">
           <span className="block-title">선번장</span>
-          <span className={`pill ${dirty ? 'warn' : editMode ? 'ok' : ''}`}>
+          <span key={`${editMode}-${dirty}`} className={`pill tab-panel-enter ${dirty ? 'warn' : editMode ? 'oxe' : ''}`}>
             {editMode ? (dirty ? '미저장 변경됨' : '편집 모드') : '조회 모드'}
           </span>
         </div>
 
-        <div className="segmented" style={{ borderColor: 'var(--primary)', borderWidth: 1.5, padding: 2 }}>
-          <button className={`segmented-btn ${!editMode ? 'active' : ''}`} onClick={() => handleToggleMode(false)}>
-            <Lock size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-            조회 모드
-          </button>
-          {canWrite && (
-            <button className={`segmented-btn ${editMode ? 'active' : ''}`} onClick={() => handleToggleMode(true)}>
-              <Pencil size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              편집 모드
-            </button>
-          )}
-        </div>
+        <SegmentedTabs
+          variant="mode"
+          tone={editMode ? 'oxe' : 'primary'}
+          value={editMode ? 'edit' : 'view'}
+          onChange={(v) => handleToggleMode(v === 'edit')}
+          ariaLabel="선번장 모드 전환"
+          items={
+            canWrite
+              ? [
+                  {
+                    value: 'view',
+                    label: (
+                      <>
+                        <Lock size={11} /> 조회 모드
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'edit',
+                    label: (
+                      <>
+                        <Pencil size={11} /> 편집 모드
+                      </>
+                    ),
+                  },
+                ]
+              : [
+                  {
+                    value: 'view',
+                    label: (
+                      <>
+                        <Lock size={11} /> 조회 모드
+                      </>
+                    ),
+                  },
+                ]
+          }
+        />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 5, flexWrap: 'wrap' }}>
           {canWrite && editMode && (
-            <>
+            <div className="tab-panel-enter" style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
               <button className="btn sm" disabled={undoStack.length === 0} onClick={handleUndo} title="실행 취소 (Ctrl+Z)">
                 <Undo2 size={12} />
               </button>
@@ -724,7 +758,7 @@ export const DialPlanPage: React.FC<Props> = ({
               <button className="btn sm primary" disabled={!dirty || saving} onClick={handleSaveAll} title="저장 (Ctrl+S)">
                 <Save size={12} /> {saving ? '저장중' : '저장'}
               </button>
-            </>
+            </div>
           )}
           <button className="btn sm" onClick={onOpenBackups} title="선번장 버전 저장 · 미리보기 · 내보내기 · 복원">
             <History size={12} /> {canWrite ? '버전 관리 · 복원' : '버전 미리보기 · 내보내기'}
@@ -746,26 +780,19 @@ export const DialPlanPage: React.FC<Props> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div className="segmented">
-            <button
-              className={`segmented-btn ${subTab === 'dialplan' ? 'active' : ''}`}
-              onClick={() => { setSubTab('dialplan'); setOpenColFilter(null); }}
-            >
-              Dial-Plan
-            </button>
-            <button
-              className={`segmented-btn ${subTab === 'prompts' ? 'active' : ''}`}
-              onClick={() => { setSubTab('prompts'); setOpenColFilter(null); }}
-            >
-              멘트 목록
-            </button>
-            <button
-              className={`segmented-btn ${subTab === 'priPlus' ? 'active' : ''}`}
-              onClick={() => { setSubTab('priPlus'); setOpenColFilter(null); }}
-            >
-              PRI +
-            </button>
-          </div>
+          <SegmentedTabs
+            value={subTab}
+            onChange={(next) => {
+              setSubTab(next);
+              setOpenColFilter(null);
+            }}
+            ariaLabel="선번장 하위 탭"
+            items={[
+              { value: 'dialplan', label: 'Dial-Plan' },
+              { value: 'prompts', label: '멘트 목록' },
+              { value: 'priPlus', label: 'PRI +' },
+            ]}
+          />
 
           {subTab === 'prompts' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -920,7 +947,12 @@ export const DialPlanPage: React.FC<Props> = ({
             선번장 데이터베이스 불러오는 중...
           </div>
         ) : subTab === 'dialplan' ? (
-          <div ref={outerWrapRef} className="table-wrap is-fit" style={{ minWidth: 0 }}>
+          <div
+            key="dialplan"
+            ref={outerWrapRef}
+            className={`table-wrap is-fit tab-panel-enter${modeAnim ? ' mode-panel-flash' : ''}`}
+            style={{ minWidth: 0 }}
+          >
             <table className="data-table centered">
               <thead>
                 <tr>
@@ -1324,7 +1356,7 @@ export const DialPlanPage: React.FC<Props> = ({
           </div>
         ) : subTab === 'prompts' ? (
           /* TAB 2: 멘트 목록 (Dedicated Full-Height Single Table) */
-          <div className="card is-fit" style={{ gap: 8 }}>
+          <div key="prompts" className="card is-fit tab-panel-enter" style={{ gap: 8 }}>
             <div className="table-wrap is-fit">
               <table className="data-table">
                 <thead>
@@ -1366,7 +1398,11 @@ export const DialPlanPage: React.FC<Props> = ({
           </div>
         ) : (
           /* TAB 3: PRI + (All Remaining Infrastructure Masters Combined) */
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div
+            key="priPlus"
+            className={`tab-panel-enter${modeAnim ? ' mode-panel-flash' : ''}`}
+            style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {(
                 [

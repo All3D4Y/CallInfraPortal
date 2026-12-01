@@ -947,8 +947,8 @@ body,
   white-space: nowrap;
   transition: all 0.14s ease;
 }
-.btn:hover:not(:disabled) {
-  background: var(--surface-alt);
+.btn:not(.primary):not(.oxe):not(.danger):not(.warn):not(.dash-hero-btn):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
   border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
 }
 .btn:disabled {
@@ -974,7 +974,7 @@ body,
   box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .btn.primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.07);
   border-color: transparent;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 36%, transparent);
 }
@@ -984,44 +984,130 @@ body,
   border-color: transparent;
   box-shadow: 0 4px 12px color-mix(in srgb, var(--oxe) 26%, transparent);
 }
+.btn.oxe:hover:not(:disabled) {
+  filter: brightness(1.07);
+  border-color: transparent;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--oxe) 36%, transparent);
+}
 .btn.danger {
   background: var(--danger-bg);
   color: var(--danger-fg);
   border-color: var(--danger-border);
+}
+.btn.danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+  border-color: var(--danger-border);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--danger-bg) 30%, transparent);
 }
 .btn.warn {
   background: var(--warn-bg);
   color: var(--warn-fg);
   border-color: var(--warn-border);
 }
+.btn.warn:hover:not(:disabled) {
+  filter: brightness(0.96);
+  border-color: var(--warn-fg);
+}
 
-/* Segmented group */
+/* Segmented group + Animated Sliding Tabs */
 .segmented {
+  position: relative;
   display: inline-flex;
   align-items: center;
   background: var(--surface-alt);
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 12px;
   padding: 3px;
   gap: 2px;
 }
+.segmented.is-mode {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.segmented-thumb {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 9px;
+  background: var(--hero-grad);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 30%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+.segmented-thumb.is-oxe {
+  background: linear-gradient(135deg, var(--oxe) 0%, #06B6D4 100%);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--oxe) 30%, transparent);
+}
+.segmented-thumb.is-animated {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.22s ease,
+    box-shadow 0.22s ease;
+}
 .segmented-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  padding: 5px 11px;
-  border-radius: 8px;
-  font-size: 11.5px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 12px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.14s ease;
+  transition: color 0.18s ease, background-color 0.16s ease;
+}
+.segmented-btn:not(.active):hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
 }
 .segmented-btn.active {
   background: var(--hero-grad);
   color: var(--primary-fg);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.segmented.is-sliding .segmented-btn.active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--primary-fg);
+}
+
+@keyframes tabPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-panel-enter {
+  animation: tabPanelEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modeSwitchFlash {
+  from {
+    opacity: 0.72;
+    transform: scale(0.996);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mode-panel-flash {
+  animation: modeSwitchFlash 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Chips & Status Pills */
@@ -2529,10 +2615,10 @@ th.ccp-preview-col-off {
 }
 
 .prov-edit-num-btn:hover:not(:disabled) {
-  background: var(--primary);
-  color: var(--primary-fg);
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  color: var(--primary);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.26);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 20%, transparent);
 }
 
 .prov-edit-num-btn:active:not(:disabled) {
@@ -3387,10 +3473,10 @@ td.is-dirty-cell .input {
 }
 
 .prov-center-back-btn:hover:not(:disabled) {
-  background: var(--primary);
-  color: var(--primary-fg);
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  color: var(--primary);
   transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
 .prov-center-back-btn:active:not(:disabled) {
@@ -4600,7 +4686,12 @@ td.is-dirty-cell .input {
   backdrop-filter: blur(8px);
 }
 
-.dash-hero-btn:hover,
+.dash-hero-btn:hover {
+  background: rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.55) !important;
+}
+
 .dash-hero-btn.is-active {
   background: #ffffff !important;
   color: var(--primary) !important;

@@ -35,6 +35,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import {
   CustomerDto,
   MyTempPermissionStatusResponse,
@@ -339,6 +340,8 @@ interface PropertyModalState {
 }
 
   const [listBusy, setListBusy] = useState(false);
+  const [loadedCustomer, setLoadedCustomer] = useState('');
+  const latestLoadCenterRef = useRef('');
   const [listError, setListError] = useState('');
   const [existingList, setExistingList] = useState<EditablePersonRow[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Record<string, boolean>>({});
@@ -550,15 +553,19 @@ interface PropertyModalState {
 
   const loadPersons = async (cname: string): Promise<EditablePersonRow[]> => {
     if (!cname) {
+      latestLoadCenterRef.current = '';
+      setLoadedCustomer('');
       setExistingList([]);
       setListError('');
       setSelectedRowKeys({});
       return [];
     }
+    latestLoadCenterRef.current = cname;
     setListBusy(true);
     setListError('');
     try {
       const res = await api.listPersons(cname);
+      if (latestLoadCenterRef.current !== cname) return [];
       const rows: EditablePersonRow[] = (res.items || []).map((p, idx) => ({
         ...p,
         _rowKey: `${p.userName}__${idx}`,
@@ -570,13 +577,18 @@ interface PropertyModalState {
       }));
       setExistingList(rows);
       setSelectedRowKeys({});
+      setLoadedCustomer(cname);
       return rows;
     } catch (e: any) {
+      if (latestLoadCenterRef.current !== cname) return [];
       setExistingList([]);
       setListError(e.message || 'Person 목록을 불러오지 못했습니다.');
+      setLoadedCustomer(cname);
       return [];
     } finally {
-      setListBusy(false);
+      if (latestLoadCenterRef.current === cname) {
+        setListBusy(false);
+      }
     }
   };
 
@@ -640,6 +652,8 @@ interface PropertyModalState {
       loadPersons(customerName);
       loadTempStatus(customerName);
     } else {
+      latestLoadCenterRef.current = '';
+      setLoadedCustomer('');
       setExistingList([]);
       setListError('');
       setTempStatus(null);
@@ -1669,8 +1683,24 @@ interface PropertyModalState {
           ) : (
             <CenterSpotlightPicker customers={allowedCustomers} onSelect={setCustomerName} />
           )
+        ) : loadedCustomer !== selectedCustomer.name ? (
+          <div key={`loading-${selectedCustomer.name}`} className="tab-panel-enter" style={{ paddingTop: 48 }}>
+            <div className="prov-busy-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <Loader2 size={17} className="spin" style={{ color: 'var(--primary)' }} />
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>
+                  &apos;{selectedCustomer.name}&apos; 상담사 목록 조회 중...
+                </span>
+              </div>
+              <div className="prov-busy-progress-track">
+                <div className="prov-busy-progress-bar" />
+              </div>
+            </div>
+          </div>
         ) : (
           <div
+            key={`loaded-${selectedCustomer.name}`}
+            className="tab-panel-enter"
             style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}
             onClick={(e) => {
               if (e.target === e.currentTarget) setSelectedRowKeys({});
@@ -1710,35 +1740,37 @@ interface PropertyModalState {
                 >
                   <RefreshCw size={12} className={listBusy ? 'spin' : ''} /> 새로고침
                 </button>
-                <div className="person-view-tabs" role="tablist" aria-label="Person 보기 방식">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={viewMode === 'icon'}
-                    className={`person-view-tab ${viewMode === 'icon' ? 'is-active' : ''}`}
-                    onClick={() => setViewMode('icon')}
-                  >
-                    <LayoutGrid size={13} /> 아이콘
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={viewMode === 'card'}
-                    className={`person-view-tab ${viewMode === 'card' ? 'is-active' : ''}`}
-                    onClick={() => setViewMode('card')}
-                  >
-                    <CreditCard size={13} /> 프로필 카드
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={viewMode === 'excel'}
-                    className={`person-view-tab ${viewMode === 'excel' ? 'is-active' : ''}`}
-                    onClick={() => setViewMode('excel')}
-                  >
-                    <Table2 size={13} /> 엑셀
-                  </button>
-                </div>
+                <SegmentedTabs
+                  value={viewMode}
+                  onChange={setViewMode}
+                  ariaLabel="Person 보기 방식"
+                  items={[
+                    {
+                      value: 'icon',
+                      label: (
+                        <>
+                          <LayoutGrid size={13} /> 아이콘
+                        </>
+                      ),
+                    },
+                    {
+                      value: 'card',
+                      label: (
+                        <>
+                          <CreditCard size={13} /> 프로필 카드
+                        </>
+                      ),
+                    },
+                    {
+                      value: 'excel',
+                      label: (
+                        <>
+                          <Table2 size={13} /> 엑셀
+                        </>
+                      ),
+                    },
+                  ]}
+                />
                 <span className="pill neutral">
                   {filteredExisting.length === existingList.length
                     ? `총 ${existingList.length}명`
@@ -2000,7 +2032,7 @@ interface PropertyModalState {
                         )}
                       </div>
                     ) : viewMode === 'icon' ? (
-                      <div className="person-icon-grid">
+                      <div key="icon" className="person-icon-grid tab-panel-enter">
                         {filteredExisting.map((p) => {
                           const isSelected = Boolean(selectedRowKeys[p._rowKey]);
                           const dirty = isExistingRowDirty(p);
@@ -2086,7 +2118,7 @@ interface PropertyModalState {
                         })}
                       </div>
                     ) : (
-                      <div className="person-profile-grid">
+                      <div key="card" className="person-profile-grid tab-panel-enter">
                         {filteredExisting.map((p) => {
                           const isSelected = Boolean(selectedRowKeys[p._rowKey]);
                           const dirty = isExistingRowDirty(p);
@@ -2209,7 +2241,7 @@ interface PropertyModalState {
                 </div>
               </>
             ) : (
-            <div className="table-wrap is-fit" style={{ background: 'var(--surface)' }}>
+            <div key="excel" className="table-wrap is-fit tab-panel-enter" style={{ background: 'var(--surface)' }}>
               <table className="data-table">
                 <thead>
                   <tr>

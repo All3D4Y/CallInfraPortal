@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import { AuditLogRowDto, CcpSummaryResponse, CustomerDto, NavTabId } from '../types/portal';
 import {
   DashboardWidgetId,
@@ -824,20 +825,18 @@ export const DashboardPage: React.FC<Props> = ({
         </div>
 
         {showUnifiedSearch && filterOpen && (
-          <div className="dash-filter-drawer">
+          <div className="dash-filter-drawer tab-panel-enter">
             <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
-            <div className="segmented">
-              {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
-                <button
-                  key={sm}
-                  type="button"
-                  className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
-                  onClick={() => setSourceMode(sm)}
-                >
-                  {sm === 'ALL' ? '전체' : sm === 'CONFIG' ? 'Config' : '선번장'}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              value={sourceMode}
+              onChange={setSourceMode}
+              ariaLabel="검색 범위"
+              items={[
+                { value: 'ALL', label: '전체' },
+                { value: 'CONFIG', label: 'Config' },
+                { value: 'DIALPLAN', label: '선번장' },
+              ]}
+            />
 
             <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
             <select

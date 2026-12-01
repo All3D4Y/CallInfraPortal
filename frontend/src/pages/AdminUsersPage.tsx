@@ -19,6 +19,7 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import { CenterPickerModal } from '../components/CenterPickerModal';
 import { AffiliationSettingsPanel, PORTAL_PERMISSION_ROWS } from '../components/admin/AffiliationSettingsPanel';
 import { AffiliationMajorDto, AffiliationSubDto, CustomerDto, UserInfo } from '../types/portal';
@@ -483,24 +484,29 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         </div>
 
         <div className="person-sub-header-center">
-          <div className="segmented">
-            <button
-              type="button"
-              className={`segmented-btn ${subTab === 'users' ? 'active' : ''}`}
-              onClick={() => setSubTab('users')}
-            >
-              <Users size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              계정 관리 ({users.length})
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${subTab === 'affiliations' ? 'active' : ''}`}
-              onClick={() => setSubTab('affiliations')}
-            >
-              <Layers size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              소속 설정 ({totalSubCount})
-            </button>
-          </div>
+          <SegmentedTabs
+            value={subTab}
+            onChange={setSubTab}
+            ariaLabel="계정 및 소속 관리 탭"
+            items={[
+              {
+                value: 'users',
+                label: (
+                  <>
+                    <Users size={12} /> 계정 관리 ({users.length})
+                  </>
+                ),
+              },
+              {
+                value: 'affiliations',
+                label: (
+                  <>
+                    <Layers size={12} /> 소속 설정 ({totalSubCount})
+                  </>
+                ),
+              },
+            ]}
+          />
         </div>
 
         <div className="person-sub-header-right" aria-hidden="true" />
@@ -508,7 +514,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
       <div style={{ flex: 1, minHeight: 0, overflow: subTab === 'users' ? 'hidden' : 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {subTab === 'users' ? (
-          <div className="card is-fit">
+          <div key="users" className="card is-fit tab-panel-enter">
             <div className="block-header">
               <div className="block-title-group">
                 <span className="block-title">사용자</span>
@@ -729,12 +735,14 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             </div>
           </div>
         ) : (
-          <AffiliationSettingsPanel
-            catalog={catalog}
-            users={users}
-            saving={savingCatalog}
-            onSaveCatalog={handleSaveAffiliationsCatalog}
-          />
+          <div key="affiliations" className="tab-panel-enter">
+            <AffiliationSettingsPanel
+              catalog={catalog}
+              users={users}
+              saving={savingCatalog}
+              onSaveCatalog={handleSaveAffiliationsCatalog}
+            />
+          </div>
         )}
       </div>
 
