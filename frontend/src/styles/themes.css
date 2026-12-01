@@ -4169,10 +4169,11 @@ td.is-dirty-cell .input {
   .person-sub-header-center {
     order: 3;
     width: 100%;
+    justify-content: flex-start;
   }
 
   .person-sub-header-right {
-    display: none;
+    justify-content: flex-end;
   }
 }
 

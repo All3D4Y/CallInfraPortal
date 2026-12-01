@@ -27,6 +27,14 @@ import {
 
 interface Props {
   customers: CustomerDto[];
+  embedded?: boolean;
+  controlledCenterName?: string;
+  refreshNonce?: number;
+  personMutatedNonce?: number;
+  onReturnToCenter?: () => void;
+  onSummaryChange?: (summary: { groups: number; agents: number } | null) => void;
+  onBusyChange?: (busy: boolean) => void;
+  onDirtyCountChange?: (count: number) => void;
 }
 
 interface MarqueeRect {
@@ -38,7 +46,17 @@ interface MarqueeRect {
 
 const MAX_CARD_CHIPS = 8;
 
-export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
+export const AgentGroupPage: React.FC<Props> = ({
+  customers,
+  embedded = false,
+  controlledCenterName,
+  refreshNonce,
+  personMutatedNonce,
+  onReturnToCenter,
+  onSummaryChange,
+  onBusyChange,
+  onDirtyCountChange,
+}) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -92,8 +110,12 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   const draggingModalDbidsRef = useRef<number[]>([]);
   const [isOverTrash, setIsOverTrash] = useState(false);
 
-  // Auto-select when user only has access to 1 center
+  // Auto-select when user only has access to 1 center (standalone) or sync from parent (embedded)
   useEffect(() => {
+    if (embedded) {
+      setSelectedCenter(controlledCenterName || '');
+      return;
+    }
     if (!selectedCenter && allowedCustomers.length === 1) {
       setSelectedCenter(allowedCustomers[0].name);
     } else if (
@@ -103,7 +125,7 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
     ) {
       setSelectedCenter(allowedCustomers[0].name);
     }
-  }, [allowedCustomers, selectedCenter]);
+  }, [embedded, controlledCenterName, allowedCustomers, selectedCenter]);
 
   useEffect(() => {
     return () => {
@@ -462,6 +484,10 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
   };
 
   const handleReturnToCenterPicker = () => {
+    if (embedded && onReturnToCenter) {
+      onReturnToCenter();
+      return;
+    }
     if (allowedCustomers.length === 1) return;
     if (
       dirtyGroups.length > 0 &&
@@ -717,57 +743,91 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
 
   const busy = loading || savingAll || savingGroupDbid !== null;
 
+  const prevRefreshNonceRef = useRef(refreshNonce || 0);
+  useEffect(() => {
+    if (refreshNonce && refreshNonce !== prevRefreshNonceRef.current) {
+      prevRefreshNonceRef.current = refreshNonce;
+      handleRefreshWorkspace();
+    }
+  }, [refreshNonce]);
+
+  const prevPersonMutatedNonceRef = useRef(personMutatedNonce || 0);
+  useEffect(() => {
+    if (personMutatedNonce && personMutatedNonce !== prevPersonMutatedNonceRef.current) {
+      prevPersonMutatedNonceRef.current = personMutatedNonce;
+      if (selectedCenter && dirtyGroups.length === 0) {
+        loadWorkspace(selectedCenter, includeOtherCenters, true);
+      }
+    }
+  }, [personMutatedNonce, selectedCenter, dirtyGroups.length, includeOtherCenters, loadWorkspace]);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    onDirtyCountChange?.(dirtyGroups.length);
+  }, [dirtyGroups.length, onDirtyCountChange]);
+
+  useEffect(() => {
+    onSummaryChange?.(
+      workspace ? { groups: workspace.groups.length, agents: centerAgentCount } : null
+    );
+  }, [workspace, centerAgentCount, onSummaryChange]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Sub-header */}
-      <div className="sub-header">
-        <div className="block-title-group">
-          <span className="block-title">Agent Group 배정</span>
+      {/* Sub-header (Standalone mode only; embedded mode shares parent sub-header) */}
+      {!embedded && (
+        <div className="sub-header">
+          <div className="block-title-group">
+            <span className="block-title">Agent Group 배정</span>
 
-          {selectedCenter && (
-            <>
-              <span className="pill neutral" style={{ fontWeight: 700, fontSize: 12 }}>
-                {selectedCenter}
-                {allowedCustomers.find((c) => c.name === selectedCenter)?.floor
-                  ? ` (${allowedCustomers.find((c) => c.name === selectedCenter)?.floor})`
-                  : ''}
-              </span>
-
-              {allowedCustomers.length > 1 && (
-                <button
-                  type="button"
-                  className="prov-center-back-btn"
-                  disabled={busy}
-                  onClick={handleReturnToCenterPicker}
-                  title="센터 선택 화면으로 돌아가기"
-                >
-                  <ArrowLeft size={13} /> 센터 선택으로
-                </button>
-              )}
-
-              {workspace && (
-                <span className="chip" style={{ marginLeft: 2 }}>
-                  그룹 {workspace.groups.length}개 · 상담사 {centerAgentCount}명
+            {selectedCenter && (
+              <>
+                <span className="pill neutral" style={{ fontWeight: 700, fontSize: 12 }}>
+                  {selectedCenter}
+                  {allowedCustomers.find((c) => c.name === selectedCenter)?.floor
+                    ? ` (${allowedCustomers.find((c) => c.name === selectedCenter)?.floor})`
+                    : ''}
                 </span>
-              )}
-            </>
-          )}
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {selectedCenter && (
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={handleRefreshWorkspace}
-              title="Config Server 최신 정보 다시 불러오기"
-            >
-              <RefreshCw size={12} className={loading ? 'spin' : undefined} /> 새로고침
-            </button>
-          )}
+                {allowedCustomers.length > 1 && (
+                  <button
+                    type="button"
+                    className="prov-center-back-btn"
+                    disabled={busy}
+                    onClick={handleReturnToCenterPicker}
+                    title="센터 선택 화면으로 돌아가기"
+                  >
+                    <ArrowLeft size={13} /> 센터 선택으로
+                  </button>
+                )}
+
+                {workspace && (
+                  <span className="chip" style={{ marginLeft: 2 }}>
+                    그룹 {workspace.groups.length}개 · 상담사 {centerAgentCount}명
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {selectedCenter && (
+              <button
+                type="button"
+                className="btn sm"
+                disabled={busy}
+                onClick={handleRefreshWorkspace}
+                title="Config Server 최신 정보 다시 불러오기"
+              >
+                <RefreshCw size={12} className={loading ? 'spin' : undefined} /> 새로고침
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Content */}
       <div

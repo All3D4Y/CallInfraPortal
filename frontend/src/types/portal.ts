@@ -3,7 +3,6 @@ export type NavTabId =
   | 'ccp'
   | 'provision'
   | 'person'
-  | 'agent-groups'
   | 'dialplan'
   | 'lookup'
   | 'snapshots'

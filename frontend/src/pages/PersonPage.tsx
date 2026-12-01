@@ -49,6 +49,14 @@ import {
 interface Props {
   customers: CustomerDto[];
   canManage?: boolean;
+  embedded?: boolean;
+  controlledCenterName?: string;
+  onCenterChange?: (centerName: string) => void;
+  openCreateNonce?: number;
+  onBusyChange?: (busy: boolean) => void;
+  onDirtyCountChange?: (count: number) => void;
+  onTempGrantStateChange?: (state: { hasTempGrant: boolean; tempRemainingSec: number }) => void;
+  onPersonsMutated?: () => void;
 }
 
 interface EditablePersonRow extends PersonManageItem {
@@ -296,7 +304,18 @@ function validatePresetInputs(
   };
 }
 
-export const PersonPage: React.FC<Props> = ({ customers, canManage = true }) => {
+export const PersonPage: React.FC<Props> = ({
+  customers,
+  canManage = true,
+  embedded = false,
+  controlledCenterName,
+  onCenterChange,
+  openCreateNonce,
+  onBusyChange,
+  onDirtyCountChange,
+  onTempGrantStateChange,
+  onPersonsMutated,
+}) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -544,12 +563,24 @@ interface PropertyModalState {
     });
   };
 
-  // Auto-select single center
+  // Auto-select single center (standalone mode) or sync from parent wrapper (embedded mode)
   useEffect(() => {
+    if (embedded) {
+      setCustomerName(controlledCenterName || '');
+      return;
+    }
     if (!customerName && allowedCustomers.length === 1) {
       setCustomerName(allowedCustomers[0].name);
     }
-  }, [allowedCustomers, customerName]);
+  }, [embedded, controlledCenterName, allowedCustomers, customerName]);
+
+  const prevOpenCreateNonceRef = useRef(openCreateNonce || 0);
+  useEffect(() => {
+    if (openCreateNonce && openCreateNonce !== prevOpenCreateNonceRef.current) {
+      prevOpenCreateNonceRef.current = openCreateNonce;
+      openCreateModal();
+    }
+  }, [openCreateNonce]);
 
   const loadPersons = async (cname: string): Promise<EditablePersonRow[]> => {
     if (!cname) {
@@ -597,6 +628,18 @@ interface PropertyModalState {
     [existingList]
   );
   const dirtyCount = dirtyRows.length;
+
+  useEffect(() => {
+    onBusyChange?.(listBusy || manageBusy);
+  }, [listBusy, manageBusy, onBusyChange]);
+
+  useEffect(() => {
+    onDirtyCountChange?.(dirtyCount);
+  }, [dirtyCount, onDirtyCountChange]);
+
+  useEffect(() => {
+    onTempGrantStateChange?.({ hasTempGrant, tempRemainingSec });
+  }, [hasTempGrant, tempRemainingSec, onTempGrantStateChange]);
 
   const updateExistingRow = (rowKey: string, patch: Partial<EditablePersonRow>) => {
     if (!canEditLimited) return;
@@ -785,6 +828,7 @@ interface PropertyModalState {
         res.failed.length === 0 ? 'ok' : 'warn'
       );
       await loadPersons(customerName);
+      onPersonsMutated?.();
       if (!canFullEdit) await loadTempStatus(customerName);
     } catch (e: any) {
       notify(e.message, 'err');
@@ -1076,6 +1120,7 @@ interface PropertyModalState {
         res.failed.length === 0 && unlinkFailedUsers.size === 0 ? 'ok' : 'warn'
       );
       await loadPersons(customerName);
+      onPersonsMutated?.();
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -1584,6 +1629,7 @@ interface PropertyModalState {
       }
       if (regCustomerName === customerName) {
         await loadPersons(regCustomerName);
+        onPersonsMutated?.();
       }
     } catch (e: any) {
       notify(e.message, 'err');
@@ -1596,8 +1642,13 @@ interface PropertyModalState {
     const createdCenter = regCustomerName;
     setCreateOpen(false);
     if (createdCenter) {
-      setCustomerName(createdCenter);
+      if (embedded && onCenterChange) {
+        onCenterChange(createdCenter);
+      } else {
+        setCustomerName(createdCenter);
+      }
       loadPersons(createdCenter);
+      onPersonsMutated?.();
     }
   };
 
@@ -1606,61 +1657,63 @@ interface PropertyModalState {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Top Sub-Header: Default View = Person 조회 + Center 'Person 신규 등록' */}
-      <div className="sub-header person-sub-header">
-        <div className="block-title-group" style={{ minWidth: 0 }}>
-          <span className="block-title">상담사 관리</span>
+      {/* Top Sub-Header: Standalone mode only (embedded mode uses unified header) */}
+      {!embedded && (
+        <div className="sub-header person-sub-header">
+          <div className="block-title-group" style={{ minWidth: 0 }}>
+            <span className="block-title">상담사 관리</span>
 
-          {selectedCustomer && (
-            <>
-              <span className="person-center-pill">
-                <Building2 size={13} style={{ color: 'var(--primary)' }} />
-                <span>
-                  {selectedCustomer.name}
-                  {selectedCustomer.floor ? ` (${selectedCustomer.floor})` : ''}
+            {selectedCustomer && (
+              <>
+                <span className="person-center-pill">
+                  <Building2 size={13} style={{ color: 'var(--primary)' }} />
+                  <span>
+                    {selectedCustomer.name}
+                    {selectedCustomer.floor ? ` (${selectedCustomer.floor})` : ''}
+                  </span>
                 </span>
-              </span>
-              {allowedCustomers.length > 1 && (
-                <button
-                  type="button"
-                  className="prov-center-back-btn"
-                  disabled={listBusy || manageBusy}
-                  onClick={() => setCustomerName('')}
-                  title="센터 선택 화면으로 돌아가기"
-                >
-                  <ArrowLeft size={13} /> 센터 선택으로
-                </button>
-              )}
-            </>
-          )}
-        </div>
+                {allowedCustomers.length > 1 && (
+                  <button
+                    type="button"
+                    className="prov-center-back-btn"
+                    disabled={listBusy || manageBusy}
+                    onClick={() => setCustomerName('')}
+                    title="센터 선택 화면으로 돌아가기"
+                  >
+                    <ArrowLeft size={13} /> 센터 선택으로
+                  </button>
+                )}
+              </>
+            )}
+          </div>
 
-        <div className="person-sub-header-center">
-          {selectedCustomer && canEditStructural && (
-            <button type="button" className="person-register-cta" onClick={openCreateModal}>
-              <UserPlus size={15} strokeWidth={2.3} />
-              <span>Person 신규 등록</span>
-              <Sparkles size={13} />
-            </button>
-          )}
-        </div>
+          <div className="person-sub-header-center">
+            {selectedCustomer && canEditStructural && (
+              <button type="button" className="person-register-cta" onClick={openCreateModal}>
+                <UserPlus size={15} strokeWidth={2.3} />
+                <span>Person 신규 등록</span>
+                <Sparkles size={13} />
+              </button>
+            )}
+          </div>
 
-        <div className="person-sub-header-right">
-          {selectedCustomer && !canFullEdit && (
-            hasTempGrant ? (
-              <span className="pill ok" style={{ fontSize: 11.5, gap: 5 }}>
-                <Clock size={12} />
-                임시 수정 가능 ({formatCountdown(tempRemainingSec)})
-              </span>
-            ) : (
-              <span className="pill neutral" style={{ fontSize: 11.5, gap: 5 }}>
-                <Lock size={12} />
-                확인 전용 (First / User Name 요청 가능)
-              </span>
-            )
-          )}
+          <div className="person-sub-header-right">
+            {selectedCustomer && !canFullEdit && (
+              hasTempGrant ? (
+                <span className="pill ok" style={{ fontSize: 11.5, gap: 5 }}>
+                  <Clock size={12} />
+                  임시 수정 가능 ({formatCountdown(tempRemainingSec)})
+                </span>
+              ) : (
+                <span className="pill neutral" style={{ fontSize: 11.5, gap: 5 }}>
+                  <Lock size={12} />
+                  확인 전용 (First / User Name 요청 가능)
+                </span>
+              )
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Content Area = Person 조회 */}
       <div

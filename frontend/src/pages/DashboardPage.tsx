@@ -327,7 +327,7 @@ export const DashboardPage: React.FC<Props> = ({
         { tab: 'admin-users', label: '계정 · 권한 관리', icon: <Users size={14} /> },
         { tab: 'admin-infra', label: '연결 관리', icon: <ServerCog size={14} /> },
         { tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> },
-        { tab: 'person', label: '상담사 관리', icon: <Users size={14} /> },
+        { tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> },
         { tab: 'snapshots', label: '스냅샷 · 복구', icon: <History size={14} /> },
         { tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> }
       );
@@ -335,19 +335,17 @@ export const DashboardPage: React.FC<Props> = ({
     }
     if (previewRole === 'OPERATOR') {
       if (can('provision.read')) items.push({ tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> });
-      if (can('person.manage') || can('person.read')) items.push({ tab: 'person', label: '상담사 관리', icon: <Users size={14} /> });
+      if (can('person.manage') || can('person.read') || can('agentgroup.manage')) {
+        items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
+      }
       if (can('dialplan.read')) items.push({ tab: 'dialplan', label: '선번장', icon: <Table2 size={14} /> });
       if (can('lookup')) items.push({ tab: 'lookup', label: '통합 조회', icon: <Search size={14} /> });
-      if (can('agentgroup.manage')) items.push({ tab: 'agent-groups', label: 'Agent Group 배정', icon: <Users size={14} /> });
       if (can('person.temp_grant')) items.push({ tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> });
       if (can('audit')) items.push({ tab: 'audit', label: '감사 로그', icon: <ScrollText size={14} /> });
       return items;
     }
-    if (can('person.read') || can('person.manage')) {
-      items.push({ tab: 'person', label: '소속 센터 상담사 확인', icon: <Users size={14} /> });
-    }
-    if (can('agentgroup.manage')) {
-      items.push({ tab: 'agent-groups', label: 'Agent Group 배정', icon: <Users size={14} /> });
+    if (can('person.read') || can('person.manage') || can('agentgroup.manage')) {
+      items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
     }
     if (can('ccp')) {
       items.push({ tab: 'ccp', label: '실시간 CCP', icon: <Activity size={14} /> });

@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Sun,
   Table2,
-  UserCheck,
   Users,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -31,8 +30,7 @@ import { loadUserPrefs, mergeUserPrefs, saveUserPrefs, UserPreferences } from '.
 import { DashboardPage, LookupSearchBridge } from '../pages/DashboardPage';
 import { CcpPage } from '../pages/CcpPage';
 import { ProvisionPage, ProvisionPrefill } from '../pages/ProvisionPage';
-import { PersonPage } from '../pages/PersonPage';
-import { AgentGroupPage } from '../pages/AgentGroupPage';
+import { PersonWorkspacePage, PersonWorkspaceTab } from '../pages/PersonWorkspacePage';
 import { DialPlanPage } from '../pages/DialPlanPage';
 import { LookupPage } from '../pages/LookupPage';
 import { SnapshotsPage } from '../pages/SnapshotsPage';
@@ -71,8 +69,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     title: '인프라 프로비저닝',
     items: [
       { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
-      { id: 'person', label: '상담사 관리', icon: Users, permKey: 'person.read' },
-      { id: 'agent-groups', label: 'Agent Group 배정', icon: UserCheck, permKey: 'agentgroup.manage' },
+      { id: 'person', label: '상담사 관리/배정', icon: Users, permKey: 'person.read' },
     ],
   },
   {
@@ -146,19 +143,13 @@ export const PortalShell: React.FC = () => {
     return NAV_GROUPS.filter((g) => !g.adminOnly || isAdmin)
       .map((g) => ({
         ...g,
-        items: g.items
-          .filter((it) => {
-            if (it.adminOnly && !isAdmin) return false;
-            if (it.id === 'person') {
-              return hasPerm('person.read') || hasPerm('person.manage');
-            }
-            return hasPerm(it.permKey);
-          })
-          .map((it) =>
-            it.id === 'person' && !hasPerm('person.manage')
-              ? { ...it, label: '상담사 확인' }
-              : it
-          ),
+        items: g.items.filter((it) => {
+          if (it.adminOnly && !isAdmin) return false;
+          if (it.id === 'person') {
+            return hasPerm('person.read') || hasPerm('person.manage') || hasPerm('agentgroup.manage');
+          }
+          return hasPerm(it.permKey);
+        }),
       }))
       .filter((g) => g.items.length > 0);
   }, [isAdmin, hasPerm]);
@@ -176,13 +167,13 @@ export const PortalShell: React.FC = () => {
   }, [prefs.startPage, availableTabs]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => prefs.sidebarCollapsed);
+  const [personDefaultSubTab, setPersonDefaultSubTab] = useState<PersonWorkspaceTab>('manage');
   const [activeTab, setActiveTab] = useState<NavTabId>(initialTab);
   const [visitedTabs, setVisitedTabs] = useState<Record<NavTabId, boolean>>(() => ({
     dashboard: initialTab === 'dashboard',
     ccp: initialTab === 'ccp',
     provision: initialTab === 'provision',
     person: initialTab === 'person',
-    'agent-groups': initialTab === 'agent-groups',
     dialplan: initialTab === 'dialplan',
     lookup: initialTab === 'lookup',
     snapshots: initialTab === 'snapshots',
@@ -257,6 +248,9 @@ export const PortalShell: React.FC = () => {
           saveUserPrefs(user?.username, merged);
           setSidebarCollapsed(merged.sidebarCollapsed);
           if (!userNavigatedRef.current && merged.startPage) {
+            if ((remote as { startPage?: string }).startPage === 'agent-groups') {
+              setPersonDefaultSubTab('groups');
+            }
             setActiveTab(merged.startPage);
             setVisitedTabs((prev) => ({ ...prev, [merged.startPage]: true }));
           }
@@ -576,21 +570,19 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
 
-          {visitedTabs.person && (hasPerm('person.read') || hasPerm('person.manage')) && (
-            <div style={{ display: activeTab === 'person' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <PersonPage
-                key={tabResetKeys.person || 0}
-                customers={customers}
-                canManage={hasPerm('person.manage')}
-              />
-            </div>
-          )}
-
-          {visitedTabs['agent-groups'] && hasPerm('agentgroup.manage') && (
-            <div style={{ display: activeTab === 'agent-groups' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AgentGroupPage key={tabResetKeys['agent-groups'] || 0} customers={customers} />
-            </div>
-          )}
+          {visitedTabs.person &&
+            (hasPerm('person.read') || hasPerm('person.manage') || hasPerm('agentgroup.manage')) && (
+              <div style={{ display: activeTab === 'person' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+                <PersonWorkspacePage
+                  key={tabResetKeys.person || 0}
+                  customers={customers}
+                  canReadPerson={hasPerm('person.read')}
+                  canManagePerson={hasPerm('person.manage')}
+                  canManageAgentGroup={hasPerm('agentgroup.manage')}
+                  initialSubTab={personDefaultSubTab}
+                />
+              </div>
+            )}
 
           {visitedTabs.dialplan && hasPerm('dialplan.read') && (
             <div style={{ display: activeTab === 'dialplan' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>

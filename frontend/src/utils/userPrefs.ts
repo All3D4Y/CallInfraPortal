@@ -109,12 +109,17 @@ export function mergeUserPrefs(raw?: Partial<UserPreferences> | Record<string, u
       ccpWorkspace: createDefaultCcpWorkspace(),
     };
   }
-  const obj = raw as Partial<UserPreferences>;
+  const obj = raw as Omit<Partial<UserPreferences>, 'startPage'> & { startPage?: string };
+  const normalizedStartPage: NavTabId =
+    obj.startPage === 'agent-groups'
+      ? 'person'
+      : ((obj.startPage as NavTabId) || DEFAULT_PREFS.startPage);
   const legacyWidgets =
     obj.ccpWidgets && typeof obj.ccpWidgets === 'object' ? obj.ccpWidgets : DEFAULT_PREFS.ccpWidgets;
   return {
     ...DEFAULT_PREFS,
     ...obj,
+    startPage: normalizedStartPage,
     favoriteCustomers: Array.isArray(obj.favoriteCustomers) ? obj.favoriteCustomers : [...DEFAULT_PREFS.favoriteCustomers],
     ccpWidgets: {
       ...DEFAULT_PREFS.ccpWidgets,
