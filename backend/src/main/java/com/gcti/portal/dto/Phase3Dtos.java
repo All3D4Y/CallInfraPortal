@@ -120,6 +120,11 @@ public class Phase3Dtos {
         public String snapshotId;
     }
 
+    public static class SnapshotRenameRequest {
+        public String snapshotId;
+        public String label;
+    }
+
     public static class SnapshotDiffRequest {
         public String leftId;
         public String rightId;

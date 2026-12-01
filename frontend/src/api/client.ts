@@ -451,6 +451,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ snapshotId }),
     }),
+  renameSnapshot: (snapshotId: string, label: string) =>
+    requestJson<SnapshotMetaDto>('/api/snapshots/rename', {
+      method: 'PUT',
+      body: JSON.stringify({ snapshotId, label }),
+    }),
   diffSnapshot: (req: {
     leftId: string;
     rightId: string;

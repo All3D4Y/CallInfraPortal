@@ -820,6 +820,12 @@ export interface SnapshotCaptureResponse {
   logs: string[];
 }
 
+export interface FieldDiffDto {
+  field: string;
+  beforeVal: string;
+  afterVal: string;
+}
+
 export interface DiffEntryDto {
   diffType: 'ADDED' | 'REMOVED' | 'MODIFIED' | 'UNCHANGED';
   category: string;
@@ -830,7 +836,7 @@ export interface DiffEntryDto {
   beforeFolderPath: string;
   afterFolderPath: string;
   summary: string;
-  fieldDiffs: { field: string; beforeVal: string; afterVal: string }[];
+  fieldDiffs: FieldDiffDto[];
 }
 
 export interface SnapshotDiffResponse {

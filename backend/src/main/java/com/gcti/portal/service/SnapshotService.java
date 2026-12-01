@@ -27,11 +27,14 @@ import com.gcti.portal.dto.Phase3Dtos.SnapshotFileDto;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotListResponse;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotMetaDto;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRecordDto;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotRenameRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreResponse;
 import com.gcti.portal.psdk.CmCatalogSnapshotLoader;
 import com.gcti.portal.psdk.CmCatalogSnapshotLoader.LoadedCatalog;
 import com.gcti.portal.psdk.GenesysSessionManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -76,28 +79,41 @@ public class SnapshotService {
         this.auditService = auditService;
     }
 
+    private static final String SNAPSHOT_META_SELECT =
+            "SELECT id, label, endpoint, customer_scope, include_groups_scripts, total_objects, "
+            + "counts_by_category::text AS cnt_json, size_bytes, created_by, created_at FROM config_snapshots ";
+
+    private SnapshotMetaDto mapSnapshotMeta(ResultSet rs) throws SQLException {
+        SnapshotMetaDto m = new SnapshotMetaDto();
+        m.id = rs.getString("id");
+        m.fileName = m.id + ".json";
+        m.label = safeStr(rs.getString("label"));
+        m.endpoint = safeStr(rs.getString("endpoint"));
+        m.customerScope = safeStr(rs.getString("customer_scope"));
+        m.includeGroupsAndScripts = rs.getBoolean("include_groups_scripts");
+        m.totalObjects = rs.getInt("total_objects");
+        m.countsByCategory = parseCounts(rs.getString("cnt_json"));
+        m.sizeBytes = rs.getLong("size_bytes");
+        m.createdBy = safeStr(rs.getString("created_by"));
+        Timestamp ts = rs.getTimestamp("created_at");
+        m.createdAt = ts != null ? new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(ts) : "";
+        return m;
+    }
+
+    private SnapshotMetaDto loadMetaById(String id) {
+        List<SnapshotMetaDto> metas = jdbc.query(
+                SNAPSHOT_META_SELECT + "WHERE id = ?",
+                (rs, rn) -> mapSnapshotMeta(rs),
+                id);
+        if (metas.isEmpty()) throw new IllegalArgumentException("스냅샷을 찾을 수 없습니다: " + id);
+        return metas.get(0);
+    }
+
     public SnapshotListResponse listSnapshots() {
         SnapshotListResponse resp = new SnapshotListResponse();
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         resp.items = jdbc.query(
-            "SELECT id, label, endpoint, customer_scope, include_groups_scripts, total_objects, counts_by_category::text AS cnt_json, size_bytes, created_by, created_at "
-            + "FROM config_snapshots ORDER BY created_at DESC, id DESC",
-            (rs, rn) -> {
-                SnapshotMetaDto m = new SnapshotMetaDto();
-                m.id = rs.getString("id");
-                m.fileName = m.id + ".json";
-                m.label = safeStr(rs.getString("label"));
-                m.endpoint = safeStr(rs.getString("endpoint"));
-                m.customerScope = safeStr(rs.getString("customer_scope"));
-                m.includeGroupsAndScripts = rs.getBoolean("include_groups_scripts");
-                m.totalObjects = rs.getInt("total_objects");
-                m.countsByCategory = parseCounts(rs.getString("cnt_json"));
-                m.sizeBytes = rs.getLong("size_bytes");
-                m.createdBy = safeStr(rs.getString("created_by"));
-                Timestamp ts = rs.getTimestamp("created_at");
-                m.createdAt = ts != null ? sdf.format(ts) : "";
-                return m;
-            });
+                SNAPSHOT_META_SELECT + "ORDER BY created_at DESC, id DESC",
+                (rs, rn) -> mapSnapshotMeta(rs));
         resp.totalCount = resp.items.size();
         return resp;
     }
@@ -105,9 +121,14 @@ public class SnapshotService {
     @Transactional
     public SnapshotCaptureResponse capture(SnapshotCaptureRequest req) throws Exception {
         long startNs = System.nanoTime();
-        String label = req != null && req.label != null ? req.label.trim() : "";
         String customerScope = req != null && req.customerName != null ? req.customerName.trim() : "";
         if ("ALL".equalsIgnoreCase(customerScope) || "전체".equals(customerScope)) customerScope = "";
+        String label = req != null && req.label != null ? req.label.trim() : "";
+        if (label.isEmpty()) {
+            String tsLabel = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA).format(new Date());
+            label = tsLabel + " " + (customerScope.isEmpty() ? "전체" : customerScope);
+        }
+        if (label.length() > 160) label = label.substring(0, 160);
         boolean includeGS = req == null || req.includeGroupsAndScripts;
 
         LoadedCatalog cat = catalogLoader.load(true, includeGS);
@@ -178,6 +199,26 @@ public class SnapshotService {
         SnapshotDeleteResponse resp = new SnapshotDeleteResponse();
         resp.deletedId = id;
         return resp;
+    }
+
+    @Transactional
+    public SnapshotMetaDto rename(SnapshotRenameRequest req) {
+        String id = req != null && req.snapshotId != null ? req.snapshotId.trim() : "";
+        String newLabel = req != null && req.label != null ? req.label.trim() : "";
+        if (id.isEmpty() || LIVE_SNAPSHOT_ID.equalsIgnoreCase(id)) {
+            throw new IllegalArgumentException("이름을 수정할 스냅샷을 선택하세요.");
+        }
+        if (newLabel.isEmpty()) {
+            throw new IllegalArgumentException("스냅샷 이름을 입력하세요.");
+        }
+        if (newLabel.length() > 160) {
+            newLabel = newLabel.substring(0, 160);
+        }
+        int n = jdbc.update("UPDATE config_snapshots SET label = ? WHERE id = ?", newLabel, id);
+        if (n == 0) throw new IllegalArgumentException("스냅샷을 찾을 수 없습니다: " + id);
+        auditService.recordSimple("UPDATE", "Snapshot", "ConfigSnapshot", id, "", "",
+                "스냅샷 이름 변경 -> '" + newLabel + "'");
+        return loadMetaById(id);
     }
 
     public SnapshotDiffResponse diff(SnapshotDiffRequest req) throws Exception {
@@ -334,30 +375,8 @@ public class SnapshotService {
             return buildSnapshotDto(cat, LIVE_SNAPSHOT_ID, "", "LIVE (현재 실서버 Config)", "", includeGS);
         }
 
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        List<SnapshotMetaDto> metas = jdbc.query(
-            "SELECT id, label, endpoint, customer_scope, include_groups_scripts, total_objects, counts_by_category::text AS cnt_json, size_bytes, created_by, created_at "
-            + "FROM config_snapshots WHERE id = ?",
-            (rs, rn) -> {
-                SnapshotMetaDto m = new SnapshotMetaDto();
-                m.id = rs.getString("id");
-                m.fileName = m.id + ".json";
-                m.label = safeStr(rs.getString("label"));
-                m.endpoint = safeStr(rs.getString("endpoint"));
-                m.customerScope = safeStr(rs.getString("customer_scope"));
-                m.includeGroupsAndScripts = rs.getBoolean("include_groups_scripts");
-                m.totalObjects = rs.getInt("total_objects");
-                m.countsByCategory = parseCounts(rs.getString("cnt_json"));
-                m.sizeBytes = rs.getLong("size_bytes");
-                m.createdBy = safeStr(rs.getString("created_by"));
-                Timestamp ts = rs.getTimestamp("created_at");
-                m.createdAt = ts != null ? sdf.format(ts) : "";
-                return m;
-            }, id);
-        if (metas.isEmpty()) throw new IllegalArgumentException("스냅샷을 찾을 수 없습니다: " + id);
-
         SnapshotFileDto dto = new SnapshotFileDto();
-        dto.meta = metas.get(0);
+        dto.meta = loadMetaById(id);
         dto.records = jdbc.query(
             "SELECT identity_key, category, natural_key, dbid, switch_name, customer_inferred, folder_path, name, state, fields::text AS fields_json "
             + "FROM config_snapshot_records WHERE snapshot_id = ? ORDER BY id",

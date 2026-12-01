@@ -37,6 +37,8 @@ import com.gcti.portal.dto.Phase3Dtos.SnapshotDeleteResponse;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotDiffRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotDiffResponse;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotListResponse;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotMetaDto;
+import com.gcti.portal.dto.Phase3Dtos.SnapshotRenameRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreRequest;
 import com.gcti.portal.dto.Phase3Dtos.SnapshotRestoreResponse;
 import com.gcti.portal.dto.TempPermissionDtos.TempPermissionRequestDto;
@@ -55,6 +57,7 @@ import com.gcti.portal.service.TempPermissionService;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -264,6 +267,12 @@ public class CmController {
     public SnapshotDeleteResponse deleteSnapshot(@RequestBody SnapshotDeleteRequest req) {
         rbac.requirePermission("snapshots.restore");
         return snapshotService.delete(req);
+    }
+
+    @PutMapping("/snapshots/rename")
+    public SnapshotMetaDto renameSnapshot(@RequestBody SnapshotRenameRequest req) {
+        rbac.requirePermission("snapshots.restore");
+        return snapshotService.rename(req);
     }
 
     @PostMapping("/snapshots/diff")
