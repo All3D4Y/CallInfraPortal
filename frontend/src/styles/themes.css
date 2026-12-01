@@ -5846,6 +5846,76 @@ td.is-dirty-cell .input {
   min-width: 0;
 }
 
+.ccp-sat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--surface-alt));
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.ccp-sat-label {
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ccp-sat-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 78px;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--primary) 20%, var(--border)),
+    var(--primary)
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.ccp-sat-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--primary) 35%, transparent);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.ccp-sat-range::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+.ccp-sat-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--primary) 35%, transparent);
+  cursor: pointer;
+}
+
+.ccp-sat-value {
+  min-width: 34px;
+  text-align: right;
+  font-weight: 800;
+  font-size: 11.5px;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
 .ccp-widget-cta {
   position: relative;
   overflow: hidden;

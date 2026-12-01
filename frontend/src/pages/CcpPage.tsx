@@ -98,6 +98,52 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
   const [showVerify, setShowVerify] = useState(false);
   const [trendPoints, setTrendPoints] = useState<CcpTrendPoint[]>([]);
 
+  // Interactive chart saturation tuner (0~100%)
+  const [chartIntensity, setChartIntensity] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem('call_infra_ccp_chart_intensity_v1');
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) return Math.max(0, Math.min(100, Math.round(parsed)));
+      }
+    } catch {}
+    return 40;
+  });
+
+  const handleChangeChartIntensity = (nextVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextVal)));
+    setChartIntensity(clamped);
+    try {
+      window.localStorage.setItem('call_infra_ccp_chart_intensity_v1', String(clamped));
+    } catch {}
+  };
+
+  const chartPaletteVars = useMemo(() => {
+    const s = chartIntensity;
+    const fgStart = Math.round(s * 0.72);
+    const fgEnd = Math.min(100, Math.round(18 + s * 0.82));
+    const acwStart = Math.round(12 + s * 0.62);
+    const acwEnd = Math.min(100, Math.round(32 + s * 0.68));
+    const qStart = Math.round(s * 0.74);
+    const qEnd = Math.min(100, Math.round(24 + s * 0.76));
+    const slaStart = Math.round(14 + s * 0.64);
+    const slaEnd = Math.min(100, Math.round(32 + s * 0.68));
+    return {
+      '--ccp-chart-wait': `color-mix(in srgb, var(--ok-fg) ${fgStart}%, var(--ok-bg))`,
+      '--ccp-chart-wait-end': `color-mix(in srgb, var(--ok-fg) ${fgEnd}%, var(--ok-bg))`,
+      '--ccp-chart-call': `color-mix(in srgb, var(--warn-fg) ${fgStart}%, var(--warn-bg))`,
+      '--ccp-chart-call-end': `color-mix(in srgb, var(--warn-fg) ${fgEnd}%, var(--warn-bg))`,
+      '--ccp-chart-acw': `color-mix(in srgb, var(--muted) ${acwStart}%, var(--surface-alt))`,
+      '--ccp-chart-acw-end': `color-mix(in srgb, var(--muted) ${acwEnd}%, var(--surface-alt))`,
+      '--ccp-chart-nr': `color-mix(in srgb, var(--err-fg) ${fgStart}%, var(--err-bg))`,
+      '--ccp-chart-nr-end': `color-mix(in srgb, var(--err-fg) ${fgEnd}%, var(--err-bg))`,
+      '--ccp-chart-queue': `color-mix(in srgb, var(--primary) ${qStart}%, var(--chip-bg))`,
+      '--ccp-chart-queue-end': `color-mix(in srgb, var(--primary) ${qEnd}%, var(--chip-bg))`,
+      '--ccp-chart-sla': `color-mix(in srgb, var(--oxe) ${slaStart}%, var(--surface))`,
+      '--ccp-chart-sla-end': `color-mix(in srgb, var(--oxe) ${slaEnd}%, var(--surface))`,
+    } as React.CSSProperties;
+  }, [chartIntensity]);
+
   // Always-on-Top Document Picture-in-Picture React Portal state
   const [pipTarget, setPipTarget] = useState<PipTarget | null>(null);
   const pipTargetRef = useRef<PipTarget | null>(null);
@@ -475,6 +521,23 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
                 </span>
               </button>
 
+              {showCharts && (
+                <div className="ccp-sat-pill" title="시각화 그래프 채도 조절">
+                  <span className="ccp-sat-label">채도</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={chartIntensity}
+                    onChange={(e) => handleChangeChartIntensity(Number(e.target.value))}
+                    className="ccp-sat-range"
+                    aria-label="시각화 그래프 채도"
+                  />
+                  <span className="ccp-sat-value mono">{chartIntensity}%</span>
+                </div>
+              )}
+
               {verifyEnabled && (
                 <button
                   type="button"
@@ -494,6 +557,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
           <div
             className="ccp-monitor-viewport"
             style={{
+              ...chartPaletteVars,
               overflow: showCharts ? 'auto' : 'hidden',
             }}
           >
