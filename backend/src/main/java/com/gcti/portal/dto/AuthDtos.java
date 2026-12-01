@@ -70,6 +70,7 @@ public class AuthDtos {
     }
 
     public static class UpdateUserRequest {
+        public String username;
         public String displayName;
         public String role;
         public Boolean isActive;

@@ -190,6 +190,7 @@ export const api = {
   updateUser: (
     id: number,
     payload: {
+      username?: string;
       displayName?: string;
       role?: string;
       isActive?: boolean;

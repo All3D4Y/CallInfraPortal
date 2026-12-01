@@ -4,6 +4,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Edit3,
   KeyRound,
   Lock,
   RefreshCw,
@@ -92,6 +93,18 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [usersLoadedAtMs, setUsersLoadedAtMs] = useState<number>(() => Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Edit Account Info modal
+  const [editModalUser, setEditModalUser] = useState<UserInfo | null>(null);
+  const [editUsername, setEditUsername] = useState('');
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editRole, setEditRole] = useState('OPERATOR');
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editAssignedCustomers, setEditAssignedCustomers] = useState<string[]>([]);
+  const [editRestrictToAssigned, setEditRestrictToAssigned] = useState(false);
+  const [editAllowAgentGroup, setEditAllowAgentGroup] = useState(false);
+  const [editCenterPopupOpen, setEditCenterPopupOpen] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Per-user fine-grained permissions override modal
   const [permModalUser, setPermModalUser] = useState<UserInfo | null>(null);
@@ -288,6 +301,75 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     }
   };
 
+  const openEditModal = (u: UserInfo) => {
+    setEditModalUser(u);
+    setEditUsername(u.username || '');
+    setEditDisplayName(u.displayName || '');
+    setEditRole(u.role || 'OPERATOR');
+    setEditIsActive(Boolean(u.isActive));
+    setEditAssignedCustomers(u.assignedCustomers ? [...u.assignedCustomers] : []);
+    setEditRestrictToAssigned(u.role === 'STAFF' ? true : Boolean(u.restrictToAssigned));
+    setEditAllowAgentGroup(Boolean(u.allowAgentGroup));
+    setEditCenterPopupOpen(false);
+  };
+
+  const handleSaveEditModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalUser) return;
+    const nextUname = editUsername.trim();
+    const nextDname = editDisplayName.trim();
+    const canRenameUname =
+      editModalUser.username !== 'admin' && editModalUser.username !== user?.username;
+    if (canRenameUname) {
+      if (nextUname.length < 4) {
+        return notify('아이디는 최소 4자 이상이어야 합니다.', 'warn');
+      }
+      if (users.some((x) => x.id !== editModalUser.id && x.username.toLowerCase() === nextUname.toLowerCase())) {
+        return notify(`이미 존재하는 아이디입니다: ${nextUname}`, 'warn');
+      }
+    }
+    if (nextDname.length < 2) {
+      return notify('이름은 최소 2자 이상이어야 합니다.', 'warn');
+    }
+    if (editRole === 'STAFF' && editAssignedCustomers.length === 0) {
+      return notify('STAFF 계정은 소속 센터를 1개 이상 선택해야 합니다.', 'warn');
+    }
+
+    setSavingEdit(true);
+    try {
+      const payload: Parameters<typeof api.updateUser>[1] = {
+        displayName: nextDname,
+      };
+      if (canRenameUname && nextUname !== editModalUser.username) {
+        payload.username = nextUname;
+      }
+      if (editModalUser.username !== 'admin') {
+        payload.role = editRole;
+        if (editModalUser.username !== user?.username) {
+          payload.isActive = editIsActive;
+        }
+      }
+      if (isStaffOrLowerRole(editRole)) {
+        payload.assignedCustomers = editAssignedCustomers;
+        payload.restrictToAssigned =
+          editRole === 'STAFF' ? true : editRestrictToAssigned && editAssignedCustomers.length > 0;
+        payload.allowAgentGroup = editRole === 'STAFF' ? editAllowAgentGroup : false;
+      }
+      const updated = await api.updateUser(editModalUser.id, payload);
+      setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      setEditModalUser(null);
+      if (updated.username === user?.username) {
+        await refreshUser();
+      }
+      onRbacChanged?.();
+      notify(`'${updated.username}' 계정 정보가 수정되었습니다.`, 'ok');
+    } catch (err: any) {
+      notify(err.message, 'err');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const handleToggleActive = async (u: UserInfo) => {
     try {
       const updated = await api.updateUser(u.id, { isActive: !u.isActive });
@@ -477,7 +559,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             <div className="block-header">
               <div className="block-title-group">
                 <span className="block-accent" />
-                <span className="block-title">등록된 사용자 목록</span>
+                <span className="block-title">사용자</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <button type="button" className="btn sm" disabled={loading} onClick={loadUsers}>
@@ -633,6 +715,14 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                               </>
                             ) : (
                               <>
+                                <button
+                                  type="button"
+                                  className="btn xs primary"
+                                  onClick={() => openEditModal(u)}
+                                  title="계정 아이디 · 이름 · 권한 · 센터 · 상태 수정"
+                                >
+                                  <Edit3 size={11} /> 정보 수정
+                                </button>
                                 {u.role !== 'ADMIN' && (
                                   <button
                                     type="button"
@@ -1549,6 +1639,230 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           </div>
         </div>
       )}
+
+      {/* Modal 7: Edit Registered Account Modal */}
+      {editModalUser && (
+        <div className="modal-backdrop" onClick={() => !savingEdit && setEditModalUser(null)}>
+          <div
+            className="modal-card"
+            style={{ width: 580, maxWidth: '94vw' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <form onSubmit={handleSaveEditModal} style={{ display: 'flex', flexDirection: 'column', maxHeight: '88vh' }}>
+              <div className="modal-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Edit3 size={15} style={{ color: 'var(--primary)' }} />
+                  <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                    계정 정보 수정 ({editModalUser.displayName || editModalUser.username})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn xs"
+                  disabled={savingEdit}
+                  onClick={() => setEditModalUser(null)}
+                >
+                  <X size={13} /> 닫기
+                </button>
+              </div>
+
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <label className="field-label">아이디 (4자 이상) *</label>
+                    <input
+                      className="input mono"
+                      value={editUsername}
+                      disabled={savingEdit || editModalUser.username === 'admin' || editModalUser.username === user?.username}
+                      onChange={(e) => setEditUsername(e.target.value)}
+                      placeholder="영문 · 숫자 4자 이상"
+                    />
+                    {(editModalUser.username === 'admin' || editModalUser.username === user?.username) && (
+                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
+                        {editModalUser.username === 'admin'
+                          ? '기본 admin 아이디는 변경할 수 없습니다.'
+                          : '현재 로그인 중인 본인 계정의 아이디는 변경할 수 없습니다.'}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="field-label">이름 (2자 이상) *</label>
+                    <input
+                      className="input"
+                      value={editDisplayName}
+                      disabled={savingEdit}
+                      onChange={(e) => setEditDisplayName(e.target.value)}
+                      placeholder="예: 홍길동 (센터장)"
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <label className="field-label">권한 등급</label>
+                    <select
+                      className="select"
+                      value={editRole}
+                      disabled={savingEdit || editModalUser.username === 'admin'}
+                      onChange={(e) => {
+                        const nextRole = e.target.value;
+                        setEditRole(nextRole);
+                        if (nextRole === 'STAFF') {
+                          setEditRestrictToAssigned(true);
+                        } else if (nextRole === 'VIEWER') {
+                          setEditAllowAgentGroup(false);
+                        } else {
+                          setEditAssignedCustomers([]);
+                          setEditRestrictToAssigned(false);
+                          setEditAllowAgentGroup(false);
+                        }
+                      }}
+                    >
+                      <option value="ADMIN">ADMIN (관리자)</option>
+                      <option value="OPERATOR">OPERATOR (운영자)</option>
+                      <option value="STAFF">STAFF (센터 매니저·간부)</option>
+                      <option value="VIEWER">VIEWER (조회 전용)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="field-label">계정 상태</label>
+                    <select
+                      className="select"
+                      value={editIsActive ? 'ACTIVE' : 'STOPPED'}
+                      disabled={savingEdit || editModalUser.username === 'admin' || editModalUser.username === user?.username}
+                      onChange={(e) => setEditIsActive(e.target.value === 'ACTIVE')}
+                    >
+                      <option value="ACTIVE">활성 (로그인 허용)</option>
+                      <option value="STOPPED">중지 (로그인 차단)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {isStaffOrLowerRole(editRole) && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4 }}>
+                    <label className="field-label" style={{ marginBottom: 0 }}>
+                      {editRole === 'STAFF' ? '소속 센터 지정 (필수) *' : '담당 센터 지정 (선택)'}
+                    </label>
+                    <div className="user-wizard-center-box">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', flex: 1 }}>
+                        {editAssignedCustomers.length > 0 ? (
+                          editAssignedCustomers.map((c) => (
+                            <span key={c} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              {c}
+                              <button
+                                type="button"
+                                style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: 'var(--muted)', display: 'inline-flex' }}
+                                onClick={() => setEditAssignedCustomers((prev) => prev.filter((x) => x !== c))}
+                                title="제거"
+                              >
+                                <X size={11} />
+                              </button>
+                            </span>
+                          ))
+                        ) : (
+                          <span style={{ fontSize: 12, color: editRole === 'STAFF' ? 'var(--warn)' : 'var(--muted)' }}>
+                            {editRole === 'STAFF'
+                              ? '소속 센터를 1개 이상 선택해 주세요.'
+                              : '미지정 (전체 센터 조회 가능)'}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn sm oxe"
+                        disabled={savingEdit}
+                        onClick={() => setEditCenterPopupOpen(true)}
+                      >
+                        <Building2 size={13} /> 목록에서 선택
+                      </button>
+                    </div>
+
+                    {editRole === 'STAFF' && (
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          border: '1px solid var(--border)',
+                          background: editAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={editAllowAgentGroup}
+                          disabled={savingEdit}
+                          onChange={(e) => setEditAllowAgentGroup(e.target.checked)}
+                        />
+                        소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
+                      </label>
+                    )}
+
+                    {editRole === 'VIEWER' && editAssignedCustomers.length > 0 && (
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          fontSize: 12,
+                          color: 'var(--text)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={editRestrictToAssigned}
+                          disabled={savingEdit}
+                          onChange={(e) => setEditRestrictToAssigned(e.target.checked)}
+                        />
+                        담당 센터 외 타 센터 접근 제한
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer">
+                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  비밀번호 초기화 및 개별 세부 권한은 목록 버튼에서 별도 관리할 수 있습니다.
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={savingEdit}
+                    onClick={() => setEditModalUser(null)}
+                  >
+                    취소
+                  </button>
+                  <button type="submit" className="btn sm primary" disabled={savingEdit}>
+                    <Check size={13} /> {savingEdit ? '저장 중...' : '저장'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <CenterPickerModal
+        open={editCenterPopupOpen}
+        isSubModal
+        multiple
+        customers={customers}
+        selected={editAssignedCustomers}
+        requireAtLeastOne={editRole === 'STAFF'}
+        title={editRole === 'STAFF' ? '소속 센터 선택 (필수)' : '담당 센터 선택'}
+        subtitle="인프라 프로비저닝 센터 목록에서 계정에 허용할 센터를 선택하세요."
+        onClose={() => setEditCenterPopupOpen(false)}
+        onConfirmMulti={(picked) => setEditAssignedCustomers(picked)}
+      />
     </div>
   );
 };

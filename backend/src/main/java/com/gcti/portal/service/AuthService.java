@@ -345,8 +345,37 @@ public class AuthService {
         String uname = existing.username;
         String effectiveRole = existing.role != null ? existing.role.trim().toUpperCase(Locale.ROOT) : "VIEWER";
 
-        if (req.displayName != null && !req.displayName.trim().isEmpty()) {
-            jdbc.update("UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?", req.displayName.trim(), id);
+        if (req.username != null && !req.username.trim().isEmpty()) {
+            String nextUname = req.username.trim();
+            if (!nextUname.equals(uname)) {
+                if ("admin".equalsIgnoreCase(uname)) {
+                    throw new IllegalArgumentException("기본 admin 계정의 아이디는 변경할 수 없습니다.");
+                }
+                String actor = auditService.currentUsername();
+                if (actor != null && actor.trim().equalsIgnoreCase(uname)) {
+                    throw new IllegalArgumentException("현재 로그인 중인 본인 계정의 아이디는 변경할 수 없습니다.");
+                }
+                if (nextUname.length() < 4) {
+                    throw new IllegalArgumentException("아이디는 최소 4자 이상이어야 합니다.");
+                }
+                Integer dup = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?) AND id <> ?",
+                        Integer.class, nextUname, id);
+                if (dup != null && dup > 0) {
+                    throw new IllegalStateException("이미 존재하는 사용자 ID입니다: " + nextUname);
+                }
+                jdbc.update("UPDATE users SET username = ?, updated_at = NOW() WHERE id = ?", nextUname, id);
+                jdbc.update("UPDATE user_preferences SET username = ? WHERE LOWER(username) = LOWER(?)", nextUname, uname);
+                jdbc.update("UPDATE person_edit_requests SET requester_user = ? WHERE LOWER(requester_user) = LOWER(?)", nextUname, uname);
+                uname = nextUname;
+            }
+        }
+        if (req.displayName != null) {
+            String dname = req.displayName.trim();
+            if (dname.length() < 2) {
+                throw new IllegalArgumentException("이름은 최소 2자 이상이어야 합니다.");
+            }
+            jdbc.update("UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?", dname, id);
         }
         if (req.role != null && !req.role.trim().isEmpty()) {
             String nextRole = normalizeRole(req.role);
