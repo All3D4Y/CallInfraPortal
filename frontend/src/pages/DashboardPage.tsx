@@ -795,7 +795,7 @@ export const DashboardPage: React.FC<Props> = ({
           </div>
 
           {showUnifiedSearch && (
-            <form onSubmit={submitSearch} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <form onSubmit={submitSearch} style={{ display: 'flex', flexDirection: 'column' }}>
               <div className="dash-search-row">
                 <div className="dash-search-pill">
                   <input
@@ -818,52 +818,54 @@ export const DashboardPage: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
+
+              <div className={`dash-hero-filter-collapse${filterOpen ? ' is-open' : ''}`}>
+                <div className="dash-hero-filter-collapse-inner">
+                  <div className="dash-filter-drawer">
+                    <span className="dash-filter-label">검색 범위</span>
+                    <SegmentedTabs
+                      value={sourceMode}
+                      onChange={setSourceMode}
+                      ariaLabel="검색 범위"
+                      items={[
+                        { value: 'ALL', label: '전체' },
+                        { value: 'CONFIG', label: 'Config' },
+                        { value: 'DIALPLAN', label: '선번장' },
+                      ]}
+                    />
+
+                    <span className="dash-filter-label" style={{ marginLeft: 4 }}>고객사</span>
+                    <select
+                      className="select sm"
+                      style={{ width: 185 }}
+                      value={custFilter}
+                      onChange={(e) => setCustFilter(e.target.value)}
+                    >
+                      <option value="전체">전체 고객사</option>
+                      {customers.map((c) => (
+                        <option key={c.name} value={c.name}>{c.name}</option>
+                      ))}
+                    </select>
+
+                    {hasActiveSearchFilter && (
+                      <button
+                        type="button"
+                        className="btn xs dash-filter-reset-btn"
+                        style={{ marginLeft: 'auto' }}
+                        onClick={() => {
+                          setSourceMode('ALL');
+                          setCustFilter('전체');
+                        }}
+                      >
+                        <RotateCcw size={11} /> 필터 초기화
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
             </form>
           )}
         </div>
-
-        {showUnifiedSearch && filterOpen && (
-          <div className="dash-filter-drawer tab-panel-enter">
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
-            <SegmentedTabs
-              value={sourceMode}
-              onChange={setSourceMode}
-              ariaLabel="검색 범위"
-              items={[
-                { value: 'ALL', label: '전체' },
-                { value: 'CONFIG', label: 'Config' },
-                { value: 'DIALPLAN', label: '선번장' },
-              ]}
-            />
-
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
-            <select
-              className="select sm"
-              style={{ width: 185 }}
-              value={custFilter}
-              onChange={(e) => setCustFilter(e.target.value)}
-            >
-              <option value="전체">전체 고객사</option>
-              {customers.map((c) => (
-                <option key={c.name} value={c.name}>{c.name}</option>
-              ))}
-            </select>
-
-            {hasActiveSearchFilter && (
-              <button
-                type="button"
-                className="btn xs"
-                style={{ marginLeft: 'auto' }}
-                onClick={() => {
-                  setSourceMode('ALL');
-                  setCustFilter('전체');
-                }}
-              >
-                <RotateCcw size={11} /> 필터 초기화
-              </button>
-            )}
-          </div>
-        )}
 
         {/* CUSTOMIZE TRAY */}
         {customizing && (

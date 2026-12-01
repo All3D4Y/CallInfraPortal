@@ -375,18 +375,18 @@
 [data-theme] {
   --portal-sub-header-height: 62px;
   --primary-2: color-mix(in srgb, var(--primary) 78%, #A78BFA);
-  --ccp-chart-wait: var(--ok-bg);
-  --ccp-chart-wait-end: var(--ok-border);
-  --ccp-chart-call: var(--warn-bg);
-  --ccp-chart-call-end: var(--warn-border);
-  --ccp-chart-acw: color-mix(in srgb, var(--muted) 9%, var(--surface-alt));
-  --ccp-chart-acw-end: color-mix(in srgb, var(--muted) 32%, var(--border));
-  --ccp-chart-nr: var(--err-bg);
-  --ccp-chart-nr-end: var(--err-border);
-  --ccp-chart-queue: var(--chip-bg);
-  --ccp-chart-queue-end: color-mix(in srgb, var(--primary) 34%, var(--border));
-  --ccp-chart-sla: color-mix(in srgb, var(--oxe) 12%, var(--surface));
-  --ccp-chart-sla-end: color-mix(in srgb, var(--oxe) 38%, var(--border));
+  --ccp-chart-wait: color-mix(in srgb, var(--ok-fg) 32%, var(--ok-bg));
+  --ccp-chart-wait-end: color-mix(in srgb, var(--ok-fg) 55%, var(--ok-bg));
+  --ccp-chart-call: color-mix(in srgb, var(--warn-fg) 32%, var(--warn-bg));
+  --ccp-chart-call-end: color-mix(in srgb, var(--warn-fg) 55%, var(--warn-bg));
+  --ccp-chart-acw: color-mix(in srgb, var(--muted) 40%, var(--surface-alt));
+  --ccp-chart-acw-end: color-mix(in srgb, var(--muted) 63%, var(--surface-alt));
+  --ccp-chart-nr: color-mix(in srgb, var(--err-fg) 32%, var(--err-bg));
+  --ccp-chart-nr-end: color-mix(in srgb, var(--err-fg) 55%, var(--err-bg));
+  --ccp-chart-queue: color-mix(in srgb, var(--primary) 33%, var(--chip-bg));
+  --ccp-chart-queue-end: color-mix(in srgb, var(--primary) 58%, var(--chip-bg));
+  --ccp-chart-sla: color-mix(in srgb, var(--oxe) 43%, var(--surface));
+  --ccp-chart-sla-end: color-mix(in srgb, var(--oxe) 63%, var(--surface));
   --hero-grad: linear-gradient(
     125deg,
     color-mix(in srgb, var(--primary) 86%, #1E1B4B) 0%,
@@ -5502,6 +5502,94 @@ td.is-dirty-cell .input {
   box-shadow: var(--shadow-card);
 }
 
+.dash-filter-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.dash-hero-filter-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    margin-top 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dash-hero-filter-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 12px;
+}
+
+.dash-hero-filter-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  padding: 1px;
+}
+
+.dash-finti-hero .dash-filter-drawer {
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.dash-finti-hero .dash-filter-label {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.dash-finti-hero .dash-filter-drawer .segmented {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.dash-finti-hero .dash-filter-drawer .segmented-thumb {
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(24, 15, 75, 0.2);
+}
+
+.dash-finti-hero .dash-filter-drawer .segmented-btn {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.dash-finti-hero .dash-filter-drawer .segmented-btn:not(.active):hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dash-finti-hero .dash-filter-drawer .segmented-btn.active {
+  color: var(--primary);
+}
+
+.dash-finti-hero .dash-filter-drawer .select {
+  background: rgba(255, 255, 255, 0.17);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.dash-finti-hero .dash-filter-drawer .select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-finti-hero .dash-filter-reset-btn {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+
+.dash-finti-hero .dash-filter-reset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+}
+
 .dash-widget-card {
   min-width: 0;
   display: flex;
@@ -5844,76 +5932,6 @@ td.is-dirty-cell .input {
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
-}
-
-.ccp-sat-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 29px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
-  background: color-mix(in srgb, var(--primary) 6%, var(--surface-alt));
-  font-size: 11.5px;
-  color: var(--text);
-}
-
-.ccp-sat-label {
-  font-weight: 700;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.ccp-sat-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 78px;
-  height: 5px;
-  border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--primary) 20%, var(--border)),
-    var(--primary)
-  );
-  outline: none;
-  cursor: pointer;
-}
-
-.ccp-sat-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--primary);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--primary) 35%, transparent);
-  cursor: pointer;
-  transition: transform 0.12s ease;
-}
-
-.ccp-sat-range::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
-}
-
-.ccp-sat-range::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--primary);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--primary) 35%, transparent);
-  cursor: pointer;
-}
-
-.ccp-sat-value {
-  min-width: 34px;
-  text-align: right;
-  font-weight: 800;
-  font-size: 11.5px;
-  color: var(--primary);
-  font-variant-numeric: tabular-nums;
 }
 
 .ccp-widget-cta {
