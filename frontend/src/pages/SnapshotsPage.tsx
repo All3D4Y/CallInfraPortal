@@ -692,7 +692,7 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
           </div>
 
           {/* Diff Table + Inline Accordion */}
-          <div className="table-wrap" style={{ flex: 1, minHeight: 0 }}>
+          <div className="table-wrap is-fit">
             <table className="data-table">
               <thead>
                 <tr>

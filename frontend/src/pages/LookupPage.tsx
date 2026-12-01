@@ -258,7 +258,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
             </div>
           )}
 
-          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 370px', gap: 10 }}>
+          <div className="fit-grid-host" style={{ gridTemplateColumns: '1fr 370px', gap: 10 }}>
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
@@ -439,7 +439,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
             </button>
           </div>
 
-          <div className="table-wrap" style={{ flex: 1 }}>
+          <div className="table-wrap is-fit">
             {auditTab === 'issues' ? (
               <table className="data-table">
                 <thead>

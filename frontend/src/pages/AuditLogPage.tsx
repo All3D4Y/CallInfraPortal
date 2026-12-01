@@ -157,7 +157,7 @@ export const AuditLogPage: React.FC = () => {
           </button>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: selected ? '1fr 340px' : '1fr', gap: 10 }}>
+        <div className="fit-grid-host" style={{ gridTemplateColumns: selected ? '1fr 340px' : '1fr', gap: 10 }}>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -218,7 +218,7 @@ export const AuditLogPage: React.FC = () => {
                 <div style={{ marginTop: 6 }}><strong>상세:</strong> {selected.detail}</div>
               </div>
               <div className="field-label" style={{ marginTop: 4 }}>메타데이터 (JSON)</div>
-              <pre className="console-box" style={{ flex: 1 }}>
+              <pre className="console-box" style={{ maxHeight: 340 }}>
                 {JSON.stringify(selected.metadata || {}, null, 2)}
               </pre>
             </div>

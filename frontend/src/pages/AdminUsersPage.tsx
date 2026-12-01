@@ -507,9 +507,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         <div className="person-sub-header-right" aria-hidden="true" />
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ flex: 1, minHeight: 0, overflow: subTab === 'users' ? 'hidden' : 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {subTab === 'users' ? (
-          <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 260 }}>
+          <div className="card is-fit">
             <div className="block-header">
               <div className="block-title-group">
                 <span className="block-accent" />
@@ -524,7 +524,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 </button>
               </div>
             </div>
-            <div className="table-wrap" style={{ flex: 1 }}>
+            <div className="table-wrap is-fit">
               <table className="data-table">
                 <thead>
                   <tr>

@@ -765,6 +765,35 @@ body,
   border-radius: 7px;
   background: var(--surface);
 }
+
+/* Variable-length containers shrink cleanly to content end instead of stretching empty space */
+.table-wrap.is-fit,
+.card.is-fit,
+.person-view-frame.is-fit {
+  flex: 0 1 auto !important;
+  min-height: 0 !important;
+  max-height: 100%;
+}
+
+.card.is-fit {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fit-grid-host {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: start;
+}
+
+.fit-grid-host > .table-wrap,
+.fit-grid-host > .card {
+  max-height: 100%;
+  min-height: 0;
+}
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -1698,7 +1727,7 @@ th.ccp-preview-col-off {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  height: 290px;
+  max-height: 290px;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -3267,7 +3296,7 @@ td.is-dirty-cell .input {
   border-radius: 12px;
   background: var(--bg-soft, #f8fafc);
   padding: 14px;
-  min-height: 260px;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -3279,7 +3308,6 @@ td.is-dirty-cell .input {
 
 .person-view-inner {
   position: relative;
-  min-height: 100%;
 }
 
 .person-marquee-box {

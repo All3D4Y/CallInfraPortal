@@ -312,7 +312,7 @@ export const CenterAddModal: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 240 }}>
+            <div className="card is-fit">
               <div className="block-header">
                 <div className="block-title-group">
                   <span className="block-accent oxe" />
@@ -324,7 +324,7 @@ export const CenterAddModal: React.FC<Props> = ({
                 </button>
               </div>
 
-              <div className="table-wrap" style={{ flex: 1 }}>
+              <div className="table-wrap is-fit">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -365,7 +365,7 @@ export const CenterAddModal: React.FC<Props> = ({
 
           {/* RIGHT */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
-            <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <div className="card is-fit">
               <div className="block-header">
                 <div className="block-title-group">
                   <span className="block-accent" />
@@ -373,7 +373,7 @@ export const CenterAddModal: React.FC<Props> = ({
                 </div>
                 <span className="chip">총 {previewRows.length}건</span>
               </div>
-              <div className="table-wrap" style={{ flex: 1 }}>
+              <div className="table-wrap is-fit">
                 <table className="data-table">
                   <thead>
                     <tr>

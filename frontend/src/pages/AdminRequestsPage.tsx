@@ -610,7 +610,7 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
         </div>
 
         {/* 3. History Table */}
-        <div className="card" style={{ flex: 1, minHeight: 220, display: 'flex', flexDirection: 'column' }}>
+        <div className="card" style={{ flex: '0 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <div className="block-header">
             <div className="block-title-group">
               <span className="block-accent" />
@@ -636,7 +636,7 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
             </div>
           </div>
 
-          <div className="table-wrap" style={{ flex: 1 }}>
+          <div className="table-wrap" style={{ maxHeight: 460 }}>
             <table className="data-table">
               <thead>
                 <tr>

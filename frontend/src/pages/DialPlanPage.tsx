@@ -675,7 +675,7 @@ export const DialPlanPage: React.FC<Props> = ({
     return true;
   };
 
-  const priCardsHeight = priSection === 'all' ? 330 : undefined;
+  const priCardsMaxHeight = priSection === 'all' ? 330 : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -921,7 +921,7 @@ export const DialPlanPage: React.FC<Props> = ({
             선번장 데이터베이스 불러오는 중...
           </div>
         ) : subTab === 'dialplan' ? (
-          <div ref={outerWrapRef} className="table-wrap" style={{ flex: 1, minWidth: 0 }}>
+          <div ref={outerWrapRef} className="table-wrap is-fit" style={{ minWidth: 0 }}>
             <table className="data-table centered">
               <thead>
                 <tr>
@@ -1325,8 +1325,8 @@ export const DialPlanPage: React.FC<Props> = ({
           </div>
         ) : subTab === 'prompts' ? (
           /* TAB 2: 멘트 목록 (Dedicated Full-Height Single Table) */
-          <div className="card" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="table-wrap" style={{ flex: 1 }}>
+          <div className="card is-fit" style={{ gap: 8 }}>
+            <div className="table-wrap is-fit">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -1400,14 +1400,16 @@ export const DialPlanPage: React.FC<Props> = ({
                       showPriSection('pri', filteredPri.length) && showPriSection('entity', filteredEntities.length)
                         ? '1.6fr 1fr'
                         : '1fr',
+                    gridTemplateRows: priSection === 'all' ? undefined : 'minmax(0, 1fr)',
+                    alignItems: 'start',
                     gap: 10,
-                    height: priCardsHeight,
+                    maxHeight: priCardsMaxHeight,
                     flex: priSection === 'all' ? '0 0 auto' : 1,
-                    minHeight: priSection === 'all' ? 280 : 0,
+                    minHeight: 0,
                   }}
                 >
                   {showPriSection('pri', filteredPri.length) && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="card is-fit" style={{ maxHeight: priCardsMaxHeight || '100%' }}>
                       <div className="block-header">
                         <span className="block-title">PRI 현황 ({filteredPri.length}건)</span>
                         {editMode && (
@@ -1427,7 +1429,7 @@ export const DialPlanPage: React.FC<Props> = ({
                           </button>
                         )}
                       </div>
-                      <div className="table-wrap" style={{ flex: 1 }}>
+                      <div className="table-wrap is-fit">
                         <table className="data-table">
                           <thead>
                             <tr>
@@ -1481,7 +1483,7 @@ export const DialPlanPage: React.FC<Props> = ({
                   )}
 
                   {showPriSection('entity', filteredEntities.length) && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="card is-fit" style={{ maxHeight: priCardsMaxHeight || '100%' }}>
                       <div className="block-header">
                         <span className="block-title">Entity 마스터 ({filteredEntities.length}건)</span>
                         {editMode && (
@@ -1493,7 +1495,7 @@ export const DialPlanPage: React.FC<Props> = ({
                           </button>
                         )}
                       </div>
-                      <div className="table-wrap" style={{ flex: 1 }}>
+                      <div className="table-wrap is-fit">
                         <table className="data-table">
                           <thead>
                             <tr><th>Entity</th><th>엔티티명</th><th>Disc.Num</th><th>비고</th>{editMode && <th></th>}</tr>
@@ -1548,16 +1550,18 @@ export const DialPlanPage: React.FC<Props> = ({
                       showPriSection('ipivr', filteredIpIvr.length) && showPriSection('gpa', filteredGpa.length)
                         ? '1.5fr 1fr'
                         : '1fr',
+                    gridTemplateRows: priSection === 'all' ? undefined : 'minmax(0, 1fr)',
+                    alignItems: 'start',
                     gap: 10,
-                    height: priCardsHeight,
+                    maxHeight: priCardsMaxHeight,
                     flex: priSection === 'all' ? '0 0 auto' : 1,
-                    minHeight: priSection === 'all' ? 240 : 0,
+                    minHeight: 0,
                   }}
                 >
                   {showPriSection('ipivr', filteredIpIvr.length) && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="card is-fit" style={{ maxHeight: priCardsMaxHeight || '100%' }}>
                       <div className="block-header"><span className="block-title">IP IVR 채널 ({filteredIpIvr.length}건)</span></div>
-                      <div className="table-wrap" style={{ flex: 1 }}>
+                      <div className="table-wrap is-fit">
                         <table className="data-table">
                           <thead><tr><th>장비명</th><th>신규 IVR DN</th><th>채널수</th><th>센터</th><th>비고</th></tr></thead>
                           <tbody>
@@ -1573,9 +1577,9 @@ export const DialPlanPage: React.FC<Props> = ({
                   )}
 
                   {showPriSection('gpa', filteredGpa.length) && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="card is-fit" style={{ maxHeight: priCardsMaxHeight || '100%' }}>
                       <div className="block-header"><span className="block-title">GPA 보드 잔여시간 ({filteredGpa.length}건)</span></div>
-                      <div className="table-wrap" style={{ flex: 1 }}>
+                      <div className="table-wrap is-fit">
                         <table className="data-table">
                           <thead><tr><th>GPA 보드 위치</th><th>잔여시간</th><th>비고</th></tr></thead>
                           <tbody>
@@ -1599,16 +1603,18 @@ export const DialPlanPage: React.FC<Props> = ({
                       showPriSection('pbx', filteredPbx.length) && showPriSection('mdf', filteredMdf.length)
                         ? '1fr 1.4fr'
                         : '1fr',
+                    gridTemplateRows: priSection === 'all' ? undefined : 'minmax(0, 1fr)',
+                    alignItems: 'start',
                     gap: 10,
-                    height: priCardsHeight,
+                    maxHeight: priCardsMaxHeight,
                     flex: priSection === 'all' ? '0 0 auto' : 1,
-                    minHeight: priSection === 'all' ? 280 : 0,
+                    minHeight: 0,
                   }}
                 >
                   {showPriSection('pbx', filteredPbx.length) && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="card is-fit" style={{ maxHeight: priCardsMaxHeight || '100%' }}>
                       <div className="block-header"><span className="block-title">PBX 보드 / IP 정보 ({filteredPbx.length}건)</span></div>
-                      <div className="table-wrap" style={{ flex: 1 }}>
+                      <div className="table-wrap is-fit">
                         <table className="data-table">
                           <thead><tr><th>PBX SET</th><th>실장 보드</th><th>보드명</th><th>IP 정보</th><th>MAC 정보</th><th>비고</th></tr></thead>
                           <tbody>
@@ -1625,9 +1631,9 @@ export const DialPlanPage: React.FC<Props> = ({
                   )}
 
                   {showPriSection('mdf', filteredMdf.length) && (
-                    <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="card is-fit" style={{ maxHeight: priCardsMaxHeight || '100%' }}>
                       <div className="block-header"><span className="block-title">MDF 110 Block ({filteredMdf.length}행)</span></div>
-                      <div className="table-wrap" style={{ flex: 1 }}>
+                      <div className="table-wrap is-fit">
                         <table className="data-table">
                           <thead><tr><th>구분 섹션</th><th>행</th><th>단자 / 배선 데이터</th></tr></thead>
                           <tbody>

@@ -1980,8 +1980,7 @@ interface PropertyModalState {
 
                 <div
                   ref={viewFrameRef}
-                  className={`person-view-frame${marqueeRect ? ' is-marquee-dragging' : ''}`}
-                  style={{ flex: 1 }}
+                  className={`person-view-frame is-fit${marqueeRect ? ' is-marquee-dragging' : ''}`}
                   onPointerDown={handleViewFramePointerDown}
                 >
                   <div className="person-view-inner">
@@ -2211,7 +2210,7 @@ interface PropertyModalState {
                 </div>
               </>
             ) : (
-            <div className="table-wrap" style={{ flex: 1, background: 'var(--surface)' }}>
+            <div className="table-wrap is-fit" style={{ background: 'var(--surface)' }}>
               <table className="data-table">
                 <thead>
                   <tr>
