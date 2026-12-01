@@ -474,7 +474,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (isOn('maxWait')) {
         cards.push(
-          <div className={`kpi-card ${maxWaitAlert ? 'is-alert' : ''}`} key="maxWait">
+          <div className={`kpi-card ${maxWaitAlert ? 'is-alert' : 'is-indigo'}`} key="maxWait">
             <span className="kpi-label">최장대기</span>
             <span className="kpi-value mono" style={{ color: maxWaitAlert ? 'var(--err-fg)' : undefined }}>
               {formatCcpDuration(maxWait)}
@@ -484,7 +484,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (isOn('agentsOnline')) {
         cards.push(
-          <div className="kpi-card" key="agentsOnline">
+          <div className="kpi-card is-ok" key="agentsOnline">
             <span className="kpi-label">로그인/대기</span>
             <span className="kpi-value mono">{loggedIn} / {waitAg}</span>
           </div>
@@ -492,7 +492,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (isOn('agentsBreakdown')) {
         cards.push(
-          <div className="kpi-card" key="agentsBreakdown">
+          <div className="kpi-card is-warn" key="agentsBreakdown">
             <span className="kpi-label">통화/후처리/이석</span>
             <span className="kpi-value mono">{onCall} / {acw} / {nr}</span>
           </div>
@@ -500,7 +500,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       }
       if (isOn('callsToday')) {
         cards.push(
-          <div className="kpi-card" key="callsToday">
+          <div className="kpi-card is-indigo" key="callsToday">
             <span className="kpi-label">인입/응답/포기</span>
             <span className="kpi-value mono">{entered} / {answered} / {abandoned}</span>
           </div>
@@ -796,10 +796,10 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     if (b.id === 'calls') {
       const cards: React.ReactNode[] = [];
       if (cs) {
-        if (isOn('entered')) cards.push(<div className="kpi-card" key="entered"><span className="kpi-label">인입</span><span className="kpi-value mono">{cs.enteredCalls}</span></div>);
-        if (isOn('answered')) cards.push(<div className="kpi-card" key="answered"><span className="kpi-label">응답</span><span className="kpi-value mono">{cs.answeredCalls} ({cs.answerRatePercent}%)</span></div>);
-        if (isOn('abandoned')) cards.push(<div className="kpi-card" key="abandoned"><span className="kpi-label">포기</span><span className="kpi-value mono">{cs.abandonedCalls} ({cs.abandonRatePercent}%)</span></div>);
-        if (isOn('aht')) cards.push(<div className="kpi-card" key="aht"><span className="kpi-label">AHT</span><span className="kpi-value mono">{formatCcpDuration(cs.ahtSeconds)}</span></div>);
+        if (isOn('entered')) cards.push(<div className="kpi-card is-indigo" key="entered"><span className="kpi-label">인입</span><span className="kpi-value mono">{cs.enteredCalls}</span></div>);
+        if (isOn('answered')) cards.push(<div className="kpi-card is-ok" key="answered"><span className="kpi-label">응답</span><span className="kpi-value mono">{cs.answeredCalls} ({cs.answerRatePercent}%)</span></div>);
+        if (isOn('abandoned')) cards.push(<div className={`kpi-card ${cs.abandonedCalls > 0 ? 'is-warn' : ''}`} key="abandoned"><span className="kpi-label">포기</span><span className="kpi-value mono">{cs.abandonedCalls} ({cs.abandonRatePercent}%)</span></div>);
+        if (isOn('aht')) cards.push(<div className="kpi-card is-oxe" key="aht"><span className="kpi-label">AHT</span><span className="kpi-value mono">{formatCcpDuration(cs.ahtSeconds)}</span></div>);
       }
 
       return (
@@ -814,11 +814,11 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                 </div>
               )}
               {isOn('detailFooter') && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', color: 'var(--muted)', fontSize: '0.88em', flexShrink: 0 }}>
-                  <span>IB {cs.inboundCalls}</span>
-                  <span>· OB {cs.outboundCalls}</span>
-                  <span>· 통화 {formatCcpDuration(cs.inboundTalkTimeSec)}</span>
-                  <span>· 후처리 {formatCcpDuration(cs.workTimeSec)}</span>
+                <div className="ccp-detail-footer-chips">
+                  <span className="chip">IB {cs.inboundCalls}</span>
+                  <span className="chip">OB {cs.outboundCalls}</span>
+                  <span className="chip">통화 {formatCcpDuration(cs.inboundTalkTimeSec)}</span>
+                  <span className="chip">후처리 {formatCcpDuration(cs.workTimeSec)}</span>
                 </div>
               )}
             </>
@@ -827,6 +827,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       );
     }
 
+    const slaWarning = Boolean(cs && cs.enteredCalls > 0 && cs.slaPercent < warnSla);
     return (
       <div className="ccp-widget-body">
         {!cs ? (
@@ -841,25 +842,24 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                     fontSize: '1.6em',
                     fontWeight: 800,
                     fontVariantNumeric: 'tabular-nums',
-                    color: cs.enteredCalls > 0 && cs.slaPercent < warnSla ? 'var(--err-fg)' : 'var(--oxe)',
+                    color: slaWarning ? 'var(--err-fg)' : 'var(--oxe)',
                   }}
                 >
                   {cs.slaPercent}%
                 </span>
                 <div className="ccp-sla-track">
                   <div
-                    className="ccp-sla-fill"
+                    className={`ccp-sla-fill ${slaWarning ? 'is-alert' : ''}`}
                     style={{
                       width: `${Math.min(100, Math.max(0, cs.slaPercent))}%`,
-                      background: cs.enteredCalls > 0 && cs.slaPercent < warnSla ? 'var(--err-fg)' : 'var(--oxe)',
                     }}
                   />
                 </div>
               </div>
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2em' }}>
+            <div className="ccp-sla-metrics-list">
               {isOn('alertWaiting') && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className={`ccp-sla-metric-row ${cs.waitingCalls >= warnWaitCount ? 'is-alert' : ''}`}>
                   <span>대기호 ({warnWaitCount}+)</span>
                   <span className={`pill ${cs.waitingCalls >= warnWaitCount ? 'err' : 'ok'}`}>
                     {cs.waitingCalls}콜
@@ -867,7 +867,11 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                 </div>
               )}
               {isOn('alertWaitTime') && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div
+                  className={`ccp-sla-metric-row ${
+                    getLiveMaxWaitSec(cs, nowSec) >= warnWaitSec && cs.waitingCalls > 0 ? 'is-alert' : ''
+                  }`}
+                >
                   <span>최장대기 ({warnWaitSec}s+)</span>
                   <span className={`pill ${getLiveMaxWaitSec(cs, nowSec) >= warnWaitSec && cs.waitingCalls > 0 ? 'err' : 'ok'}`}>
                     {getLiveMaxWaitSec(cs, nowSec)}초
@@ -875,10 +879,10 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                 </div>
               )}
               {isOn('alertSla') && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className={`ccp-sla-metric-row ${slaWarning ? 'is-alert' : ''}`}>
                   <span>SLA ({warnSla}% 미만)</span>
-                  <span className={`pill ${cs.enteredCalls > 0 && cs.slaPercent < warnSla ? 'err' : 'ok'}`}>
-                    {cs.enteredCalls > 0 && cs.slaPercent < warnSla ? '미달' : '정상'}
+                  <span className={`pill ${slaWarning ? 'err' : 'ok'}`}>
+                    {slaWarning ? '미달' : '정상'}
                   </span>
                 </div>
               )}

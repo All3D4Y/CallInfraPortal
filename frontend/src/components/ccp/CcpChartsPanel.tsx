@@ -22,10 +22,17 @@ interface Props {
 }
 
 const DONUT_COLORS = {
-  wait: 'var(--ccp-chart-wait)',
-  onCall: 'var(--ccp-chart-call)',
-  acw: 'var(--ccp-chart-acw)',
-  notReady: 'var(--ccp-chart-nr)',
+  wait: 'var(--ccp-chart-wait-end)',
+  onCall: 'var(--ccp-chart-call-end)',
+  acw: 'var(--ccp-chart-acw-end)',
+  notReady: 'var(--ccp-chart-nr-end)',
+};
+
+const DONUT_GRADIENTS: Record<string, { id: string; start: string; end: string }> = {
+  wait: { id: 'ccpDonutWait', start: 'var(--ccp-chart-wait)', end: 'var(--ccp-chart-wait-end)' },
+  onCall: { id: 'ccpDonutCall', start: 'var(--ccp-chart-call)', end: 'var(--ccp-chart-call-end)' },
+  acw: { id: 'ccpDonutAcw', start: 'var(--ccp-chart-acw)', end: 'var(--ccp-chart-acw-end)' },
+  notReady: { id: 'ccpDonutNr', start: 'var(--ccp-chart-nr)', end: 'var(--ccp-chart-nr-end)' },
 };
 
 export const CcpChartsPanel: React.FC<Props> = ({
@@ -187,7 +194,15 @@ export const CcpChartsPanel: React.FC<Props> = ({
             <defs>
               <linearGradient id="ccpWaitGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--ccp-chart-queue)" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="var(--ccp-chart-queue)" stopOpacity="0.02" />
+                <stop offset="100%" stopColor="var(--ccp-chart-queue-end)" stopOpacity="0.02" />
+              </linearGradient>
+              <linearGradient id="ccpWaitStroke" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="var(--ccp-chart-queue)" />
+                <stop offset="100%" stopColor="var(--ccp-chart-queue-end)" />
+              </linearGradient>
+              <linearGradient id="ccpSlaStroke" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="var(--ccp-chart-sla)" />
+                <stop offset="100%" stopColor="var(--ccp-chart-sla-end)" />
               </linearGradient>
             </defs>
 
@@ -232,8 +247,8 @@ export const CcpChartsPanel: React.FC<Props> = ({
             {pts.length > 1 && (
               <polyline
                 fill="none"
-                stroke="var(--ccp-chart-sla)"
-                strokeWidth="1.9"
+                stroke="url(#ccpSlaStroke)"
+                strokeWidth="2"
                 strokeDasharray="4 3"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -243,8 +258,8 @@ export const CcpChartsPanel: React.FC<Props> = ({
             {pts.length > 1 && (
               <polyline
                 fill="none"
-                stroke="var(--ccp-chart-queue)"
-                strokeWidth="2.2"
+                stroke="url(#ccpWaitStroke)"
+                strokeWidth="2.3"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 points={waitPointsAttr}
@@ -269,13 +284,13 @@ export const CcpChartsPanel: React.FC<Props> = ({
                   cx={xFor(i)}
                   cy={yWaitFor(p.waiting)}
                   r={hoverIdx === i || i === pts.length - 1 ? 3.5 : 1.8}
-                  fill="var(--ccp-chart-queue)"
+                  fill="var(--ccp-chart-queue-end)"
                 />
                 <circle
                   cx={xFor(i)}
                   cy={ySlaFor(p.sla)}
                   r={hoverIdx === i || i === pts.length - 1 ? 3 : 1.5}
-                  fill="var(--ccp-chart-sla)"
+                  fill="var(--ccp-chart-sla-end)"
                 />
               </g>
             ))}
@@ -291,10 +306,26 @@ export const CcpChartsPanel: React.FC<Props> = ({
 
         <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--muted)' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, background: 'var(--ccp-chart-queue)', borderRadius: 2 }} /> 대기호(콜)
+            <span
+              style={{
+                width: 12,
+                height: 3.5,
+                background: 'linear-gradient(90deg, var(--ccp-chart-queue), var(--ccp-chart-queue-end))',
+                borderRadius: 99,
+              }}
+            />{' '}
+            대기호(콜)
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, background: 'var(--ccp-chart-sla)', borderRadius: 2 }} /> SLA(%)
+            <span
+              style={{
+                width: 12,
+                height: 3.5,
+                background: 'linear-gradient(90deg, var(--ccp-chart-sla), var(--ccp-chart-sla-end))',
+                borderRadius: 99,
+              }}
+            />{' '}
+            SLA(%)
           </span>
           <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }} className="mono">
             통화중 {hovered.onCall}명
@@ -311,9 +342,17 @@ export const CcpChartsPanel: React.FC<Props> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1 }}>
           <svg viewBox="0 0 108 108" style={{ width: 104, height: 104, flexShrink: 0 }}>
+            <defs>
+              {Object.values(DONUT_GRADIENTS).map((g) => (
+                <linearGradient key={g.id} id={g.id} x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor={g.start} />
+                  <stop offset="100%" stopColor={g.end} />
+                </linearGradient>
+              ))}
+            </defs>
             <g transform="rotate(-90 54 54)">
               <circle cx="54" cy="54" r="40" fill="none" stroke="var(--surface-alt)" strokeWidth="15" />
-              <circle cx="54" cy="54" r="40" fill="none" stroke="var(--border)" strokeOpacity="0.45" strokeWidth="15" />
+              <circle cx="54" cy="54" r="40" fill="none" stroke="var(--border)" strokeOpacity="0.55" strokeWidth="15" />
               {donutSegments.map(
                 (seg) =>
                   seg.value > 0 && (
@@ -323,7 +362,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
                       cy="54"
                       r="40"
                       fill="none"
-                      stroke={seg.color}
+                      stroke={`url(#${DONUT_GRADIENTS[seg.key]?.id || 'ccpDonutWait'})`}
                       strokeWidth="15"
                       strokeDasharray={seg.dasharray}
                       strokeDashoffset={seg.dashoffset}
@@ -331,6 +370,14 @@ export const CcpChartsPanel: React.FC<Props> = ({
                   )
               )}
             </g>
+            <circle
+              cx="54"
+              cy="54"
+              r="30.5"
+              fill="color-mix(in srgb, var(--surface-alt) 55%, var(--surface))"
+              stroke="color-mix(in srgb, var(--primary) 18%, var(--border))"
+              strokeWidth="1.2"
+            />
             <text
               x="54"
               y="51"
@@ -348,17 +395,28 @@ export const CcpChartsPanel: React.FC<Props> = ({
           </svg>
 
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5 }}>
-            {donutSegments.map((seg) => (
-              <div key={seg.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: seg.color }} />
-                  <span>{seg.label}</span>
-                </span>
-                <span className="mono" style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                  {seg.value}명 <span style={{ color: 'var(--muted)', fontWeight: 500 }}>({seg.pct}%)</span>
-                </span>
-              </div>
-            ))}
+            {donutSegments.map((seg) => {
+              const g = DONUT_GRADIENTS[seg.key];
+              return (
+                <div key={seg.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        background: g ? `linear-gradient(135deg, ${g.start}, ${g.end})` : seg.color,
+                        boxShadow: `0 0 0 2px color-mix(in srgb, ${seg.color} 18%, transparent)`,
+                      }}
+                    />
+                    <span>{seg.label}</span>
+                  </span>
+                  <span className="mono" style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                    {seg.value}명 <span style={{ color: 'var(--muted)', fontWeight: 500 }}>({seg.pct}%)</span>
+                  </span>
+                </div>
+              );
+            })}
             {reasonEntries.length > 0 && (
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
                 {reasonEntries.map(([r, cnt]) => (
@@ -416,7 +474,9 @@ export const CcpChartsPanel: React.FC<Props> = ({
                         className="ccp-bar-fill"
                         style={{
                           width: `${waitPct}%`,
-                          background: waitHigh ? 'var(--err-fg)' : 'var(--ccp-chart-queue)',
+                          background: waitHigh
+                            ? 'linear-gradient(90deg, var(--ccp-chart-nr), var(--ccp-chart-nr-end))'
+                            : 'linear-gradient(90deg, var(--ccp-chart-queue), var(--ccp-chart-queue-end))',
                         }}
                       />
                     </div>
@@ -425,15 +485,17 @@ export const CcpChartsPanel: React.FC<Props> = ({
                         className="ccp-bar-fill"
                         style={{
                           width: `${Math.min(100, Math.max(0, b.sla))}%`,
-                          background: slaLow ? 'var(--warn-fg)' : 'var(--ccp-chart-sla)',
+                          background: slaLow
+                            ? 'linear-gradient(90deg, var(--ccp-chart-call), var(--ccp-chart-call-end))'
+                            : 'linear-gradient(90deg, var(--ccp-chart-sla), var(--ccp-chart-sla-end))',
                         }}
                       />
                     </div>
                   </div>
                   <span className="mono" style={{ textAlign: 'right', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
-                    <strong style={{ color: waitHigh ? 'var(--err-fg)' : 'var(--ccp-chart-queue)' }}>{b.waiting}콜</strong>
+                    <strong style={{ color: waitHigh ? 'var(--err-fg)' : 'var(--ccp-chart-queue-end)' }}>{b.waiting}콜</strong>
                     {' · '}
-                    <span style={{ color: slaLow ? 'var(--warn-fg)' : 'var(--ccp-chart-sla)', fontWeight: 700 }}>{b.sla}%</span>
+                    <span style={{ color: slaLow ? 'var(--warn-fg)' : 'var(--ccp-chart-sla-end)', fontWeight: 700 }}>{b.sla}%</span>
                   </span>
                 </div>
               );
