@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
   Camera,
@@ -88,6 +89,8 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
   const [dryRun, setDryRun] = useState(true);
   const [deleteAdded, setDeleteAdded] = useState(false);
   const [restoreLogs, setRestoreLogs] = useState<string[]>([]);
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
+  const [restoreConfirmText, setRestoreConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
 
   const loadList = useCallback(async () => {
@@ -206,36 +209,59 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
     }
   };
 
-  const handleRestore = async () => {
-    const keys = Object.entries(selectedKeys)
-      .filter(([, v]) => v)
-      .map(([k]) => k);
-    if (!leftId) return notify('복구 기준 스냅샷(Left)을 선택하세요.', 'warn');
-    if (keys.length === 0) return notify('복원할 항목을 체크하세요.', 'warn');
-    const targetName = leftMeta?.label || leftId;
-    if (
-      !dryRun &&
-      !window.confirm(
-        `기준 스냅샷 '${targetName}' 상태로 선택한 ${keys.length}건을 실제 Config Server에 복원하시겠습니까?`
-      )
-    ) {
-      return;
-    }
-
+  const executeRestore = async (keys: string[], isDryRun: boolean) => {
     setBusy(true);
     try {
-      const resp = await api.restoreSnapshot(leftId, keys, deleteAdded, dryRun);
+      const resp = await api.restoreSnapshot(leftId, keys, deleteAdded, isDryRun);
       setRestoreLogs(resp.logs);
       notify(
-        `${dryRun ? '[Dry-Run]' : '[복원 완료]'} 재생성 ${resp.recreatedCount}, 업데이트 ${resp.updatedCount}, 삭제 ${resp.deletedCount}, 실패 ${resp.failedCount}`,
+        `${isDryRun ? '[Dry-Run]' : '[복원 완료]'} 재생성 ${resp.recreatedCount}, 업데이트 ${resp.updatedCount}, 삭제 ${resp.deletedCount}, 실패 ${resp.failedCount}`,
         resp.failedCount === 0 ? 'ok' : 'warn'
       );
+      if (!isDryRun) {
+        setRestoreConfirmOpen(false);
+        setRestoreConfirmText('');
+      }
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
       setBusy(false);
     }
   };
+
+  const handleRestore = async () => {
+    const keys = Object.entries(selectedKeys)
+      .filter(([, v]) => v)
+      .map(([k]) => k);
+    if (!leftId) return notify('복구 기준 스냅샷(Left)을 선택하세요.', 'warn');
+    if (keys.length === 0) return notify('복원할 항목을 체크하세요.', 'warn');
+
+    if (dryRun) {
+      await executeRestore(keys, true);
+      return;
+    }
+
+    setRestoreConfirmText('');
+    setRestoreConfirmOpen(true);
+  };
+
+  const selectedRestoreSummary = useMemo(() => {
+    let added = 0;
+    let removed = 0;
+    let modified = 0;
+    const keys = new Set(
+      Object.entries(selectedKeys)
+        .filter(([, v]) => v)
+        .map(([k]) => k)
+    );
+    (diffResp?.entries || []).forEach((e) => {
+      if (!keys.has(e.identityKey)) return;
+      if (e.diffType === 'ADDED') added++;
+      else if (e.diffType === 'REMOVED') removed++;
+      else if (e.diffType === 'MODIFIED') modified++;
+    });
+    return { total: keys.size, added, removed, modified };
+  }, [diffResp, selectedKeys]);
 
   const availableCustomerOptions = useMemo(() => {
     const set = new Set(customers.map((c) => c.name));
@@ -790,6 +816,11 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
                   />
                   Dry-Run (모의 복구)
                 </label>
+                {!dryRun && (
+                  <span className="pill err" style={{ fontSize: 11 }}>
+                    실서버 반영 모드
+                  </span>
+                )}
 
                 <button
                   type="button"
@@ -866,6 +897,125 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
         onSave={handleCapture}
         onClose={() => setSaveModalOpen(false)}
       />
+
+      {/* Typed Confirmation Modal for Live Snapshot Restore */}
+      {restoreConfirmOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!busy) {
+              setRestoreConfirmOpen(false);
+              setRestoreConfirmText('');
+            }
+          }}
+        >
+          <div
+            className="modal-card"
+            style={{ width: 490, maxWidth: 'calc(100vw - 32px)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <AlertTriangle size={16} style={{ color: 'var(--err-fg)' }} />
+                <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--err-fg)' }}>
+                  실서버 스냅샷 복구 최종 확인
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn xs"
+                disabled={busy}
+                onClick={() => {
+                  setRestoreConfirmOpen(false);
+                  setRestoreConfirmText('');
+                }}
+              >
+                <X size={12} /> 닫기
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (busy || restoreConfirmText.trim() !== '복구한다') return;
+                const keys = Object.entries(selectedKeys)
+                  .filter(([, v]) => v)
+                  .map(([k]) => k);
+                void executeRestore(keys, false);
+              }}
+            >
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 9,
+                    background: 'var(--err-bg)',
+                    border: '1px solid color-mix(in srgb, var(--err-fg) 30%, transparent)',
+                    fontSize: 12.5,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  <div>
+                    <strong>기준 스냅샷:</strong> {leftMeta?.label || leftId}
+                  </div>
+                  <div>
+                    <strong>복원 대상:</strong> 총 <strong>{selectedRestoreSummary.total}건</strong>
+                    <span style={{ color: 'var(--muted)', marginLeft: 6 }}>
+                      (수정 {selectedRestoreSummary.modified} · 삭제됨 재생성 {selectedRestoreSummary.removed} · 신규 추가{' '}
+                      {selectedRestoreSummary.added})
+                    </span>
+                  </div>
+                  {selectedRestoreSummary.added > 0 && deleteAdded && (
+                    <div style={{ color: 'var(--err-fg)', fontWeight: 700, marginTop: 4 }}>
+                      ⚠ &apos;추가 객체 삭제 포함&apos;이 활성화되어 실서버 신규 객체가 삭제됩니다.
+                    </div>
+                  )}
+                  {selectedRestoreSummary.added > 0 && !deleteAdded && (
+                    <div style={{ color: 'var(--muted)', fontSize: 11.5, marginTop: 4 }}>
+                      ※ &apos;추가 객체 삭제 포함&apos;이 꺼져 있어 신규 추가 {selectedRestoreSummary.added}건은 삭제되지 않고 건너뜁니다.
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="field-label">
+                    실제 Config Server에 반영하려면 아래 입력칸에 <strong style={{ color: 'var(--err-fg)' }}>복구한다</strong>를 입력하세요.
+                  </label>
+                  <input
+                    className="input"
+                    value={restoreConfirmText}
+                    onChange={(e) => setRestoreConfirmText(e.target.value)}
+                    placeholder="복구한다"
+                    disabled={busy}
+                    autoFocus
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setRestoreConfirmOpen(false);
+                    setRestoreConfirmText('');
+                  }}
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="btn sm danger"
+                  disabled={busy || restoreConfirmText.trim() !== '복구한다'}
+                >
+                  <RotateCcw size={13} /> {busy ? '복원 실행 중...' : '실제 복구 실행'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
