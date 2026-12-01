@@ -22,10 +22,10 @@ interface Props {
 }
 
 const DONUT_COLORS = {
-  wait: 'var(--ok-fg)',
-  onCall: 'var(--primary)',
-  acw: 'var(--warn-fg)',
-  notReady: 'var(--err-fg)',
+  wait: 'var(--ccp-chart-wait)',
+  onCall: 'var(--ccp-chart-call)',
+  acw: 'var(--ccp-chart-acw)',
+  notReady: 'var(--ccp-chart-nr)',
 };
 
 export const CcpChartsPanel: React.FC<Props> = ({
@@ -186,8 +186,8 @@ export const CcpChartsPanel: React.FC<Props> = ({
           <svg viewBox={`0 0 ${W} ${H}`} className="ccp-trend-svg" preserveAspectRatio="none">
             <defs>
               <linearGradient id="ccpWaitGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--err-fg)" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="var(--err-fg)" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="var(--ccp-chart-queue)" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="var(--ccp-chart-queue)" stopOpacity="0.02" />
               </linearGradient>
             </defs>
 
@@ -232,7 +232,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
             {pts.length > 1 && (
               <polyline
                 fill="none"
-                stroke="var(--oxe)"
+                stroke="var(--ccp-chart-sla)"
                 strokeWidth="1.9"
                 strokeDasharray="4 3"
                 strokeLinecap="round"
@@ -243,7 +243,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
             {pts.length > 1 && (
               <polyline
                 fill="none"
-                stroke="var(--err-fg)"
+                stroke="var(--ccp-chart-queue)"
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -269,13 +269,13 @@ export const CcpChartsPanel: React.FC<Props> = ({
                   cx={xFor(i)}
                   cy={yWaitFor(p.waiting)}
                   r={hoverIdx === i || i === pts.length - 1 ? 3.5 : 1.8}
-                  fill="var(--err-fg)"
+                  fill="var(--ccp-chart-queue)"
                 />
                 <circle
                   cx={xFor(i)}
                   cy={ySlaFor(p.sla)}
                   r={hoverIdx === i || i === pts.length - 1 ? 3 : 1.5}
-                  fill="var(--oxe)"
+                  fill="var(--ccp-chart-sla)"
                 />
               </g>
             ))}
@@ -291,10 +291,10 @@ export const CcpChartsPanel: React.FC<Props> = ({
 
         <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--muted)' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, background: 'var(--err-fg)', borderRadius: 2 }} /> 대기호(콜)
+            <span style={{ width: 10, height: 3, background: 'var(--ccp-chart-queue)', borderRadius: 2 }} /> 대기호(콜)
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, background: 'var(--oxe)', borderRadius: 2 }} /> SLA(%)
+            <span style={{ width: 10, height: 3, background: 'var(--ccp-chart-sla)', borderRadius: 2 }} /> SLA(%)
           </span>
           <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }} className="mono">
             통화중 {hovered.onCall}명
@@ -416,7 +416,7 @@ export const CcpChartsPanel: React.FC<Props> = ({
                         className="ccp-bar-fill"
                         style={{
                           width: `${waitPct}%`,
-                          background: waitHigh ? 'var(--err-fg)' : 'var(--warn-fg)',
+                          background: waitHigh ? 'var(--err-fg)' : 'var(--ccp-chart-queue)',
                         }}
                       />
                     </div>
@@ -425,15 +425,15 @@ export const CcpChartsPanel: React.FC<Props> = ({
                         className="ccp-bar-fill"
                         style={{
                           width: `${Math.min(100, Math.max(0, b.sla))}%`,
-                          background: slaLow ? 'var(--warn-fg)' : 'var(--oxe)',
+                          background: slaLow ? 'var(--warn-fg)' : 'var(--ccp-chart-sla)',
                         }}
                       />
                     </div>
                   </div>
                   <span className="mono" style={{ textAlign: 'right', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
-                    <strong style={{ color: waitHigh ? 'var(--err-fg)' : undefined }}>{b.waiting}콜</strong>
+                    <strong style={{ color: waitHigh ? 'var(--err-fg)' : 'var(--ccp-chart-queue)' }}>{b.waiting}콜</strong>
                     {' · '}
-                    <span style={{ color: slaLow ? 'var(--warn-fg)' : 'var(--oxe)', fontWeight: 700 }}>{b.sla}%</span>
+                    <span style={{ color: slaLow ? 'var(--warn-fg)' : 'var(--ccp-chart-sla)', fontWeight: 700 }}>{b.sla}%</span>
                   </span>
                 </div>
               );

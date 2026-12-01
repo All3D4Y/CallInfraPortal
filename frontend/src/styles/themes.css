@@ -375,6 +375,12 @@
 [data-theme] {
   --portal-sub-header-height: 62px;
   --primary-2: color-mix(in srgb, var(--primary) 78%, #A78BFA);
+  --ccp-chart-wait: var(--oxe);
+  --ccp-chart-call: var(--primary);
+  --ccp-chart-acw: color-mix(in srgb, var(--primary) 52%, var(--oxe) 48%);
+  --ccp-chart-nr: color-mix(in srgb, var(--muted) 84%, var(--border));
+  --ccp-chart-queue: var(--primary);
+  --ccp-chart-sla: var(--oxe);
   --hero-grad: linear-gradient(
     125deg,
     color-mix(in srgb, var(--primary) 86%, #1E1B4B) 0%,
@@ -384,6 +390,17 @@
   --shadow-card: 0 4px 18px rgba(15, 23, 42, 0.06);
   --shadow-hover: 0 10px 26px rgba(15, 23, 42, 0.12);
   --shadow-modal: 0 24px 54px rgba(0, 0, 0, 0.35);
+}
+
+:root,
+[data-theme='antigravity-light'] {
+  --ccp-chart-acw: #A78BFA;
+  --ccp-chart-nr: #94A3B8;
+}
+
+[data-theme='antigravity-dark'] {
+  --ccp-chart-acw: #B4ADFF;
+  --ccp-chart-nr: #6B7496;
 }
 
 * {
