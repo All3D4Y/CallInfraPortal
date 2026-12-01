@@ -215,7 +215,6 @@ export const CenterAddModal: React.FC<Props> = ({
             <div className="card">
               <div className="block-header">
                 <div className="block-title-group">
-                  <span className="block-accent" />
                   <span className="block-title">센터 기본 정보</span>
                 </div>
                 <span className={`pill ${existingCustomer ? 'warn' : ''}`}>
@@ -315,7 +314,6 @@ export const CenterAddModal: React.FC<Props> = ({
             <div className="card is-fit">
               <div className="block-header">
                 <div className="block-title-group">
-                  <span className="block-accent oxe" />
                   <span className="block-title">OXE 프리셋 · 선번장</span>
                   <span className="block-subtitle">(선택 · 다건)</span>
                 </div>
@@ -368,7 +366,6 @@ export const CenterAddModal: React.FC<Props> = ({
             <div className="card is-fit">
               <div className="block-header">
                 <div className="block-title-group">
-                  <span className="block-accent" />
                   <span className="block-title">생성 대상 Config 경로 미리보기</span>
                 </div>
                 <span className="chip">총 {previewRows.length}건</span>

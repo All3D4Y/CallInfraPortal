@@ -603,7 +603,6 @@ export const DashboardPage: React.FC<Props> = ({
           <>
             <div className="dash-card-head">
               <span className="dash-card-title">
-                <span className="block-accent" />
                 관심 고객사 실시간 현황
               </span>
               <span className="chip">{prefs.favoriteCustomers.length}개</span>

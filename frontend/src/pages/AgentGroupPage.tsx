@@ -264,7 +264,6 @@ export const AgentGroupPage: React.FC<Props> = ({ customers }) => {
       {/* Clean Single Sub-Header */}
       <div className="sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">Agent Group 배정</span>
 
           {selectedCenter && (

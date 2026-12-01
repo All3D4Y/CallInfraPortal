@@ -116,7 +116,6 @@ const CcpVerifyPanel: React.FC<Props> = ({ customerName, onClose }) => {
     <div className="card" style={{ borderColor: 'var(--oxe)', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="block-header" style={{ marginBottom: 0 }}>
         <div className="block-title-group">
-          <span className="block-accent oxe" />
           <GitCompare size={15} />
           <span className="block-title">CCPulse+ 교차 검증 모듈 (독립 탈부착 모드)</span>
           <span className="chip">{customerName || '전체 센터'}</span>

@@ -457,7 +457,6 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
       {/* Top Header */}
       <div className="sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">스냅샷 · 복구</span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

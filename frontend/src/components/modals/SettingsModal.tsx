@@ -134,7 +134,6 @@ export const SettingsModal: React.FC<Props> = ({
               <div className="card">
                 <div className="block-header">
                   <div className="block-title-group">
-                    <span className="block-accent" />
                     <span className="block-title">시작 화면 및 레이아웃 기본값</span>
                   </div>
                 </div>
@@ -206,7 +205,6 @@ export const SettingsModal: React.FC<Props> = ({
               <div className="card">
                 <div className="block-header">
                   <div className="block-title-group">
-                    <span className="block-accent" />
                     <span className="block-title">내 관심 고객사 · 센터 필터</span>
                     <span className="pill ok">계정별 PostgreSQL DB 동기화</span>
                   </div>
@@ -314,7 +312,6 @@ export const SettingsModal: React.FC<Props> = ({
               <div className="card">
                 <div className="block-header">
                   <div className="block-title-group">
-                    <span className="block-accent" />
                     <span className="block-title">미사용 자원 외부 DB 연동 기준 (연동 틀)</span>
                     <span className="pill warn">녹취 DB · AP DB 추후 연결</span>
                   </div>
@@ -359,7 +356,6 @@ export const SettingsModal: React.FC<Props> = ({
             <form className="card" onSubmit={handleChangePassword}>
               <div className="block-header">
                 <div className="block-title-group">
-                  <span className="block-accent" />
                   <span className="block-title">내 비밀번호 변경 ({user?.username})</span>
                 </div>
               </div>

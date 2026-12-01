@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
 import {
@@ -26,13 +36,14 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
   const { notify } = useToast();
   const [mode, setMode] = useState<'search' | 'audit'>('search');
 
-  // Search controls
+  // Search controls (simplified capsule + Progressive Disclosure filter drawer)
   const [sourceMode, setSourceMode] = useState<'ALL' | 'CONFIG' | 'DIALPLAN'>('ALL');
   const [customerName, setCustomerName] = useState('전체');
   const [category, setCategory] = useState('ALL');
   const [query, setQuery] = useState('');
   const [exactMatch, setExactMatch] = useState(false);
   const [refresh, setRefresh] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const [searchResp, setSearchResp] = useState<LookupSearchResponse | null>(null);
   const [selectedItem, setSelectedItem] = useState<LookupItemDto | null>(null);
@@ -76,7 +87,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
         limit: 1500,
       });
       setSearchResp(resp);
-      setSelectedItem(resp.items[0] || null);
+      setSelectedItem(null);
       setRefresh(false);
       notify(`조회 완료: ${resp.totalMatched}건 (${resp.elapsedSeconds}초)`, 'ok');
     } catch (e: any) {
@@ -111,10 +122,21 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
   const exportSearchCsv = () => {
     if (!searchResp || searchResp.items.length === 0) return;
     const headers = ['출처', '분류', '유형', '키/번호', '이름', '스위치', '고객사', '폴더경로', '연관정보', '이상징후'];
-    const rows = [headers, ...searchResp.items.map((x) => [
-      x.source, x.category, x.subType, x.key, x.name, x.switchName,
-      x.customerInferred, x.folderPath, x.relationSummary, (x.anomalies || []).join('; ')
-    ])];
+    const rows = [
+      headers,
+      ...searchResp.items.map((x) => [
+        x.source,
+        x.category,
+        x.subType,
+        x.key,
+        x.name,
+        x.switchName,
+        x.customerInferred,
+        x.folderPath,
+        x.relationSummary,
+        (x.anomalies || []).join('; '),
+      ]),
+    ];
     const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c || '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -171,11 +193,21 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
     });
   }, [auditResp, auditFilter, skipTestFolders, onlyFavorites, favSet]);
 
+  const hasActiveFilter =
+    sourceMode !== 'ALL' || customerName !== '전체' || category !== 'ALL' || exactMatch || refresh;
+
+  const resetFilters = () => {
+    setSourceMode('ALL');
+    setCustomerName('전체');
+    setCategory('ALL');
+    setExactMatch(false);
+    setRefresh(false);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">통합 조회</span>
         </div>
         <div className="segmented">
@@ -189,195 +221,283 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
       </div>
 
       {mode === 'search' ? (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
-          <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <div className="segmented">
-              {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
+        <div className={`lookup-workspace ${searchResp ? 'is-searched' : ''}`}>
+          <div className="lookup-top-spacer" />
+
+          <div className="lookup-search-dock">
+            {!searchResp && (
+              <div className="lookup-hero-title">번호 · 이름 · 센터 통합 검색</div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                runSearch();
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}
+            >
+              <div className="dash-search-row">
+                <div className="dash-search-pill">
+                  <input
+                    className="dash-search-input"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="번호, 이름, 센터명, Login-ID 입력... (공란 검색 시 전체 조회)"
+                    autoFocus={!externalSearch}
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      className="btn xs"
+                      style={{ border: 'none', background: 'transparent', color: 'var(--muted)', padding: '0 6px' }}
+                      onClick={() => setQuery('')}
+                      title="검색어 지우기"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                  <button type="submit" className="dash-search-submit" disabled={busy} title="통합 검색">
+                    {busy ? <Loader2 size={18} className="spin" /> : <Search size={18} strokeWidth={2.2} />}
+                  </button>
+                </div>
+
                 <button
-                  key={sm}
-                  className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
-                  onClick={() => setSourceMode(sm)}
+                  type="button"
+                  className={`btn sm dash-filter-toggle ${filterOpen || hasActiveFilter ? 'primary' : ''}`}
+                  onClick={() => setFilterOpen((v) => !v)}
                 >
-                  {sm === 'ALL' ? 'Config + 선번장' : sm === 'CONFIG' ? 'Config만' : '선번장만'}
+                  <span>상세 필터</span>
+                  {hasActiveFilter && (
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: filterOpen ? '#fff' : 'currentColor',
+                      }}
+                    />
+                  )}
+                  {filterOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
-              ))}
-            </div>
+              </div>
 
-            <select className="select sm" style={{ width: 170 }} value={customerName} onChange={(e) => setCustomerName(e.target.value)}>
-              <option value="전체">전체 고객사</option>
-              {customers.map((c) => (
-                <option key={c.name} value={c.name}>{c.name}</option>
-              ))}
-            </select>
+              {filterOpen && (
+                <div className="dash-filter-drawer">
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>검색 범위</span>
+                  <div className="segmented">
+                    {(['ALL', 'CONFIG', 'DIALPLAN'] as const).map((sm) => (
+                      <button
+                        key={sm}
+                        type="button"
+                        className={`segmented-btn ${sourceMode === sm ? 'active' : ''}`}
+                        onClick={() => setSourceMode(sm)}
+                      >
+                        {sm === 'ALL' ? 'Config + 선번장' : sm === 'CONFIG' ? 'Config만' : '선번장만'}
+                      </button>
+                    ))}
+                  </div>
 
-            <select className="select sm" style={{ width: 130 }} value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="ALL">전체 분류</option>
-              <option value="DN">DN (내선/ACD/RSI)</option>
-              <option value="Place">Place</option>
-              <option value="AgentLogin">Agent Login</option>
-              <option value="Person">Person</option>
-              <option value="Group">Group (PG/AG/DNG)</option>
-              <option value="Script">Script</option>
-              <option value="DialPlan">선번장 데이터</option>
-            </select>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>고객사</span>
+                  <select
+                    className="select sm"
+                    style={{ width: 165 }}
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  >
+                    <option value="전체">전체 고객사</option>
+                    {customers.map((c) => (
+                      <option key={c.name} value={c.name}>{c.name}</option>
+                    ))}
+                  </select>
 
-            <input
-              className="input sm"
-              style={{ flex: 1, minWidth: 210 }}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') runSearch(); }}
-              placeholder="내선, Login-ID, 상담사명, 대표번호, Entity, 공백으로 AND 검색 (Enter)"
-            />
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginLeft: 4 }}>분류</span>
+                  <select
+                    className="select sm"
+                    style={{ width: 140 }}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  >
+                    <option value="ALL">전체 분류</option>
+                    <option value="DN">DN (내선/ACD/RSI)</option>
+                    <option value="Place">Place</option>
+                    <option value="AgentLogin">Agent Login</option>
+                    <option value="Person">Person</option>
+                    <option value="Group">Group (PG/AG/DNG)</option>
+                    <option value="Script">Script</option>
+                    <option value="DialPlan">선번장 데이터</option>
+                  </select>
 
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-              <input type="checkbox" checked={exactMatch} onChange={(e) => setExactMatch(e.target.checked)} />
-              완전일치
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-              <input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} />
-              새로고침
-            </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={exactMatch} onChange={(e) => setExactMatch(e.target.checked)} />
+                    완전일치
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} />
+                    새로고침
+                  </label>
 
-            <button className="btn sm primary" disabled={busy} onClick={() => runSearch()}>
-              <Search size={12} /> {busy ? '조회 중...' : '조회'}
-            </button>
-            <button className="btn sm" disabled={!searchResp?.items.length} onClick={exportSearchCsv}>
-              <Download size={12} /> CSV
-            </button>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      className="btn xs"
+                      style={{ marginLeft: 'auto' }}
+                      onClick={resetFilters}
+                    >
+                      <RotateCcw size={11} /> 필터 초기화
+                    </button>
+                  )}
+                </div>
+              )}
+            </form>
           </div>
 
           {searchResp && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span className="chip">
-                스캔 {searchResp.totalLoaded}건 · 매칭 {searchResp.totalMatched}건 ({searchResp.elapsedSeconds}초)
-              </span>
-              {Object.entries(searchResp.categoryCounts).map(([k, v]) => (
-                <span key={k} className="pill">{k}: {v}</span>
-              ))}
-            </div>
-          )}
-
-          <div className="fit-grid-host" style={{ gridTemplateColumns: '1fr 370px', gap: 10 }}>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>출처</th>
-                    <th>분류</th>
-                    <th>키 / 번호</th>
-                    <th>이름</th>
-                    <th>고객사</th>
-                    <th>폴더 / 위치</th>
-                    <th>연관 정보</th>
-                    <th>이상</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {!searchResp ? (
-                    <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)', padding: 36 }}>
-                        검색 조건을 입력하고 [조회]를 실행하세요. (검색어 공란 시 선택한 고객사의 전체 객체가 표시됩니다.)
-                      </td>
-                    </tr>
-                  ) : searchResp.items.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)', padding: 36 }}>
-                        검색 결과가 없습니다.
-                      </td>
-                    </tr>
-                  ) : (
-                    searchResp.items.map((item) => (
-                      <tr
-                        key={item.id}
-                        className={selectedItem?.id === item.id ? 'selected-row' : ''}
-                        onClick={() => setSelectedItem(item)}
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <td><span className={`pill ${item.source === 'DialPlan' ? 'warn' : 'ok'}`}>{item.source}</span></td>
-                        <td>{item.subType || item.category}</td>
-                        <td className="mono" style={{ fontWeight: 700 }}>{item.key}</td>
-                        <td>{item.name}</td>
-                        <td>{item.customerInferred || '-'}</td>
-                        <td className="mono" style={{ fontSize: 11 }}>{item.folderPath}</td>
-                        <td style={{ fontSize: 11.5 }}>{item.relationSummary}</td>
-                        <td>
-                          {item.anomalies && item.anomalies.length > 0 ? (
-                            <span className="pill err">{item.anomalies.join(', ')}</span>
-                          ) : (
-                            '-'
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Detail Inspector */}
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
-              <div className="block-header" style={{ marginBottom: 0 }}>
-                <span className="block-title">상세 속성 · 연관 관계</span>
-                {selectedItem?.dbid && <span className="chip mono">DBID #{selectedItem.dbid}</span>}
+            <div className="lookup-results-shell">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className="chip">
+                    스캔 {searchResp.totalLoaded.toLocaleString()}건 · 매칭 {searchResp.totalMatched.toLocaleString()}건 ({searchResp.elapsedSeconds}초)
+                  </span>
+                  {Object.entries(searchResp.categoryCounts).map(([k, v]) => (
+                    <span key={k} className="pill">{k}: {v}</span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn xs"
+                  disabled={!searchResp.items.length}
+                  onClick={exportSearchCsv}
+                >
+                  <Download size={12} /> CSV 내보내기
+                </button>
               </div>
 
-              {!selectedItem ? (
-                <div style={{ color: 'var(--muted)', padding: 20, textAlign: 'center' }}>
-                  좌측 표에서 항목을 클릭하면 상세 속성이 표시됩니다.
-                </div>
-              ) : (
-                <>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>
-                    [{selectedItem.subType}] {selectedItem.name}
-                  </div>
-                  <div className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    {selectedItem.folderPath}
-                  </div>
-
-                  {selectedItem.relations && selectedItem.relations.length > 0 && (
-                    <div>
-                      <div className="field-label">연관 객체 (클릭 시 재검색)</div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                        {selectedItem.relations.map((r, i) => (
-                          <button
-                            key={i}
-                            className="btn xs"
-                            onClick={() => runSearch(r.targetKey || r.targetName)}
-                            title={r.targetPath}
+              <div
+                className="fit-grid-host"
+                style={{
+                  gridTemplateColumns: selectedItem ? '1fr 370px' : '1fr',
+                  gap: 10,
+                }}
+              >
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>출처</th>
+                        <th>분류</th>
+                        <th>키 / 번호</th>
+                        <th>이름</th>
+                        <th>고객사</th>
+                        <th>폴더 / 위치</th>
+                        <th>연관 정보</th>
+                        <th>이상</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {searchResp.items.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)', padding: 36 }}>
+                            검색 결과가 없습니다.
+                          </td>
+                        </tr>
+                      ) : (
+                        searchResp.items.map((item) => (
+                          <tr
+                            key={item.id}
+                            className={selectedItem?.id === item.id ? 'selected-row' : ''}
+                            onClick={() =>
+                              setSelectedItem((cur) => (cur?.id === item.id ? null : item))
+                            }
+                            style={{ cursor: 'pointer' }}
                           >
-                            {r.relType}: {r.targetName}
-                          </button>
-                        ))}
+                            <td>
+                              <span className={`pill ${item.source === 'DialPlan' ? 'warn' : 'ok'}`}>
+                                {item.source}
+                              </span>
+                            </td>
+                            <td>{item.subType || item.category}</td>
+                            <td className="mono" style={{ fontWeight: 700 }}>{item.key}</td>
+                            <td>{item.name}</td>
+                            <td>{item.customerInferred || '-'}</td>
+                            <td className="mono" style={{ fontSize: 11 }}>{item.folderPath}</td>
+                            <td style={{ fontSize: 11.5 }}>{item.relationSummary}</td>
+                            <td>
+                              {item.anomalies && item.anomalies.length > 0 ? (
+                                <span className="pill err">{item.anomalies.join(', ')}</span>
+                              ) : (
+                                '-'
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {selectedItem && (
+                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
+                    <div className="block-header" style={{ marginBottom: 0 }}>
+                      <span className="block-title">상세 속성 · 연관 관계</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {selectedItem.dbid && <span className="chip mono">DBID #{selectedItem.dbid}</span>}
+                        <button type="button" className="btn xs" onClick={() => setSelectedItem(null)}>
+                          <X size={11} /> 닫기
+                        </button>
                       </div>
                     </div>
-                  )}
 
-                  <div>
-                    <div className="field-label">상세 필드</div>
-                    <div className="table-wrap">
-                      <table className="data-table">
-                        <tbody>
-                          {Object.entries(selectedItem.attributes || {}).map(([k, v]) => (
-                            <tr key={k}>
-                              <th style={{ position: 'static', width: 115 }}>{k}</th>
-                              <td className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{v || '-'}</td>
-                            </tr>
+                    <div style={{ fontSize: 13, fontWeight: 700 }}>
+                      [{selectedItem.subType}] {selectedItem.name}
+                    </div>
+                    <div className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                      {selectedItem.folderPath}
+                    </div>
+
+                    {selectedItem.relations && selectedItem.relations.length > 0 && (
+                      <div>
+                        <div className="field-label">연관 객체 (클릭 시 재검색)</div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {selectedItem.relations.map((r, i) => (
+                            <button
+                              key={i}
+                              className="btn xs"
+                              onClick={() => runSearch(r.targetKey || r.targetName)}
+                              title={r.targetPath}
+                            >
+                              {r.relType}: {r.targetName}
+                            </button>
                           ))}
-                        </tbody>
-                      </table>
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="field-label">상세 필드</div>
+                      <div className="table-wrap">
+                        <table className="data-table">
+                          <tbody>
+                            {Object.entries(selectedItem.attributes || {}).map(([k, v]) => (
+                              <tr key={k}>
+                                <th style={{ position: 'static', width: 115 }}>{k}</th>
+                                <td className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{v || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
-                </>
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       ) : (
         /* CENTER AUDIT */
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
           <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, fontSize: 12 }}>감사 대상</span>
               <select className="select sm" style={{ width: 200 }} value={auditCustomer} onChange={(e) => setAuditCustomer(e.target.value)}>
                 <option value="전체">전체 고객사 ({customers.length}개)</option>
@@ -464,31 +584,28 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                   <tr><th>구분</th><th>고객사</th><th>번호</th><th>Primary</th><th>Secondary</th><th>연결 정보</th><th>상태</th><th>비고</th></tr>
                 </thead>
                 <tbody>
-                  {filteredPairs.map((pr, idx) => (
+                  {filteredPairs.map((r, idx) => (
                     <tr key={idx}>
-                      <td>{pr.kind}</td>
-                      <td>{pr.customer}</td>
-                      <td className="mono" style={{ fontWeight: 700 }}>{pr.number}</td>
-                      <td><span className={`pill ${pr.primaryExists ? 'ok' : 'err'}`}>{pr.primaryExists ? '존재' : '누락'}</span></td>
-                      <td><span className={`pill ${pr.secondaryExists ? 'ok' : 'err'}`}>{pr.secondaryExists ? '존재' : '누락'}</span></td>
-                      <td>{pr.linkedInfo}</td>
-                      <td><span className={`pill ${pr.status === 'OK' ? 'ok' : pr.status === 'WARN' ? 'warn' : 'err'}`}>{pr.status}</span></td>
-                      <td>{pr.note}</td>
+                      <td>{r.kind}</td>
+                      <td style={{ fontWeight: 700 }}>{r.customer}</td>
+                      <td className="mono">{r.number}</td>
+                      <td><span className={`pill ${r.primaryExists ? 'ok' : 'err'}`}>{r.primaryExists ? '존재' : '누락'}</span></td>
+                      <td><span className={`pill ${r.secondaryExists ? 'ok' : 'err'}`}>{r.secondaryExists ? '존재' : '누락'}</span></td>
+                      <td className="mono" style={{ fontSize: 11 }}>{r.linkedInfo || '-'}</td>
+                      <td><span className={`pill ${r.status === 'OK' ? 'ok' : 'warn'}`}>{r.status}</span></td>
+                      <td style={{ fontSize: 11.5 }}>{r.note}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
-              <table className="data-table centered">
+              <table className="data-table">
                 <thead>
-                  <tr>
-                    <th>고객사</th><th>위치</th><th>AgentDN</th><th>Place</th><th>Login</th>
-                    <th>ACDPos</th><th>Person</th><th>RSI</th><th>폴더상태</th><th>이슈</th>
-                  </tr>
+                  <tr><th>고객사</th><th>위치</th><th>Agent DN</th><th>Place</th><th>Agent Login</th><th>ACD Pos</th><th>Person</th><th>RSI</th><th>이슈</th></tr>
                 </thead>
                 <tbody>
-                  {filteredSummaries.map((s, idx) => (
-                    <tr key={idx}>
+                  {filteredSummaries.map((s) => (
+                    <tr key={s.customer}>
                       <td style={{ fontWeight: 700 }}>{s.customer}</td>
                       <td>{s.floor || '-'}</td>
                       <td className="mono">{s.agentDnCount}</td>
@@ -497,7 +614,6 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                       <td className="mono">{s.acdPosCount}</td>
                       <td className="mono">{s.personCount}</td>
                       <td className="mono">{s.rsiCount}</td>
-                      <td><span className={`pill ${s.foldersOk ? 'ok' : 'err'}`}>{s.foldersOk ? '정상' : '누락'}</span></td>
                       <td><span className={`pill ${s.issueCount > 0 ? 'warn' : 'ok'}`}>{s.issueCount}</span></td>
                     </tr>
                   ))}

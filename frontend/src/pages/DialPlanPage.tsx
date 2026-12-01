@@ -690,7 +690,6 @@ export const DialPlanPage: React.FC<Props> = ({
       {/* Top Mode & History Sub-Header */}
       <div className="sub-header" style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center' }}>
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">선번장</span>
           <span className={`pill ${dirty ? 'warn' : editMode ? 'ok' : ''}`}>
             {editMode ? (dirty ? '미저장 변경됨' : '편집 모드') : '조회 모드'}

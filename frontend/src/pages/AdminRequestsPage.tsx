@@ -331,7 +331,6 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">임시 권한 요청 관리</span>
           <span className={`pill ${pendingItems.length > 0 ? 'warn' : 'neutral'}`}>
             대기 {pendingItems.length}건
@@ -359,7 +358,6 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
         <div className="card">
           <div className="block-header">
             <div className="block-title-group">
-              <span className="block-accent warn" />
               <span className="block-title">승인 대기 중인 요청 ({pendingItems.length})</span>
             </div>
             <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
@@ -475,7 +473,6 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
         <div className="card">
           <div className="block-header">
             <div className="block-title-group">
-              <span className="block-accent oxe" />
               <span className="block-title">현재 활성화된 임시 권한 ({activeItems.length})</span>
             </div>
             <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
@@ -613,7 +610,6 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
         <div className="card" style={{ flex: '0 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <div className="block-header">
             <div className="block-title-group">
-              <span className="block-accent" />
               <span className="block-title">처리 이력 ({historyItems.length})</span>
             </div>
             <div className="segmented">

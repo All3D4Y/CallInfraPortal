@@ -352,7 +352,6 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
               >
                 <ArrowLeft size={12} /> 선택 화면
               </button>
-              <span className="block-accent oxe" />
               <span className="block-title">실시간 CCP</span>
               <span className={`pill ${summary?.statServerConnected && streamConnected ? 'ok' : 'warn'}`}>
                 <span className="dot" />

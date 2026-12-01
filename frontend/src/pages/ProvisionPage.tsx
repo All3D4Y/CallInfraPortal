@@ -1258,7 +1258,6 @@ export const ProvisionPage: React.FC<Props> = ({
       {/* Clean Top Sub-Header */}
       <div className="sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">내선 · CTI</span>
 
           {selectedCustomer && (
@@ -1301,7 +1300,6 @@ export const ProvisionPage: React.FC<Props> = ({
               <div className="card prov-step-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="block-header" style={{ marginBottom: 0 }}>
                   <div className="block-title-group">
-                    <span className="block-accent" />
                     <span className="block-title">내선 · CTI 번호 입력</span>
                   </div>
                   <span className="block-subtitle">
@@ -1564,7 +1562,6 @@ export const ProvisionPage: React.FC<Props> = ({
                     <div className="card prov-step-card is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <div className="block-header" style={{ marginBottom: 0 }}>
                         <div className="block-title-group">
-                          <span className="block-accent oxe" />
                           <Terminal size={15} />
                           <span className="block-title">1단계 · PBX 먼저 생성</span>
                         </div>
@@ -1675,7 +1672,6 @@ export const ProvisionPage: React.FC<Props> = ({
                       <div className="card prov-step-card is-flow-child" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         <div className="block-header" style={{ marginBottom: 0 }}>
                           <div className="block-title-group">
-                            <span className="block-accent" />
                             <span className="block-title">2단계 · Genesys Config 생성</span>
                           </div>
                           <span className="block-subtitle">클릭 또는 드래그로 생성할 항목을 토글하세요</span>

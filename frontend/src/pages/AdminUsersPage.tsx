@@ -479,7 +479,6 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       {/* Clean 3-column Sub-Header: Title Left | Centered Tabs */}
       <div className="sub-header person-sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">계정 · 소속 관리</span>
         </div>
 
@@ -512,7 +511,6 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           <div className="card is-fit">
             <div className="block-header">
               <div className="block-title-group">
-                <span className="block-accent" />
                 <span className="block-title">사용자</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

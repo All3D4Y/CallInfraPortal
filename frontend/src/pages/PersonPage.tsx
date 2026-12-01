@@ -1595,7 +1595,6 @@ interface PropertyModalState {
       {/* Top Sub-Header: Default View = Person 조회 + Center 'Person 신규 등록' */}
       <div className="sub-header person-sub-header">
         <div className="block-title-group" style={{ minWidth: 0 }}>
-          <span className="block-accent" />
           <span className="block-title">상담사 관리</span>
 
           {selectedCustomer && (

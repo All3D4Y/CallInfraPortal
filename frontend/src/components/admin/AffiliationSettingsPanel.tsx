@@ -198,7 +198,6 @@ export const AffiliationSettingsPanel: React.FC<Props> = ({
       {/* Top Action Strip */}
       <div className="card" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="block-accent" />
           <span className="block-title">소속 분류 · 권한 설정</span>
           <span className="chip">대분류 {draft.length} · 소분류 {totalSubCount}</span>
           {dirty && <span className="pill warn">미저장 변경사항</span>}

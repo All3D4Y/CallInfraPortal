@@ -87,7 +87,6 @@ export const AuditLogPage: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
         <div className="block-title-group">
-          <span className="block-accent" />
           <span className="block-title">운영 감사 로그 (Audit Log)</span>
         </div>
         <button
