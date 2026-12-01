@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Building2,
   Check,
   CheckCircle2,
+  ChevronRight,
   Edit3,
   KeyRound,
   Layers,
@@ -43,6 +45,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createMajorId, setCreateMajorId] = useState('');
   const [createSubId, setCreateSubId] = useState('');
+  const [affNavDir, setAffNavDir] = useState<'none' | 'forward' | 'back'>('none');
   const [createAssignedCustomers, setCreateAssignedCustomers] = useState<string[]>([]);
   const [createAllowAgentGroup, setCreateAllowAgentGroup] = useState(false);
   const [createCenterPopupOpen, setCreateCenterPopupOpen] = useState(false);
@@ -168,14 +171,31 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const isSuperUser = (u: UserInfo) => u.username === 'admin' || u.role === 'ADMIN';
 
   const openCreateWizard = () => {
-    setCreateMajorId(catalog[0]?.id || '');
+    setCreateMajorId('');
     setCreateSubId('');
+    setAffNavDir('none');
     setCreateAssignedCustomers([]);
     setCreateAllowAgentGroup(false);
     setCreateCenterPopupOpen(false);
     setCreateUsername('');
     setCreateDisplayName('');
     setCreateModalOpen(true);
+  };
+
+  const handleSelectWizardMajor = (majorId: string) => {
+    setAffNavDir('forward');
+    setCreateMajorId(majorId);
+    setCreateSubId('');
+    setCreateAssignedCustomers([]);
+    setCreateAllowAgentGroup(false);
+  };
+
+  const handleBackWizardMajor = () => {
+    setAffNavDir('back');
+    setCreateMajorId('');
+    setCreateSubId('');
+    setCreateAssignedCustomers([]);
+    setCreateAllowAgentGroup(false);
   };
 
   const handleSelectWizardSub = (majorId: string, sub: AffiliationSubDto) => {
@@ -785,52 +805,89 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                     )}
                   </div>
 
-                  {/* Major category tabs */}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-                    {catalog.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={`btn sm ${selectedCreateMajor?.id === m.id ? 'primary' : ''}`}
-                        onClick={() => {
-                          setCreateMajorId(m.id);
-                          setCreateSubId('');
-                          setCreateAssignedCustomers([]);
-                          setCreateAllowAgentGroup(false);
-                        }}
+                  {/* Step 1 Content: Major Cards -> Animated Swap to Sub Cards */}
+                  <div className="user-aff-stage">
+                    {!selectedCreateMajor ? (
+                      <div
+                        key="aff-major"
+                        className={`user-aff-pane${affNavDir === 'back' ? ' is-backward' : ''}`}
                       >
-                        <Building2 size={12} /> {m.name} ({m.subs.length})
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Sub-affiliation cards for chosen Major */}
-                  {selectedCreateMajor && (
-                    <div className="user-role-grid">
-                      {selectedCreateMajor.subs.map((sub) => {
-                        const selected = createSubId === sub.id;
-                        const activePermCount = Object.values(sub.permissions || {}).filter(Boolean).length;
-                        return (
+                        <div className="user-aff-major-grid">
+                          {catalog.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className="user-aff-major-btn"
+                              onClick={() => handleSelectWizardMajor(m.id)}
+                            >
+                              <div className="user-aff-major-left">
+                                <span className="user-aff-major-icon">
+                                  <Building2 size={16} />
+                                </span>
+                                <div className="user-aff-major-meta">
+                                  <span className="user-aff-major-name">{m.name}</span>
+                                  <span className="user-aff-major-count">소분류 {m.subs.length}개</span>
+                                </div>
+                              </div>
+                              <ChevronRight size={15} className="user-aff-major-arrow" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        key={`aff-sub-${selectedCreateMajor.id}`}
+                        className="user-aff-pane is-forward"
+                      >
+                        <div className="user-aff-sub-bar">
                           <button
-                            key={sub.id}
                             type="button"
-                            className={`user-role-card ${selected ? 'is-selected' : ''}`}
-                            onClick={() => handleSelectWizardSub(selectedCreateMajor.id, sub)}
+                            className="btn xs"
+                            onClick={handleBackWizardMajor}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                              <span className="user-role-card-name">{sub.name}</span>
-                              {sub.centerScoped && (
-                                <span className="pill warn" style={{ fontSize: 10 }}>센터 지정</span>
-                              )}
-                            </div>
-                            <span className="user-role-card-desc">
-                              {sub.description ? `${sub.description} · ` : ''}권한 {activePermCount}개
-                            </span>
+                            <ArrowLeft size={12} /> 뒤로
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                          <div className="user-aff-sub-crumb">
+                            <span>{selectedCreateMajor.name}</span>
+                            <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>
+                              소분류 ({selectedCreateMajor.subs.length})
+                            </span>
+                          </div>
+                        </div>
+
+                        {selectedCreateMajor.subs.length > 0 ? (
+                          <div className="user-role-card-grid">
+                            {selectedCreateMajor.subs.map((sub) => {
+                              const selected = createSubId === sub.id;
+                              const activePermCount = Object.values(sub.permissions || {}).filter(Boolean).length;
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  className={`user-role-card ${selected ? 'is-selected' : ''}`}
+                                  onClick={() => handleSelectWizardSub(selectedCreateMajor.id, sub)}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                                    <span className="user-role-card-name">{sub.name}</span>
+                                    {sub.centerScoped && (
+                                      <span className="pill warn" style={{ fontSize: 10 }}>센터 지정</span>
+                                    )}
+                                  </div>
+                                  <span className="user-role-card-desc">
+                                    {sub.description ? `${sub.description} · ` : ''}권한 {activePermCount}개
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div style={{ padding: '14px 12px', fontSize: 12, color: 'var(--muted)', textAlign: 'center' }}>
+                            등록된 소분류가 없습니다.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Step 2: Center Scope (ONLY when chosen sub-affiliation requires center assignment) */}
@@ -986,10 +1043,12 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
 
               <div className="modal-footer">
                 <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  {!wizardAffReady
-                    ? '1단계: 소속을 선택하세요'
-                    : !wizardCenterReady
-                      ? '2단계: 담당 센터를 지정하세요'
+                  {!selectedCreateMajor
+                    ? '1단계: 대분류 소속을 선택하세요'
+                    : !wizardAffReady
+                      ? '1단계: 소분류 소속을 선택하세요'
+                      : !wizardCenterReady
+                        ? '2단계: 담당 센터를 지정하세요'
                       : !wizardUsernameReady
                         ? '아이디를 4자 이상 입력하세요'
                         : !wizardDisplayNameReady
