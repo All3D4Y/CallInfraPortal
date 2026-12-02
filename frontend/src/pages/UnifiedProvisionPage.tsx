@@ -4,15 +4,17 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  CheckCircle2,
+  Check,
+  ChevronRight,
   Copy,
+  Edit3,
   Layers,
   Loader2,
   Play,
+  Plus,
   Search,
   ShieldAlert,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -76,7 +78,6 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   );
 
   // ==================== Mode A: Create (1 -> 2 -> 3) ====================
-  // Step 1 inputs
   const [dnSpec, setDnSpec] = useState('');
   const [ctiSpec, setCtiSpec] = useState('');
   const [voipStartIp, setVoipStartIp] = useState('');
@@ -157,8 +158,11 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
 
   const dnExpanded = useMemo(() => expandNumberSpec(dnSpec), [dnSpec]);
   const ctiExpanded = useMemo(() => expandNumberSpec(ctiSpec), [ctiSpec]);
+  const step1Ready =
+    dnExpanded.errors.length === 0 &&
+    ctiExpanded.errors.length === 0 &&
+    (dnExpanded.numbers.length > 0 || ctiExpanded.numbers.length > 0);
 
-  // Build Person draft list dynamically from Step 1 CTI IDs
   const step2PersonItems = useMemo(() => {
     if (personInputMode === 'paste') {
       const lines = personPasteRaw
@@ -244,7 +248,6 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     }
   }, [canMediaRead]);
 
-  // Synchronize carried-over data whenever user enters Step 3
   const syncStep3RowsFromCarryOver = useCallback(() => {
     const dns = dnExpanded.numbers;
     const ctis = ctiExpanded.numbers;
@@ -284,11 +287,7 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
 
   // ==================== Step 1 Handlers ====================
   const handleStep1Check = async () => {
-    if (!selectedCustomer) return;
-    if (dnExpanded.numbers.length === 0 && ctiExpanded.numbers.length === 0) {
-      notify('내선(DN) 또는 CTI ID 번호를 입력하세요.', 'warn');
-      return;
-    }
+    if (!selectedCustomer || !step1Ready) return;
     setStep1Checking(true);
     setStep1OxeCheck(null);
     setStep1CmCheckDone(false);
@@ -325,7 +324,7 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   };
 
   const handleStep1Create = async () => {
-    if (!canProvisionWrite || !selectedCustomer) return;
+    if (!canProvisionWrite || !selectedCustomer || !step1Ready) return;
     const preset = custObj?.oxePresets?.[presetIdx];
     setStep1Executing(true);
     setStep1CmRes(null);
@@ -574,9 +573,49 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     }
   };
 
+  const step1Done = Boolean(step1CmRes?.ok);
+  const step2Done = Boolean(step2Res && step2Res.createdItems.length > 0);
+  const step3Done = Boolean(step3RecRes || step3SttChRes || step3SttAccRes);
+
+  const renderCarryOverBar = () => {
+    if (!step1Ready && step2PersonItems.length === 0) return null;
+    return (
+      <div className="prov-frozen-bar" style={{ maxWidth: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span className="prov-step-badge is-done">전달 데이터</span>
+          {dnExpanded.numbers.length > 0 && (
+            <span className="mono" style={{ fontSize: 12.5 }}>
+              <strong>내선({dnExpanded.numbers.length}):</strong> {dnExpanded.numbers.slice(0, 4).join(', ')}
+              {dnExpanded.numbers.length > 4 ? ` 외 ${dnExpanded.numbers.length - 4}` : ''}
+            </span>
+          )}
+          {ctiExpanded.numbers.length > 0 && (
+            <span className="mono" style={{ fontSize: 12.5 }}>
+              <strong>CTI({ctiExpanded.numbers.length}):</strong> {ctiExpanded.numbers.slice(0, 4).join(', ')}
+              {ctiExpanded.numbers.length > 4 ? ` 외 ${ctiExpanded.numbers.length - 4}` : ''}
+            </span>
+          )}
+          {voipStartIp.trim() && (
+            <span className="mono" style={{ fontSize: 12.5 }}>
+              <strong>시작 VOIP:</strong> {voipStartIp.trim()}
+            </span>
+          )}
+          {step2PersonItems.length > 0 && (
+            <span className="mono" style={{ fontSize: 12.5 }}>
+              <strong>Person({step2PersonItems.length}):</strong> {step2PersonItems[0].employeeId}
+            </span>
+          )}
+        </div>
+        <button type="button" className="prov-edit-num-btn" onClick={() => enterStep(1)}>
+          <Edit3 size={11} /> 1단계 입력 수정
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Unified Top Sub-Header matching other menus */}
+      {/* Unified Sub-Header matching other menus */}
       <div className={selectedCustomer ? 'sub-header person-sub-header' : 'sub-header'}>
         <div className="block-title-group" style={{ minWidth: 0 }}>
           <span className="block-title">통합 생성 · 삭제</span>
@@ -628,8 +667,8 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Main Content */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
+      {/* Main Content using unified portal-page-viewport / portal-page-shell width */}
+      <div className="portal-page-viewport is-scroll">
         {!selectedCustomer ? (
           <CenterSpotlightPicker
             customers={customers}
@@ -638,673 +677,724 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
             placeholder="작업할 고객사/센터 이름을 입력하세요..."
           />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 24 }}>
-
-      {/* ==================== MODE A: CREATE WIZARD (1 -> 2 -> 3) ==================== */}
-      {mode === 'create' && (
-        <>
-          {/* Progressive Disclosure Stepper */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-            {[
-              { step: 1 as CreateStep, title: '1단계 · 내선 · CTI', sub: 'OXE Script/SSH + Genesys Config', done: Boolean(step1CmRes?.ok) },
-              { step: 2 as CreateStep, title: '2단계 · 상담사 · AP(추후)', sub: 'Person 생성 + Agent Login 매핑', done: Boolean(step2Res && step2Res.createdItems.length > 0) },
-              { step: 3 as CreateStep, title: '3단계 · 녹취 · STT', sub: 'Recsee(메인+_dual) + STT 채널·계정', done: Boolean(step3RecRes || step3SttChRes || step3SttAccRes) },
-            ].map((s) => {
-              const active = activeStep === s.step;
-              return (
-                <button
-                  key={s.step}
-                  type="button"
-                  onClick={() => enterStep(s.step)}
-                  className="card"
-                  style={{
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    borderColor: active ? 'var(--primary)' : s.done ? 'var(--ok)' : undefined,
-                    boxShadow: active ? '0 0 0 2px rgba(59,130,246,0.18)' : undefined,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 700, fontSize: 13 }}>{s.title}</span>
-                    {s.done ? (
-                      <span className="pill ok"><CheckCircle2 size={11} /> 완료</span>
-                    ) : active ? (
-                      <span className="pill">진행 중</span>
-                    ) : (
-                      <span className="pill neutral">선택 이동</span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>{s.sub}</div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* ---------- STEP 1: DN / CTI ---------- */}
-          {activeStep === 1 && (
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span style={{ fontWeight: 700, fontSize: 14 }}>1단계 · 내선(DN) · CTI · 전화기 VOIP IP 입력</span>
-                {custObj && custObj.oxePresets?.length > 0 && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                    <span>OXE 프리셋:</span>
-                    <select
-                      className="input"
-                      style={{ width: 220 }}
-                      value={presetIdx}
-                      onChange={(e) => setPresetIdx(Number(e.target.value))}
-                    >
-                      {custObj.oxePresets.map((p, idx) => (
-                        <option key={idx} value={idx}>
-                          {p.label || `Entity ${p.entityNo} / PG ${p.agentPg}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="infra-fields-3">
-                <div>
-                  <label className="field-label">내선번호 (3XXXX, 예: 35018~35020)</label>
-                  <input className="input mono" value={dnSpec} onChange={(e) => setDnSpec(e.target.value)} placeholder="35018~35020" />
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
-                    파싱: {dnExpanded.numbers.length}건
-                  </div>
+          <div className="portal-page-shell" style={{ maxWidth: 1080 }}>
+            {/* ==================== MODE A: CREATE WIZARD (1 -> 2 -> 3) ==================== */}
+            {mode === 'create' && (
+              <>
+                {/* Native Stepper matching ProvisionPage */}
+                <div className="prov-stepper" style={{ maxWidth: 'none' }} role="navigation" aria-label="통합 생성 단계">
+                  {[
+                    { step: 1 as CreateStep, label: '내선 · CTI', done: step1Done },
+                    { step: 2 as CreateStep, label: '상담사 · AP(추후)', done: step2Done },
+                    { step: 3 as CreateStep, label: '녹취 · STT', done: step3Done },
+                  ].map((s, idx) => {
+                    const cls = [
+                      'prov-stepper-item',
+                      'is-clickable',
+                      s.done ? 'is-done' : activeStep === s.step ? 'is-active' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
+                    return (
+                      <React.Fragment key={s.step}>
+                        {idx > 0 && (
+                          <span className="prov-stepper-sep" aria-hidden="true">
+                            <ChevronRight size={13} />
+                          </span>
+                        )}
+                        <button type="button" className={cls} onClick={() => enterStep(s.step)}>
+                          <span className="prov-stepper-num">
+                            {s.done && <Check size={11} strokeWidth={3} />}
+                            <span>Step {s.step}</span>
+                          </span>
+                          <span className="prov-stepper-label">{s.label}</span>
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
                 </div>
-                <div>
-                  <label className="field-label">CTI ID (7XXXX, 예: 75018~75020)</label>
-                  <input className="input mono" value={ctiSpec} onChange={(e) => setCtiSpec(e.target.value)} placeholder="75018~75020" />
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
-                    파싱: {ctiExpanded.numbers.length}건
-                  </div>
-                </div>
-                <div>
-                  <label className="field-label">전화기 시작 VOIP IP (3단계 녹취·STT 자동 전달용)</label>
-                  <input className="input mono" value={voipStartIp} onChange={(e) => setVoipStartIp(e.target.value)} placeholder="10.62.146.148" />
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
-                    입력 시 3단계 VOIP IP가 자동 생성됩니다
-                  </div>
-                </div>
-              </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="btn sm" disabled={step1Checking} onClick={handleStep1Check}>
-                    {step1Checking ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 사전 중복 확인 (OXE + Config)
-                  </button>
-                  <button type="button" className="btn sm primary" disabled={!canProvisionWrite || step1Executing} onClick={handleStep1Create}>
-                    {step1Executing ? <Loader2 size={12} className="spin" /> : <Play size={12} />} 1단계 Config · OXE 생성 실행
-                  </button>
-                </div>
-                <button type="button" className="btn sm primary" onClick={() => enterStep(2)}>
-                  다음: 2단계(상담사)로 이동 <ArrowRight size={13} />
-                </button>
-              </div>
-
-              {step1CmCheckDone && (
-                <div style={{ fontSize: 12, padding: 8, borderRadius: 6, background: 'var(--surface-alt)' }}>
-                  Genesys Config 중복: <strong>{step1CmFindCount}</strong>건
-                  {step1OxeCheck && (
-                    <> · OXE 기존 존재: <strong>{step1OxeCheck.items.filter((i) => i.exists).length}</strong>건 ({step1OxeCheck.nodeLabel})</>
-                  )}
-                </div>
-              )}
-
-              {step1CmRes && (
-                <div style={{ fontSize: 12, padding: 10, borderRadius: 6, background: 'var(--surface-alt)' }}>
-                  <div>Config 생성: 성공 {step1CmRes.createdCount} · 건너뜀 {step1CmRes.skippedCount} · 실패 {step1CmRes.failedCount}</div>
-                  {step1OxeRes && (
-                    <div style={{ marginTop: 4 }}>
-                      OXE 실행({step1OxeRes.nodeLabel}): {step1OxeRes.ok ? '성공' : '수동/확인필요'} — {step1OxeRes.message}
+                {/* ---------- STEP 1: DN / CTI ---------- */}
+                {activeStep === 1 && (
+                  <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div className="block-header" style={{ marginBottom: 0 }}>
+                      <div className="block-title-group">
+                        <span className="prov-step-badge is-active">Step 1</span>
+                        <span className="block-title">내선(DN) · CTI · 시작 VOIP IP 입력</span>
+                      </div>
+                      {custObj && custObj.oxePresets?.length > 0 && (
+                        <select
+                          className="select sm"
+                          style={{ width: 230 }}
+                          value={presetIdx}
+                          onChange={(e) => setPresetIdx(Number(e.target.value))}
+                        >
+                          {custObj.oxePresets.map((p, idx) => (
+                            <option key={idx} value={idx}>
+                              {p.label || `Entity ${p.entityNo} / PG ${p.agentPg}`}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
-                  )}
-                </div>
-              )}
 
-              {step1ManualScript && (
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>OXE 수동 적용 스크립트 (복사 후 OXE 터미널 실행)</span>
-                    <button
-                      type="button"
-                      className="btn xs"
-                      onClick={() => {
-                        navigator.clipboard.writeText(step1ManualScript);
-                        notify('OXE 스크립트를 복사했습니다.', 'ok');
-                      }}
-                    >
-                      <Copy size={11} /> 복사
-                    </button>
-                  </div>
-                  <pre className="mono" style={{ fontSize: 11, padding: 10, borderRadius: 6, background: 'var(--surface-alt)', maxHeight: 160, overflow: 'auto' }}>
-                    {step1ManualScript}
-                  </pre>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ---------- STEP 2: PERSON (+ AP FUTURE) ---------- */}
-          {activeStep === 2 && (
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Users size={16} style={{ color: 'var(--primary)' }} />
-                  <span style={{ fontWeight: 700, fontSize: 14 }}>2단계 · Genesys Person 등록 (1단계 CTI ID 자동 매핑)</span>
-                </div>
-                <SegmentedTabs<'rule' | 'paste'>
-                  value={personInputMode}
-                  onChange={setPersonInputMode}
-                  items={[
-                    { value: 'rule', label: '규칙 생성' },
-                    { value: 'paste', label: '엑셀 붙여넣기' },
-                  ]}
-                />
-              </div>
-
-              <div className="card" style={{ padding: '8px 12px', background: 'var(--surface-alt)', fontSize: 12, color: 'var(--muted)' }}>
-                <strong>업무 AP 계정 연동 (추후 예정):</strong> Person의 <span className="mono">Employee ID</span>가 AP 계정 ID와 STT 상담사 ID로 사용됩니다. 현재 단계는 Genesys Person만 생성 후 3단계 STT로 자동 전달됩니다.
-              </div>
-
-              {personInputMode === 'rule' ? (
-                <div className="infra-fields-4">
-                  <div>
-                    <label className="field-label">상담사 ID (Employee ID 접두어)</label>
-                    <input className="input mono" value={empPrefix} onChange={(e) => setEmpPrefix(e.target.value)} placeholder="예: 20260" />
-                  </div>
-                  <div>
-                    <label className="field-label">Emp 시작번호 / 자릿수</label>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input className="input mono" value={empStart} onChange={(e) => setEmpStart(e.target.value)} placeholder="1" />
-                      <input className="input mono" style={{ width: 64 }} value={empPad} onChange={(e) => setEmpPad(e.target.value)} placeholder="3" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="field-label">상담사명 (User ID = First Name 접두어)</label>
-                    <input className="input mono" value={userPrefix} onChange={(e) => setUserPrefix(e.target.value)} placeholder="예: lbu_ag" />
-                  </div>
-                  <div>
-                    <label className="field-label">User 시작 / Last Name</label>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input className="input mono" style={{ width: 70 }} value={userStart} onChange={(e) => setUserStart(e.target.value)} />
-                      <input className="input" value={lastNameFixed} onChange={(e) => setLastNameFixed(e.target.value)} placeholder={selectedCustomer} />
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="field-label">줄별 붙여넣기: EmployeeID [탭/공백] UserID(FirstName) [탭/공백 LastName] [탭/공백 AgentLogin]</label>
-                  <textarea
-                    className="input mono"
-                    rows={4}
-                    value={personPasteRaw}
-                    onChange={(e) => setPersonPasteRaw(e.target.value)}
-                    placeholder={'20260001\tlbu_ag01\n20260002\tlbu_ag02'}
-                  />
-                </div>
-              )}
-
-              {step2PersonItems.length > 0 && (
-                <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>상담사 ID (Employee ID)</th>
-                        <th>상담사명 (User ID / First)</th>
-                        <th>Last Name</th>
-                        <th>Agent Login (CTI ID)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {step2PersonItems.map((it, i) => (
-                        <tr key={`${it.employeeId}-${i}`}>
-                          <td>{i + 1}</td>
-                          <td className="mono">{it.employeeId}</td>
-                          <td className="mono">{it.firstName}</td>
-                          <td>{it.lastName}</td>
-                          <td className="mono">{it.agentLogin || '-'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="btn sm primary"
-                  disabled={!canPersonManage || step2Busy || step2PersonItems.length === 0}
-                  onClick={handleStep2Create}
-                >
-                  {step2Busy ? <Loader2 size={12} className="spin" /> : <Play size={12} />}
-                  2단계 Person 일괄 생성 ({step2PersonItems.length}명)
-                </button>
-                <button type="button" className="btn sm primary" onClick={() => enterStep(3)}>
-                  다음: 3단계(녹취 · STT)로 이동 <ArrowRight size={13} />
-                </button>
-              </div>
-
-              {step2Res && (
-                <div style={{ fontSize: 12, padding: 10, borderRadius: 6, background: 'var(--surface-alt)' }}>
-                  생성: {step2Res.createdItems.length}명 · 건너뜀: {step2Res.skipped.length} · 실패: {step2Res.failed.length}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ---------- STEP 3: RECSEE + STT ---------- */}
-          {activeStep === 3 && (
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span style={{ fontWeight: 700, fontSize: 14 }}>3단계 · 녹취(Recsee) 및 STT(채널 · 상담사 계정) 일괄 등록</span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="btn xs" onClick={syncStep3RowsFromCarryOver}>
-                    1·2단계 입력 다시 가져오기
-                  </button>
-                  <button type="button" className="btn xs" disabled={step3LoadingMedia} onClick={loadMediaForStep3}>
-                    {step3LoadingMedia ? '서버 정보 조회 중...' : '서버 상태 새로고침'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Targets toggles & selectors */}
-              <div className="infra-fields-3">
-                <div className="card" style={{ padding: 10 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={doRecseeCreate} onChange={(e) => setDoRecseeCreate(e.target.checked)} />
-                    <span>Recsee 녹취 채널 등록</span>
-                  </label>
-                  {doRecseeCreate && (
-                    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <select className="input" value={recSysCode} onChange={(e) => setRecSysCode(e.target.value)}>
-                        <option value="">-- Recsee 서버 선택 --</option>
-                        {(recOverview?.systems || []).map((s) => (
-                          <option key={s.mainCode} value={s.mainCode}>
-                            {s.mainName} (여유 {s.minAvailable}){s.recommended ? ' [추천]' : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
-                        <input type="checkbox" checked={recIncludeDual} onChange={(e) => setRecIncludeDual(e.target.checked)} />
-                        <span>메인 + _dual 이중화 1:1 동시 등록</span>
-                      </label>
-                    </div>
-                  )}
-                </div>
-
-                <div className="card" style={{ padding: 10 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={doSttChCreate} onChange={(e) => setDoSttChCreate(e.target.checked)} />
-                    <span>Voistore STT 채널 등록</span>
-                  </label>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
-                    {sttOverview ? (
-                      <>
-                        잔여 라이선스 <strong>{sttOverview.availableCount}</strong> / {sttOverview.normalLimit}
-                        <br />
-                        자동 배정 시작 슬롯: <strong className="mono">#{sttOverview.freeSlots[0] ?? '-'}</strong>
-                      </>
-                    ) : (
-                      'STT 서버 정보 대기 중'
-                    )}
-                  </div>
-                </div>
-
-                <div className="card" style={{ padding: 10 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={doSttAccCreate} onChange={(e) => setDoSttAccCreate(e.target.checked)} />
-                    <span>STT 상담사 계정 (t_account)</span>
-                  </label>
-                  {doSttAccCreate && (
-                    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <select className="input" value={sttGroupNum} onChange={(e) => setSttGroupNum(e.target.value)}>
-                        <option value="">-- t_group 소속그룹 (필수) --</option>
-                        {(sttOverview?.groups || []).map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.pathLabel}
-                          </option>
-                        ))}
-                      </select>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                        권한: {sttAuthType} Default Users · 초기 PW: {sttOverview?.defaultUserPw || 'ucess1!'}
+                    <div className="infra-fields-3">
+                      <div>
+                        <label className="field-label">내선번호 (3XXXX, 예: 35018~35020)</label>
+                        <input className="input mono" value={dnSpec} onChange={(e) => setDnSpec(e.target.value)} placeholder="35018~35020" />
+                      </div>
+                      <div>
+                        <label className="field-label">CTI ID (7XXXX, 예: 75018~75020)</label>
+                        <input className="input mono" value={ctiSpec} onChange={(e) => setCtiSpec(e.target.value)} placeholder="75018~75020" />
+                      </div>
+                      <div>
+                        <label className="field-label">시작 VOIP IP (3단계 자동 전달)</label>
+                        <input className="input mono" value={voipStartIp} onChange={(e) => setVoipStartIp(e.target.value)} placeholder="10.62.146.148" />
                       </div>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              {/* Editable Mapped Table */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600 }}>
-                    최종 등록 대상 행 ({step3Rows.length}건 — 직접 수정 가능)
-                  </span>
-                  <button
-                    type="button"
-                    className="btn xs"
-                    onClick={() =>
-                      setStep3Rows((r) => [...r, { ext: '', ctiId: '', voIP: '', userId: '', userName: '' }])
-                    }
-                  >
-                    + 행 추가
-                  </button>
-                </div>
-                <div style={{ maxHeight: 260, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>내선번호 (Recsee·STT)</th>
-                        <th>VOIP IP (Recsee·STT·userFax)</th>
-                        <th>CTI ID (Agent Login)</th>
-                        <th>상담사 ID (EmpID)</th>
-                        <th>상담사명 (First/UserID)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {step3Rows.map((row, idx) => (
-                        <tr key={idx}>
-                          <td>{idx + 1}</td>
-                          <td>
-                            <input
-                              className="input mono"
-                              value={row.ext}
-                              onChange={(e) =>
-                                setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, ext: e.target.value } : x)))
-                              }
-                            />
-                          </td>
-                          <td>
-                            <input
-                              className="input mono"
-                              value={row.voIP}
-                              onChange={(e) =>
-                                setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, voIP: e.target.value } : x)))
-                              }
-                              placeholder="10.62.146.148"
-                            />
-                          </td>
-                          <td>
-                            <input
-                              className="input mono"
-                              value={row.ctiId}
-                              onChange={(e) =>
-                                setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, ctiId: e.target.value } : x)))
-                              }
-                            />
-                          </td>
-                          <td>
-                            <input
-                              className="input mono"
-                              value={row.userId}
-                              onChange={(e) =>
-                                setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, userId: e.target.value } : x)))
-                              }
-                            />
-                          </td>
-                          <td>
-                            <input
-                              className="input mono"
-                              value={row.userName}
-                              onChange={(e) =>
-                                setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, userName: e.target.value } : x)))
-                              }
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    {(dnExpanded.errors.length > 0 || ctiExpanded.errors.length > 0) && (
+                      <div className="prov-error-banner">
+                        {[...dnExpanded.errors, ...ctiExpanded.errors].map((e, i) => (
+                          <div key={i}>• {e}</div>
+                        ))}
+                      </div>
+                    )}
 
-              {(recOverview?.error || sttOverview?.error) && onOpenInfraSettings && (
-                <div style={{ fontSize: 12, color: 'var(--warn)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <AlertTriangle size={14} />
-                  <span>{recOverview?.error || sttOverview?.error}</span>
-                  <button type="button" className="btn xs" onClick={onOpenInfraSettings}>연결 관리</button>
-                </div>
-              )}
+                    {/* Progressive Disclosure: reveal summary & buttons once valid numbers entered */}
+                    {step1Ready && (
+                      <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {dnExpanded.numbers.length > 0 && (
+                            <span className="pill ok">내선 <strong>{dnExpanded.numbers.length}건</strong></span>
+                          )}
+                          {ctiExpanded.numbers.length > 0 && (
+                            <span className="pill oxe">CTI ID <strong>{ctiExpanded.numbers.length}건</strong></span>
+                          )}
+                          {voipStartIp.trim() && isValidIpv4(voipStartIp.trim()) && (
+                            <span className="pill neutral">VOIP 시작 {voipStartIp.trim()}</span>
+                          )}
+                        </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn sm primary"
-                  disabled={!canMediaWrite || step3Busy || step3Rows.length === 0}
-                  onClick={handleStep3Execute}
-                >
-                  {step3Busy ? <Loader2 size={12} className="spin" /> : <Layers size={12} />}
-                  3단계 녹취 · STT 일괄 등록 실행
-                </button>
-              </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <button type="button" className="btn sm" disabled={step1Checking} onClick={handleStep1Check}>
+                              {step1Checking ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 사전 중복 확인
+                            </button>
+                            {canProvisionWrite && (
+                              <button type="button" className="btn sm primary" disabled={step1Executing} onClick={handleStep1Create}>
+                                {step1Executing ? <Loader2 size={12} className="spin" /> : <Play size={12} />} Config · OXE 생성
+                              </button>
+                            )}
+                          </div>
+                          <button type="button" className="btn sm primary" onClick={() => enterStep(2)}>
+                            다음: Step 2 (상담사) <ArrowRight size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-              {(step3RecRes || step3SttChRes || step3SttAccRes) && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-                  {step3RecRes && (
-                    <div className="card" style={{ padding: 10, fontSize: 12 }}>
-                      <strong>Recsee 채널:</strong> 성공 {step3RecRes.successCount} · 건너뜀 {step3RecRes.skippedCount} · 실패 {step3RecRes.failedCount}
-                    </div>
-                  )}
-                  {step3SttChRes && (
-                    <div className="card" style={{ padding: 10, fontSize: 12 }}>
-                      <strong>STT 채널:</strong> 성공 {step3SttChRes.successCount} · 건너뜀 {step3SttChRes.skippedCount} · 실패 {step3SttChRes.failedCount}
-                    </div>
-                  )}
-                  {step3SttAccRes && (
-                    <div className="card" style={{ padding: 10, fontSize: 12 }}>
-                      <strong>STT 계정:</strong> 성공 {step3SttAccRes.successCount} · 건너뜀 {step3SttAccRes.skippedCount} · 실패 {step3SttAccRes.failedCount}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
+                    {!step1Ready && (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <button type="button" className="btn sm" onClick={() => enterStep(2)}>
+                          번호 이미 있음 · Step 2로 건너뛰기 <ArrowRight size={13} />
+                        </button>
+                      </div>
+                    )}
 
-      {/* ==================== MODE B: SAFE REVERSE DELETE (3 -> 2 -> 1) ==================== */}
-      {mode === 'delete' && (
-        <>
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <ShieldAlert size={16} style={{ color: 'var(--err)' }} />
-              <span style={{ fontWeight: 700, fontSize: 14 }}>
-                통합 안전 삭제 — 3단계(녹취·STT) → 2단계(Person·AP[추후]) → 1단계(Config·OXE)
-              </span>
-            </div>
-            <div className="infra-fields-3">
-              <div>
-                <label className="field-label">삭제할 내선번호 (DN, 예: 35018~35020)</label>
-                <input className="input mono" value={delDnSpec} onChange={(e) => setDelDnSpec(e.target.value)} placeholder="35018~35020" />
-              </div>
-              <div>
-                <label className="field-label">삭제할 CTI ID (7XXXX, 예: 75018~75020)</label>
-                <input className="input mono" value={delCtiSpec} onChange={(e) => setDelCtiSpec(e.target.value)} placeholder="75018~75020" />
-              </div>
-              <div>
-                <label className="field-label">추가 사번(EmpID) 필터 (선택)</label>
-                <input className="input mono" value={delEmpIds} onChange={(e) => setDelEmpIds(e.target.value)} placeholder="예: 20260001" />
-              </div>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
-                <input type="checkbox" checked={delIncludeOxe} onChange={(e) => setDelIncludeOxe(e.target.checked)} />
-                <span>OXE 교환기 실시간 존재 확인 포함</span>
-              </label>
-              <button type="button" className="btn sm primary" disabled={delScanning} onClick={handleScanDelete}>
-                {delScanning ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 3계층 삭제 대상 사전 스캔
-              </button>
-            </div>
-          </div>
+                    {step1CmCheckDone && (
+                      <div style={{ fontSize: 12, padding: 8, borderRadius: 6, background: 'var(--surface-alt)' }}>
+                        Genesys Config 중복: <strong>{step1CmFindCount}</strong>건
+                        {step1OxeCheck && (
+                          <> · OXE 기존 존재: <strong>{step1OxeCheck.items.filter((i) => i.exists).length}</strong>건 ({step1OxeCheck.nodeLabel})</>
+                        )}
+                      </div>
+                    )}
 
-          {delScan && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {delScan.warnings?.length > 0 && (
-                <div className="card" style={{ borderColor: 'var(--warn)', background: 'rgba(245,158,11,0.08)', fontSize: 12 }}>
-                  {delScan.warnings.map((w, i) => <div key={i}>• {w}</div>)}
-                </div>
-              )}
+                    {step1CmRes && (
+                      <div style={{ fontSize: 12, padding: 10, borderRadius: 6, background: 'var(--surface-alt)' }}>
+                        <div>Config 생성: 성공 {step1CmRes.createdCount} · 건너뜀 {step1CmRes.skippedCount} · 실패 {step1CmRes.failedCount}</div>
+                        {step1OxeRes && (
+                          <div style={{ marginTop: 4 }}>
+                            OXE 실행({step1OxeRes.nodeLabel}): {step1OxeRes.ok ? '성공' : '수동/확인필요'} — {step1OxeRes.message}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-              {/* Layer 3 Preview */}
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>
-                  1순서 삭제 · 3단계 녹취(Recsee) 및 STT (총{' '}
-                  {delScan.recseeChannels.length + delScan.sttChannels.length + delScan.sttAccounts.length}건 탐지)
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 8, fontSize: 12 }}>
-                  <div className="card" style={{ padding: 8 }}>
-                    <strong>Recsee 채널 ({delScan.recseeChannels.length}건)</strong>
-                    {delScan.recseeChannels.map((c) => {
-                      const k = `${c.sysName}|${c.chNum}`;
-                      return (
-                        <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                          <input
-                            type="checkbox"
-                            checked={selRecKeys.has(k)}
-                            onChange={(e) => {
-                              const next = new Set(selRecKeys);
-                              if (e.target.checked) next.add(k);
-                              else next.delete(k);
-                              setSelRecKeys(next);
+                    {step1ManualScript && (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>OXE 수동 적용 스크립트</span>
+                          <button
+                            type="button"
+                            className="btn xs"
+                            onClick={() => {
+                              navigator.clipboard.writeText(step1ManualScript);
+                              notify('OXE 스크립트를 복사했습니다.', 'ok');
                             }}
-                          />
-                          <span className="mono">{c.extNum} · {c.sysName} #{c.chNum} ({c.chIp})</span>
-                        </label>
-                      );
-                    })}
+                          >
+                            <Copy size={11} /> 복사
+                          </button>
+                        </div>
+                        <pre className="mono" style={{ fontSize: 11, padding: 10, borderRadius: 6, background: 'var(--surface-alt)', maxHeight: 160, overflow: 'auto' }}>
+                          {step1ManualScript}
+                        </pre>
+                      </div>
+                    )}
                   </div>
-                  <div className="card" style={{ padding: 8 }}>
-                    <strong>STT 채널 ({delScan.sttChannels.length}건)</strong>
-                    {delScan.sttChannels.map((c) => (
-                      <label key={c.ext} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                        <input
-                          type="checkbox"
-                          checked={selSttChExts.has(c.ext)}
-                          onChange={(e) => {
-                            const next = new Set(selSttChExts);
-                            if (e.target.checked) next.add(c.ext);
-                            else next.delete(c.ext);
-                            setSelSttChExts(next);
-                          }}
-                        />
-                        <span className="mono">{c.ext} · CH#{c.chNum} ({c.voIP})</span>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="card" style={{ padding: 8 }}>
-                    <strong>STT 상담사 계정 ({delScan.sttAccounts.length}명)</strong>
-                    {delScan.sttAccounts.map((a) => (
-                      <label key={a.userNum} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                        <input
-                          type="checkbox"
-                          checked={selSttAccNums.has(a.userNum)}
-                          onChange={(e) => {
-                            const next = new Set(selSttAccNums);
-                            if (e.target.checked) next.add(a.userNum);
-                            else next.delete(a.userNum);
-                            setSelSttAccNums(next);
-                          }}
-                        />
-                        <span className="mono">{a.userId} ({a.userName}) · 내선 {a.ext}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Layer 2 Preview */}
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>
-                  2순서 삭제 · 2단계 Genesys Person ({delScan.persons.length}명 탐지) · <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{delScan.apNote}</span>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
-                  {delScan.persons.map((p) => (
-                    <label key={p.userName} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <input
-                        type="checkbox"
-                        checked={selPersonKeys.has(p.userName)}
-                        onChange={(e) => {
-                          const next = new Set(selPersonKeys);
-                          if (e.target.checked) next.add(p.userName);
-                          else next.delete(p.userName);
-                          setSelPersonKeys(next);
-                        }}
-                      />
-                      <span className="mono">{p.userName} ({p.employeeId}) [Login: {p.agentLogin || '-'}]</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {/* Layer 1 Preview */}
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>
-                  3순서 삭제 · 1단계 Genesys Config 및 교환기 OXE
-                </div>
-                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input type="checkbox" checked={delConfigFlags.place} onChange={(e) => setDelConfigFlags((f) => ({ ...f, place: e.target.checked }))} />
-                    <span>Place ({delScan.genesysConfig.placeCount}건)</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input type="checkbox" checked={delConfigFlags.dn} onChange={(e) => setDelConfigFlags((f) => ({ ...f, dn: e.target.checked }))} />
-                    <span>Agent DN ({delScan.genesysConfig.agentDnCount}건)</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input type="checkbox" checked={delConfigFlags.acd} onChange={(e) => setDelConfigFlags((f) => ({ ...f, acd: e.target.checked }))} />
-                    <span>ACD Position ({delScan.genesysConfig.acdPositionCount}건)</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input type="checkbox" checked={delConfigFlags.login} onChange={(e) => setDelConfigFlags((f) => ({ ...f, login: e.target.checked }))} />
-                    <span>Agent Login ({delScan.genesysConfig.agentLoginCount}건)</span>
-                  </label>
-                  {delScan.oxeSshEnabled && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <input type="checkbox" checked={delConfigFlags.oxe} onChange={(e) => setDelConfigFlags((f) => ({ ...f, oxe: e.target.checked }))} />
-                      <span>OXE 교환기 실객체 ({delScan.oxeItems.filter((o) => o.exists).length}건)</span>
-                    </label>
-                  )}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    type="button"
-                    className="btn sm danger"
-                    disabled={delExecuting}
-                    onClick={() => setDelConfirmOpen(true)}
-                  >
-                    <Trash2 size={12} /> 선택 항목 역순(3→2→1) 삭제 실행
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {delExecRes && (
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>
-                역순 삭제 실행 결과 ({delExecRes.elapsedSeconds}s)
-                {delExecRes.haltedAtLayer && (
-                  <span style={{ color: 'var(--err)', marginLeft: 8 }}>
-                    — {delExecRes.haltedAtLayer}단계 오류로 하위 삭제 안전 중단됨
-                  </span>
                 )}
-              </div>
-              {delExecRes.layers.map((l) => (
-                <div key={l.layer} style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', fontSize: 12 }}>
-                  <strong>{l.stepName}</strong> [{l.status}] — 삭제 {l.deletedCount} / 건너뜀 {l.skippedCount} / 실패 {l.failedCount}
-                </div>
-              ))}
-              <pre className="mono" style={{ fontSize: 11.5, margin: 0, padding: 10, borderRadius: 6, background: 'var(--surface-alt)', maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-                {delExecRes.logs.join('\n')}
-              </pre>
-            </div>
-          )}
-        </>
-      )}
 
+                {/* ---------- STEP 2: PERSON (+ AP FUTURE) ---------- */}
+                {activeStep === 2 && (
+                  <>
+                    {renderCarryOverBar()}
+                    <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="block-header" style={{ marginBottom: 0 }}>
+                        <div className="block-title-group">
+                          <span className="prov-step-badge is-active">Step 2</span>
+                          <span className="block-title">Genesys Person 등록 · <span style={{ color: 'var(--muted)', fontWeight: 500 }}>AP 연동 추후 지원</span></span>
+                        </div>
+                        <SegmentedTabs<'rule' | 'paste'>
+                          value={personInputMode}
+                          onChange={setPersonInputMode}
+                          items={[
+                            { value: 'rule', label: '규칙 생성' },
+                            { value: 'paste', label: '엑셀 붙여넣기' },
+                          ]}
+                        />
+                      </div>
+
+                      {personInputMode === 'rule' ? (
+                        <div className="infra-fields-4">
+                          <div>
+                            <label className="field-label">Employee ID 접두어</label>
+                            <input className="input mono" value={empPrefix} onChange={(e) => setEmpPrefix(e.target.value)} placeholder="예: 20260" />
+                          </div>
+                          <div>
+                            <label className="field-label">시작번호 / 자릿수</label>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <input className="input mono" value={empStart} onChange={(e) => setEmpStart(e.target.value)} placeholder="1" />
+                              <input className="input mono" style={{ width: 64 }} value={empPad} onChange={(e) => setEmpPad(e.target.value)} placeholder="3" />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="field-label">User ID (First Name) 접두어</label>
+                            <input className="input mono" value={userPrefix} onChange={(e) => setUserPrefix(e.target.value)} placeholder="예: lbu_ag" />
+                          </div>
+                          <div>
+                            <label className="field-label">시작 / Last Name</label>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <input className="input mono" style={{ width: 70 }} value={userStart} onChange={(e) => setUserStart(e.target.value)} />
+                              <input className="input" value={lastNameFixed} onChange={(e) => setLastNameFixed(e.target.value)} placeholder={selectedCustomer} />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="field-label">줄별 붙여넣기: EmployeeID [탭/공백] UserID(FirstName) [탭/공백 LastName] [탭/공백 AgentLogin]</label>
+                          <textarea
+                            className="textarea mono"
+                            rows={4}
+                            value={personPasteRaw}
+                            onChange={(e) => setPersonPasteRaw(e.target.value)}
+                            placeholder={'20260001\tlbu_ag01\n20260002\tlbu_ag02'}
+                          />
+                        </div>
+                      )}
+
+                      {step2PersonItems.length > 0 ? (
+                        <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                            <table className="data-table">
+                              <thead>
+                                <tr>
+                                  <th>#</th>
+                                  <th>Employee ID</th>
+                                  <th>User ID / First Name</th>
+                                  <th>Last Name</th>
+                                  <th>Agent Login (CTI ID)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {step2PersonItems.map((it, i) => (
+                                  <tr key={`${it.employeeId}-${i}`}>
+                                    <td>{i + 1}</td>
+                                    <td className="mono">{it.employeeId}</td>
+                                    <td className="mono">{it.firstName}</td>
+                                    <td>{it.lastName}</td>
+                                    <td className="mono">{it.agentLogin || '-'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            {canPersonManage && (
+                              <button
+                                type="button"
+                                className="btn sm primary"
+                                disabled={step2Busy}
+                                onClick={handleStep2Create}
+                              >
+                                {step2Busy ? <Loader2 size={12} className="spin" /> : <Play size={12} />}
+                                Person 일괄 생성 ({step2PersonItems.length}명)
+                              </button>
+                            )}
+                            <button type="button" className="btn sm primary" onClick={() => enterStep(3)}>
+                              다음: Step 3 (녹취 · STT) <ArrowRight size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button type="button" className="btn sm" onClick={() => enterStep(3)}>
+                            Step 3 (녹취 · STT)로 이동 <ArrowRight size={13} />
+                          </button>
+                        </div>
+                      )}
+
+                      {step2Res && (
+                        <div style={{ fontSize: 12, padding: 10, borderRadius: 6, background: 'var(--surface-alt)' }}>
+                          생성: {step2Res.createdItems.length}명 · 건너뜀: {step2Res.skipped.length} · 실패: {step2Res.failed.length}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {/* ---------- STEP 3: RECSEE + STT ---------- */}
+                {activeStep === 3 && (
+                  <>
+                    {renderCarryOverBar()}
+                    <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="block-header" style={{ marginBottom: 0 }}>
+                        <div className="block-title-group">
+                          <span className="prov-step-badge is-active">Step 3</span>
+                          <span className="block-title">녹취(Recsee) · STT 채널 및 상담사 계정</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button type="button" className="btn xs" onClick={syncStep3RowsFromCarryOver}>
+                            이전 입력 반영
+                          </button>
+                          <button type="button" className="btn xs" disabled={step3LoadingMedia} onClick={loadMediaForStep3}>
+                            {step3LoadingMedia ? '조회 중...' : '서버 상태 새로고침'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Progressive Disclosure Cards: reveal system/group selectors only when target enabled */}
+                      <div className="infra-fields-3">
+                        <div className="card" style={{ padding: 10 }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                            <input type="checkbox" checked={doRecseeCreate} onChange={(e) => setDoRecseeCreate(e.target.checked)} />
+                            <span>Recsee 녹취 채널</span>
+                          </label>
+                          {doRecseeCreate && (
+                            <div className="prov-input-ready-reveal" style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              <select className="select sm" value={recSysCode} onChange={(e) => setRecSysCode(e.target.value)}>
+                                <option value="">-- Recsee 서버 선택 --</option>
+                                {(recOverview?.systems || []).map((s) => (
+                                  <option key={s.mainCode} value={s.mainCode}>
+                                    {s.mainName} (여유 {s.minAvailable}){s.recommended ? ' [추천]' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+                                <input type="checkbox" checked={recIncludeDual} onChange={(e) => setRecIncludeDual(e.target.checked)} />
+                                <span>메인 + _dual 동시 등록</span>
+                              </label>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="card" style={{ padding: 10 }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                            <input type="checkbox" checked={doSttChCreate} onChange={(e) => setDoSttChCreate(e.target.checked)} />
+                            <span>Voistore STT 채널</span>
+                          </label>
+                          {doSttChCreate && (
+                            <div className="prov-input-ready-reveal" style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
+                              {sttOverview ? (
+                                <>
+                                  잔여 <strong>{sttOverview.availableCount}</strong> / {sttOverview.normalLimit} · 자동 배정{' '}
+                                  <strong className="mono">#{sttOverview.freeSlots[0] ?? '-'}</strong>
+                                </>
+                              ) : (
+                                'STT 서버 정보 대기 중'
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="card" style={{ padding: 10 }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                            <input type="checkbox" checked={doSttAccCreate} onChange={(e) => setDoSttAccCreate(e.target.checked)} />
+                            <span>STT 상담사 계정 (t_account)</span>
+                          </label>
+                          {doSttAccCreate && (
+                            <div className="prov-input-ready-reveal" style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              <select className="select sm" value={sttGroupNum} onChange={(e) => setSttGroupNum(e.target.value)}>
+                                <option value="">-- t_group 소속그룹 (필수) --</option>
+                                {(sttOverview?.groups || []).map((g) => (
+                                  <option key={g.id} value={g.id}>
+                                    {g.pathLabel}
+                                  </option>
+                                ))}
+                              </select>
+                              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                권한: {sttAuthType} · 초기 PW: {sttOverview?.defaultUserPw || 'ucess1!'}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>등록 대상 ({step3Rows.length}건)</span>
+                          <button
+                            type="button"
+                            className="btn xs"
+                            onClick={() =>
+                              setStep3Rows((r) => [...r, { ext: '', ctiId: '', voIP: '', userId: '', userName: '' }])
+                            }
+                          >
+                            <Plus size={11} /> 행 추가
+                          </button>
+                        </div>
+                        {step3Rows.length > 0 && (
+                          <div style={{ maxHeight: 260, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                            <table className="data-table">
+                              <thead>
+                                <tr>
+                                  <th>#</th>
+                                  <th>내선번호</th>
+                                  <th>VOIP IP</th>
+                                  <th>CTI ID</th>
+                                  <th>상담사 ID (EmpID)</th>
+                                  <th>상담사명 (First/UserID)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {step3Rows.map((row, idx) => (
+                                  <tr key={idx}>
+                                    <td>{idx + 1}</td>
+                                    <td>
+                                      <input
+                                        className="input sm mono"
+                                        value={row.ext}
+                                        onChange={(e) =>
+                                          setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, ext: e.target.value } : x)))
+                                        }
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        className="input sm mono"
+                                        value={row.voIP}
+                                        onChange={(e) =>
+                                          setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, voIP: e.target.value } : x)))
+                                        }
+                                        placeholder="10.62.146.148"
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        className="input sm mono"
+                                        value={row.ctiId}
+                                        onChange={(e) =>
+                                          setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, ctiId: e.target.value } : x)))
+                                        }
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        className="input sm mono"
+                                        value={row.userId}
+                                        onChange={(e) =>
+                                          setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, userId: e.target.value } : x)))
+                                        }
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        className="input sm mono"
+                                        value={row.userName}
+                                        onChange={(e) =>
+                                          setStep3Rows((prev) => prev.map((x, i) => (i === idx ? { ...x, userName: e.target.value } : x)))
+                                        }
+                                      />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+
+                      {(recOverview?.error || sttOverview?.error) && onOpenInfraSettings && (
+                        <div style={{ fontSize: 12, color: 'var(--warn)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <AlertTriangle size={14} />
+                          <span>{recOverview?.error || sttOverview?.error}</span>
+                          <button type="button" className="btn xs" onClick={onOpenInfraSettings}>연결 관리</button>
+                        </div>
+                      )}
+
+                      {canMediaWrite && step3Rows.length > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn sm primary"
+                            disabled={step3Busy}
+                            onClick={handleStep3Execute}
+                          >
+                            {step3Busy ? <Loader2 size={12} className="spin" /> : <Layers size={12} />}
+                            3단계 녹취 · STT 일괄 등록 실행
+                          </button>
+                        </div>
+                      )}
+
+                      {(step3RecRes || step3SttChRes || step3SttAccRes) && (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                          {step3RecRes && (
+                            <div className="card" style={{ padding: 10, fontSize: 12 }}>
+                              <strong>Recsee 채널:</strong> 성공 {step3RecRes.successCount} · 건너뜀 {step3RecRes.skippedCount} · 실패 {step3RecRes.failedCount}
+                            </div>
+                          )}
+                          {step3SttChRes && (
+                            <div className="card" style={{ padding: 10, fontSize: 12 }}>
+                              <strong>STT 채널:</strong> 성공 {step3SttChRes.successCount} · 건너뜀 {step3SttChRes.skippedCount} · 실패 {step3SttChRes.failedCount}
+                            </div>
+                          )}
+                          {step3SttAccRes && (
+                            <div className="card" style={{ padding: 10, fontSize: 12 }}>
+                              <strong>STT 계정:</strong> 성공 {step3SttAccRes.successCount} · 건너뜀 {step3SttAccRes.skippedCount} · 실패 {step3SttAccRes.failedCount}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+
+            {/* ==================== MODE B: SAFE REVERSE DELETE (3 -> 2 -> 1) ==================== */}
+            {mode === 'delete' && (
+              <>
+                {!delScan ? (
+                  <div className="card prov-step-card" style={{ maxWidth: 820, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div className="block-header" style={{ marginBottom: 0 }}>
+                      <div className="block-title-group">
+                        <ShieldAlert size={16} style={{ color: 'var(--err)' }} />
+                        <span className="block-title">통합 안전 삭제 대상 조회 (3단계 → 2단계 → 1단계)</span>
+                      </div>
+                    </div>
+                    <div className="infra-fields-3">
+                      <div>
+                        <label className="field-label">내선번호 (DN, 예: 35018~35020)</label>
+                        <input className="input mono" value={delDnSpec} onChange={(e) => setDelDnSpec(e.target.value)} placeholder="35018~35020" />
+                      </div>
+                      <div>
+                        <label className="field-label">CTI ID (7XXXX, 예: 75018~75020)</label>
+                        <input className="input mono" value={delCtiSpec} onChange={(e) => setDelCtiSpec(e.target.value)} placeholder="75018~75020" />
+                      </div>
+                      <div>
+                        <label className="field-label">사번(EmpID) 추가 필터 (선택)</label>
+                        <input className="input mono" value={delEmpIds} onChange={(e) => setDelEmpIds(e.target.value)} placeholder="예: 20260001" />
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={delIncludeOxe} onChange={(e) => setDelIncludeOxe(e.target.checked)} />
+                        <span>OXE 교환기 실시간 존재 확인 포함</span>
+                      </label>
+                      {(delDnSpec.trim() || delCtiSpec.trim() || delEmpIds.trim()) && (
+                        <button type="button" className="btn sm primary prov-input-ready-reveal" disabled={delScanning} onClick={handleScanDelete}>
+                          {delScanning ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 3계층 삭제 대상 사전 스캔
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {/* Frozen condition strip */}
+                    <div className="prov-frozen-bar" style={{ maxWidth: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <span className="prov-step-badge is-done">스캔 완료</span>
+                        {delScan.dnList.length > 0 && <span className="mono">내선: {delScan.dnList.join(', ')}</span>}
+                        {delScan.ctiList.length > 0 && <span className="mono">CTI: {delScan.ctiList.join(', ')}</span>}
+                      </div>
+                      <button type="button" className="prov-edit-num-btn" onClick={() => { setDelScan(null); setDelExecRes(null); }}>
+                        <Edit3 size={11} /> 조건 다시 입력
+                      </button>
+                    </div>
+
+                    {delScan.warnings?.length > 0 && (
+                      <div className="card" style={{ borderColor: 'var(--warn)', background: 'rgba(245,158,11,0.08)', fontSize: 12 }}>
+                        {delScan.warnings.map((w, i) => <div key={i}>• {w}</div>)}
+                      </div>
+                    )}
+
+                    {/* Layer 3 Preview */}
+                    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        1순서 삭제 · 3단계 녹취(Recsee) 및 STT (
+                        {delScan.recseeChannels.length + delScan.sttChannels.length + delScan.sttAccounts.length}건)
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 8, fontSize: 12 }}>
+                        <div className="card" style={{ padding: 8 }}>
+                          <strong>Recsee 채널 ({delScan.recseeChannels.length}건)</strong>
+                          {delScan.recseeChannels.map((c) => {
+                            const k = `${c.sysName}|${c.chNum}`;
+                            return (
+                              <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={selRecKeys.has(k)}
+                                  onChange={(e) => {
+                                    const next = new Set(selRecKeys);
+                                    if (e.target.checked) next.add(k);
+                                    else next.delete(k);
+                                    setSelRecKeys(next);
+                                  }}
+                                />
+                                <span className="mono">{c.extNum} · {c.sysName} #{c.chNum} ({c.chIp})</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="card" style={{ padding: 8 }}>
+                          <strong>STT 채널 ({delScan.sttChannels.length}건)</strong>
+                          {delScan.sttChannels.map((c) => (
+                            <label key={c.ext} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                              <input
+                                type="checkbox"
+                                checked={selSttChExts.has(c.ext)}
+                                onChange={(e) => {
+                                  const next = new Set(selSttChExts);
+                                  if (e.target.checked) next.add(c.ext);
+                                  else next.delete(c.ext);
+                                  setSelSttChExts(next);
+                                }}
+                              />
+                              <span className="mono">{c.ext} · CH#{c.chNum} ({c.voIP})</span>
+                            </label>
+                          ))}
+                        </div>
+                        <div className="card" style={{ padding: 8 }}>
+                          <strong>STT 상담사 계정 ({delScan.sttAccounts.length}명)</strong>
+                          {delScan.sttAccounts.map((a) => (
+                            <label key={a.userNum} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                              <input
+                                type="checkbox"
+                                checked={selSttAccNums.has(a.userNum)}
+                                onChange={(e) => {
+                                  const next = new Set(selSttAccNums);
+                                  if (e.target.checked) next.add(a.userNum);
+                                  else next.delete(a.userNum);
+                                  setSelSttAccNums(next);
+                                }}
+                              />
+                              <span className="mono">{a.userId} ({a.userName}) · 내선 {a.ext}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Layer 2 Preview */}
+                    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        2순서 삭제 · 2단계 Genesys Person ({delScan.persons.length}명) ·{' '}
+                        <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{delScan.apNote}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
+                        {delScan.persons.map((p) => (
+                          <label key={p.userName} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="checkbox"
+                              checked={selPersonKeys.has(p.userName)}
+                              onChange={(e) => {
+                                const next = new Set(selPersonKeys);
+                                if (e.target.checked) next.add(p.userName);
+                                else next.delete(p.userName);
+                                setSelPersonKeys(next);
+                              }}
+                            />
+                            <span className="mono">{p.userName} ({p.employeeId}) [Login: {p.agentLogin || '-'}]</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Layer 1 Preview */}
+                    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        3순서 삭제 · 1단계 Genesys Config 및 교환기 OXE
+                      </div>
+                      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input type="checkbox" checked={delConfigFlags.place} onChange={(e) => setDelConfigFlags((f) => ({ ...f, place: e.target.checked }))} />
+                          <span>Place ({delScan.genesysConfig.placeCount}건)</span>
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input type="checkbox" checked={delConfigFlags.dn} onChange={(e) => setDelConfigFlags((f) => ({ ...f, dn: e.target.checked }))} />
+                          <span>Agent DN ({delScan.genesysConfig.agentDnCount}건)</span>
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input type="checkbox" checked={delConfigFlags.acd} onChange={(e) => setDelConfigFlags((f) => ({ ...f, acd: e.target.checked }))} />
+                          <span>ACD Position ({delScan.genesysConfig.acdPositionCount}건)</span>
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input type="checkbox" checked={delConfigFlags.login} onChange={(e) => setDelConfigFlags((f) => ({ ...f, login: e.target.checked }))} />
+                          <span>Agent Login ({delScan.genesysConfig.agentLoginCount}건)</span>
+                        </label>
+                        {delScan.oxeSshEnabled && (
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input type="checkbox" checked={delConfigFlags.oxe} onChange={(e) => setDelConfigFlags((f) => ({ ...f, oxe: e.target.checked }))} />
+                            <span>OXE 교환기 실객체 ({delScan.oxeItems.filter((o) => o.exists).length}건)</span>
+                          </label>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="btn sm danger"
+                          disabled={delExecuting}
+                          onClick={() => setDelConfirmOpen(true)}
+                        >
+                          <Trash2 size={12} /> 선택 항목 역순(3→2→1) 삭제 실행
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {delExecRes && (
+                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>
+                      역순 삭제 실행 결과 ({delExecRes.elapsedSeconds}s)
+                      {delExecRes.haltedAtLayer && (
+                        <span style={{ color: 'var(--err)', marginLeft: 8 }}>
+                          — {delExecRes.haltedAtLayer}단계 오류로 하위 삭제 안전 중단됨
+                        </span>
+                      )}
+                    </div>
+                    {delExecRes.layers.map((l) => (
+                      <div key={l.layer} style={{ padding: 8, borderRadius: 6, background: 'var(--surface-alt)', fontSize: 12 }}>
+                        <strong>{l.stepName}</strong> [{l.status}] — 삭제 {l.deletedCount} / 건너뜀 {l.skippedCount} / 실패 {l.failedCount}
+                      </div>
+                    ))}
+                    <pre className="mono" style={{ fontSize: 11.5, margin: 0, padding: 10, borderRadius: 6, background: 'var(--surface-alt)', maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                      {delExecRes.logs.join('\n')}
+                    </pre>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
