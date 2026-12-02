@@ -11,6 +11,7 @@ import {
   Edit3,
   Layers,
   Loader2,
+  Lock,
   Play,
   Plus,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
 import { api } from '../api/client';
 import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
 import { SegmentedTabs } from '../components/SegmentedTabs';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import {
   CustomerDto,
@@ -74,15 +76,30 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   isVisible = true,
   onOpenInfraSettings,
 }) => {
+  const { user } = useAuth();
   const { notify } = useToast();
+
+  const allowedCustomers = useMemo(() => {
+    if (user?.restrictToAssigned && user.role !== 'ADMIN') {
+      const allowed = new Set((user.assignedCustomers || []).map((c) => c.trim().toLowerCase()));
+      return customers.filter((c) => allowed.has(c.name.trim().toLowerCase()));
+    }
+    return customers;
+  }, [customers, user]);
 
   const [selectedCustomer, setSelectedCustomer] = useState('');
   const [mode, setMode] = useState<UnifiedMode>('create');
   const [activeStep, setActiveStep] = useState<CreateStep>(1);
 
+  useEffect(() => {
+    if (!selectedCustomer && allowedCustomers.length === 1) {
+      setSelectedCustomer(allowedCustomers[0].name);
+    }
+  }, [allowedCustomers, selectedCustomer]);
+
   const custObj = useMemo(
-    () => customers.find((c) => c.name === selectedCustomer) || null,
-    [customers, selectedCustomer]
+    () => allowedCustomers.find((c) => c.name === selectedCustomer) || null,
+    [allowedCustomers, selectedCustomer]
   );
 
   // ==================== Mode A: Create (1 -> 2 -> 3) ====================
@@ -349,7 +366,9 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     resetCreateState();
     resetDeleteState();
     setMode('create');
-    setSelectedCustomer('');
+    if (allowedCustomers.length !== 1) {
+      setSelectedCustomer('');
+    }
   };
 
   // ==================== Step 1 Handlers (Auto pre-check -> Stop on dup -> Create) ====================
@@ -879,29 +898,34 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       {/* Unified Sub-Header matching other menus */}
-      <div className={selectedCustomer ? 'sub-header person-sub-header' : 'sub-header'}>
+      <div className="sub-header person-sub-header">
         <div className="block-title-group" style={{ minWidth: 0 }}>
           <span className="block-title">통합 생성 · 삭제</span>
-          {selectedCustomer && (
+          {custObj && (
             <>
               <span className="person-center-pill">
                 <Building2 size={13} style={{ color: 'var(--primary)' }} />
-                <span>{selectedCustomer}</span>
+                <span>
+                  {custObj.name}
+                  {custObj.floor ? ` (${custObj.floor})` : ''}
+                </span>
               </span>
-              <button
-                type="button"
-                className="prov-center-back-btn"
-                onClick={handleGoHome}
-                title="센터 선택 화면으로 돌아가기"
-              >
-                <ArrowLeft size={13} /> 센터 선택으로
-              </button>
+              {allowedCustomers.length > 1 && (
+                <button
+                  type="button"
+                  className="prov-center-back-btn"
+                  onClick={handleGoHome}
+                  title="센터 선택 화면으로 돌아가기"
+                >
+                  <ArrowLeft size={13} /> 센터 선택으로
+                </button>
+              )}
             </>
           )}
         </div>
 
-        {selectedCustomer && (
-          <div className="person-sub-header-center">
+        <div className="person-sub-header-center">
+          {selectedCustomer && (
             <SegmentedTabs<UnifiedMode>
               variant="mode"
               value={mode}
@@ -916,30 +940,39 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                 { value: 'delete', label: '통합 삭제' },
               ]}
             />
-          </div>
-        )}
+          )}
+        </div>
 
-        {selectedCustomer && (
-          <div className="person-sub-header-right">
+        <div className="person-sub-header-right">
+          {selectedCustomer && (
             <span className="pill neutral">
               {mode === 'create'
                 ? '1. 내선·CTI → 2. 상담사 → 3. 녹취·STT'
                 : '3. 녹취·STT → 2. 상담사 → 1. Config·OXE'}
             </span>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Main Content using unified portal-page-viewport / portal-page-shell width */}
-      <div className="portal-page-viewport is-scroll">
-        {!selectedCustomer ? (
-          <CenterSpotlightPicker
-            customers={customers}
-            onSelect={setSelectedCustomer}
-            title="통합 생성 · 삭제 — 센터 선택"
-            placeholder="작업할 고객사/센터 이름을 입력하세요..."
-          />
-        ) : (
+      {/* Main Content */}
+      {!selectedCustomer ? (
+        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
+          {allowedCustomers.length === 0 ? (
+            <div className="center-hero-wrap">
+              <div className="card" style={{ padding: 28, textAlign: 'center', maxWidth: 460 }}>
+                <Lock size={26} style={{ color: 'var(--warn)', marginBottom: 8 }} />
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>배정된 소속 센터가 없습니다</div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                  관리자(ADMIN)에게 계정 · 권한 관리에서 소속 센터 지정을 요청해 주세요.
+                </div>
+              </div>
+            </div>
+          ) : (
+            <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCustomer} />
+          )}
+        </div>
+      ) : (
+        <div className="portal-page-viewport is-scroll">
           <div className="portal-page-shell" style={{ maxWidth: 1080 }}>
             {/* ==================== MODE A: CREATE WIZARD (1 -> 2 -> 3) ==================== */}
             {mode === 'create' && (
@@ -1837,8 +1870,8 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
               </>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Confirmation Modal for Reverse Delete */}
       {delConfirmOpen && delScan && (
