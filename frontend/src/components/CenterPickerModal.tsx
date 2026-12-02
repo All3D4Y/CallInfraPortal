@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Building2, Check, Search, X } from 'lucide-react';
 import { CustomerDto } from '../types/portal';
 
@@ -59,7 +60,7 @@ export const CenterPickerModal: React.FC<Props> = ({
     );
   };
 
-  return (
+  return createPortal(
     <div
       className={`modal-backdrop${isSubModal ? ' sub' : ''}`}
       onClick={onClose}
@@ -188,6 +189,7 @@ export const CenterPickerModal: React.FC<Props> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

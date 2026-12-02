@@ -4,13 +4,11 @@ import {
   CheckCircle2,
   Edit3,
   Loader2,
-  Mic,
   Plus,
   Radio,
   RefreshCw,
   Search,
   Server,
-  Settings,
   Trash2,
   Users,
   X,
@@ -587,27 +585,26 @@ export const MediaProvisionPage: React.FC<Props> = ({
 
   // ==================== Render ====================
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 24 }}>
-      {/* Page Header */}
-      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Mic size={18} style={{ color: 'var(--primary)' }} />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>녹취 · STT 연동 관리</div>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              Recsee 메인+이중화(_dual) 채널 동시 관리 및 Voistore STT 채널(1~100)·상담사 계정 관리
-            </div>
-          </div>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      {/* Unified Sub-Header: Title Left | Mode Switch Center | Refresh Right */}
+      <div className="sub-header person-sub-header">
+        <div className="block-title-group">
+          <span className="block-title">녹취 · STT</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+
+        <div className="person-sub-header-center">
           <SegmentedTabs<MediaTopTab>
             value={topTab}
             onChange={setTopTab}
+            ariaLabel="녹취 및 STT 전환"
             items={[
               { value: 'recsee', label: '녹취 (Recsee)' },
               { value: 'stt', label: 'STT 채널 · 계정 (Voistore)' },
             ]}
           />
+        </div>
+
+        <div className="person-sub-header-right">
           <button
             type="button"
             className="btn sm"
@@ -616,13 +613,12 @@ export const MediaProvisionPage: React.FC<Props> = ({
           >
             <RefreshCw size={12} className={(topTab === 'recsee' ? recLoading : sttLoading) ? 'spin' : ''} /> 새로고침
           </button>
-          {onOpenInfraSettings && (
-            <button type="button" className="btn sm" onClick={onOpenInfraSettings}>
-              <Settings size={12} /> 연결 설정
-            </button>
-          )}
         </div>
       </div>
+
+      {/* Scrollable Body */}
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 24 }}>
 
       {/* ==================== TAB 1: RECSEE ==================== */}
       {topTab === 'recsee' && (
@@ -1644,6 +1640,8 @@ export const MediaProvisionPage: React.FC<Props> = ({
           )}
         </>
       )}
+        </div>
+      </div>
 
       {/* ==================== Modals ==================== */}
       {recDeleteConfirmOpen && (

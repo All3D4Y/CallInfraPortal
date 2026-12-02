@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -8,12 +9,10 @@ import {
   Layers,
   Loader2,
   Play,
-  RotateCcw,
   Search,
   ShieldAlert,
   Trash2,
   Users,
-  Workflow,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -575,57 +574,71 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     }
   };
 
-  if (!selectedCustomer) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <CenterSpotlightPicker
-          customers={customers}
-          onSelect={setSelectedCustomer}
-          title="통합 생성 · 삭제 — 센터 선택"
-          placeholder="작업할 고객사/센터 이름을 입력하세요..."
-        />
-      </div>
-    );
-  }
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 24 }}>
-      {/* Top Header */}
-      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Workflow size={18} style={{ color: 'var(--primary)' }} />
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>통합 생성 · 삭제</span>
-              <span className="pill ok">
-                <Building2 size={11} /> {selectedCustomer}
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      {/* Unified Top Sub-Header matching other menus */}
+      <div className={selectedCustomer ? 'sub-header person-sub-header' : 'sub-header'}>
+        <div className="block-title-group" style={{ minWidth: 0 }}>
+          <span className="block-title">통합 생성 · 삭제</span>
+          {selectedCustomer && (
+            <>
+              <span className="person-center-pill">
+                <Building2 size={13} style={{ color: 'var(--primary)' }} />
+                <span>{selectedCustomer}</span>
               </span>
-              <button type="button" className="btn xs" onClick={() => setSelectedCustomer('')}>
-                <RotateCcw size={11} /> 센터 변경
+              <button
+                type="button"
+                className="prov-center-back-btn"
+                onClick={() => setSelectedCustomer('')}
+                title="센터 선택 화면으로 돌아가기"
+              >
+                <ArrowLeft size={13} /> 센터 선택으로
               </button>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {mode === 'create'
-                ? '순서: 1단계 내선·CTI → 2단계 상담사(Person · 추후 AP) → 3단계 녹취(Recsee) · STT'
-                : '안전 역순: 3단계 녹취·STT → 2단계 Person(·추후 AP) → 1단계 Config·OXE'}
-            </div>
-          </div>
+            </>
+          )}
         </div>
-        <SegmentedTabs<UnifiedMode>
-          variant="mode"
-          value={mode}
-          onChange={(m) => {
-            setMode(m);
-            if (m === 'create' && activeStep === 3 && (!recOverview || !sttOverview)) {
-              loadMediaForStep3();
-            }
-          }}
-          items={[
-            { value: 'create', label: '신규 통합 생성 (1 → 2 → 3)' },
-            { value: 'delete', label: '통합 안전 삭제 (3 → 2 → 1)' },
-          ]}
-        />
+
+        {selectedCustomer && (
+          <div className="person-sub-header-center">
+            <SegmentedTabs<UnifiedMode>
+              variant="mode"
+              value={mode}
+              onChange={(m) => {
+                setMode(m);
+                if (m === 'create' && activeStep === 3 && (!recOverview || !sttOverview)) {
+                  loadMediaForStep3();
+                }
+              }}
+              items={[
+                { value: 'create', label: '신규 통합 생성 (1 → 2 → 3)' },
+                { value: 'delete', label: '통합 안전 삭제 (3 → 2 → 1)' },
+              ]}
+            />
+          </div>
+        )}
+
+        {selectedCustomer && (
+          <div className="person-sub-header-right">
+            <span className="pill neutral">
+              {mode === 'create'
+                ? '1. 내선·CTI → 2. 상담사 → 3. 녹취·STT'
+                : '3. 녹취·STT → 2. 상담사 → 1. Config·OXE'}
+            </span>
+          </div>
+        )}
       </div>
+
+      {/* Main Content */}
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 14 }}>
+        {!selectedCustomer ? (
+          <CenterSpotlightPicker
+            customers={customers}
+            onSelect={setSelectedCustomer}
+            title="통합 생성 · 삭제 — 센터 선택"
+            placeholder="작업할 고객사/센터 이름을 입력하세요..."
+          />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 24 }}>
 
       {/* ==================== MODE A: CREATE WIZARD (1 -> 2 -> 3) ==================== */}
       {mode === 'create' && (
@@ -1291,6 +1304,10 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
           )}
         </>
       )}
+
+          </div>
+        )}
+      </div>
 
       {/* Confirmation Modal for Reverse Delete */}
       {delConfirmOpen && delScan && (
