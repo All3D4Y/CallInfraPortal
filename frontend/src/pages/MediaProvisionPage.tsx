@@ -813,192 +813,214 @@ export const MediaProvisionPage: React.FC<Props> = ({
                     </span>
                   </div>
 
-                  {/* Recsee Create (Progressive Disclosure: input -> reveal preview + actions when valid) */}
+                  {/* Recsee Create (Balanced full-width 2-column workspace + Progressive Disclosure) */}
                   {recSubMode === 'create' && (
-                    <div style={{ width: '100%', maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div className="block-header" style={{ marginBottom: 0 }}>
-                          <div className="block-title-group">
-                            <span className="prov-step-badge is-active">Step 1</span>
-                            <span className="block-title">
-                              대상 입력 · <span className="mono">{selectedSysCode}</span>
-                              {includeDual ? ` + ${selectedSysCode.replace(/^A/i, 'B')}` : ' (단독)'}
-                            </span>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              className={`btn xs person-detail-btn${showRecOptions ? ' is-active' : ''}`}
-                              onClick={() => setShowRecOptions((v) => !v)}
-                            >
-                              <SlidersHorizontal size={12} />
-                              <span>옵션</span>
-                              {showRecOptions ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                            </button>
-                            <SegmentedTabs<'range' | 'paste'>
-                              value={recInputMode}
-                              onChange={setRecInputMode}
-                              items={[
-                                { value: 'range', label: '내선 범위 + 시작 IP' },
-                                { value: 'paste', label: '엑셀 붙여넣기' },
-                              ]}
-                            />
+                    <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="block-header" style={{ marginBottom: 0 }}>
+                        <div className="block-title-group">
+                          <span className="prov-step-badge is-active">Step 1</span>
+                          <span className="block-title">
+                            대상 입력 · <span className="mono">{selectedSysCode}</span>
+                            {includeDual ? ` + ${selectedSysCode.replace(/^A/i, 'B')}` : ' (단독)'}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className={`btn xs person-detail-btn${showRecOptions ? ' is-active' : ''}`}
+                            onClick={() => setShowRecOptions((v) => !v)}
+                          >
+                            <SlidersHorizontal size={12} />
+                            <span>옵션</span>
+                            {showRecOptions ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          </button>
+                          <SegmentedTabs<'range' | 'paste'>
+                            value={recInputMode}
+                            onChange={setRecInputMode}
+                            items={[
+                              { value: 'range', label: '내선 범위 + 시작 IP' },
+                              { value: 'paste', label: '엑셀 붙여넣기' },
+                            ]}
+                          />
+                        </div>
+                      </div>
+
+                      {showRecOptions && (
+                        <div style={{ padding: 10, borderRadius: 8, background: 'var(--surface-alt)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                            <input type="checkbox" checked={includeDual} onChange={(e) => setIncludeDual(e.target.checked)} />
+                            <span>메인 + _dual 이중화 1:1 동시 등록</span>
+                          </label>
+                          <div className="infra-fields-4">
+                            <div>
+                              <label className="field-label">녹취 사용</label>
+                              <select className="select sm" value={recUse} onChange={(e) => setRecUse(e.target.value)}>
+                                <option value="Y">Y (사용)</option>
+                                <option value="N">N (미사용)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="field-label">녹취 유형</label>
+                              <select className="select sm" value={recType} onChange={(e) => setRecType(e.target.value)}>
+                                <option value="I">I (전수)</option>
+                                <option value="R">R (선택)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="field-label">녹취 방식</label>
+                              <select className="select sm" value={recMethod} onChange={(e) => setRecMethod(e.target.value)}>
+                                <option value="T">T (RTP/IP)</option>
+                                <option value="R">R</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="field-label">화면 녹화</label>
+                              <select className="select sm" value={screenYn} onChange={(e) => setScreenYn(e.target.value)}>
+                                <option value="N">N (미사용)</option>
+                                <option value="Y">Y (사용)</option>
+                              </select>
+                            </div>
                           </div>
                         </div>
+                      )}
 
-                        {showRecOptions && (
-                          <div style={{ padding: 10, borderRadius: 8, background: 'var(--surface-alt)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
-                              <input type="checkbox" checked={includeDual} onChange={(e) => setIncludeDual(e.target.checked)} />
-                              <span>메인 + _dual 이중화 1:1 동시 등록</span>
-                            </label>
-                            <div className="infra-fields-4">
+                      <div className="media-create-grid">
+                        <div className="media-create-pane">
+                          {recInputMode === 'range' ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                               <div>
-                                <label className="field-label">녹취 사용</label>
-                                <select className="select sm" value={recUse} onChange={(e) => setRecUse(e.target.value)}>
-                                  <option value="Y">Y (사용)</option>
-                                  <option value="N">N (미사용)</option>
-                                </select>
+                                <label className="field-label">내선번호 목록 또는 범위 (예: 35018~35022)</label>
+                                <input
+                                  className="input mono"
+                                  value={recExtSpec}
+                                  onChange={(e) => {
+                                    setRecExtSpec(e.target.value);
+                                    setRecOverlap(null);
+                                  }}
+                                  placeholder="35018~35022 또는 35018 35019"
+                                />
                               </div>
                               <div>
-                                <label className="field-label">녹취 유형</label>
-                                <select className="select sm" value={recType} onChange={(e) => setRecType(e.target.value)}>
-                                  <option value="I">I (전수)</option>
-                                  <option value="R">R (선택)</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="field-label">녹취 방식</label>
-                                <select className="select sm" value={recMethod} onChange={(e) => setRecMethod(e.target.value)}>
-                                  <option value="T">T (RTP/IP)</option>
-                                  <option value="R">R</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="field-label">화면 녹화</label>
-                                <select className="select sm" value={screenYn} onChange={(e) => setScreenYn(e.target.value)}>
-                                  <option value="N">N (미사용)</option>
-                                  <option value="Y">Y (사용)</option>
-                                </select>
+                                <label className="field-label">시작 VOIP IP (내선 순서대로 +1 자동 매칭)</label>
+                                <input
+                                  className="input mono"
+                                  value={recStartIp}
+                                  onChange={(e) => {
+                                    setRecStartIp(e.target.value);
+                                    setRecOverlap(null);
+                                  }}
+                                  placeholder="10.62.146.148"
+                                />
                               </div>
                             </div>
-                          </div>
-                        )}
-
-                        {recInputMode === 'range' ? (
-                          <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
+                          ) : (
                             <div>
-                              <label className="field-label">내선번호 목록 또는 범위 (예: 35018~35022)</label>
-                              <input
-                                className="input mono"
-                                value={recExtSpec}
+                              <label className="field-label">한 줄에 하나씩 "내선번호 [탭/공백/쉼표] VOIP IP" 붙여넣기</label>
+                              <textarea
+                                className="textarea mono"
+                                rows={5}
+                                value={recPasteRaw}
                                 onChange={(e) => {
-                                  setRecExtSpec(e.target.value);
+                                  setRecPasteRaw(e.target.value);
                                   setRecOverlap(null);
                                 }}
-                                placeholder="35018~35022 또는 35018 35019"
+                                placeholder={'35018\t10.62.146.148\n35019\t10.62.146.149'}
                               />
                             </div>
-                            <div>
-                              <label className="field-label">시작 VOIP IP (내선 순서대로 +1 자동 매칭)</label>
-                              <input
-                                className="input mono"
-                                value={recStartIp}
-                                onChange={(e) => {
-                                  setRecStartIp(e.target.value);
-                                  setRecOverlap(null);
-                                }}
-                                placeholder="10.62.146.148"
-                              />
+                          )}
+
+                          <div className="media-target-strip">
+                            <span style={{ color: 'var(--muted)' }}>
+                              등록 대상: <strong className="mono" style={{ color: 'var(--text)' }}>{selectedSysCode}{includeDual ? ` + ${selectedSysCode.replace(/^A/i, 'B')}` : ''}</strong>
+                            </span>
+                            {(() => {
+                              const curSys = recOverview.systems.find((s) => s.mainCode === selectedSysCode);
+                              return curSys ? (
+                                <span className={`pill ${curSys.minAvailable > 50 ? 'ok' : 'warn'}`}>
+                                  잔여 {curSys.minAvailable}
+                                </span>
+                              ) : null;
+                            })()}
+                          </div>
+
+                          {recParsed.errors.length > 0 && (
+                            <div className="prov-error-banner">
+                              {recParsed.errors.map((err, idx) => <div key={idx}>• {err}</div>)}
                             </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <label className="field-label">한 줄에 하나씩 "내선번호 [탭/공백/쉼표] VOIP IP" 붙여넣기</label>
-                            <textarea
-                              className="textarea mono"
-                              rows={4}
-                              value={recPasteRaw}
-                              onChange={(e) => {
-                                setRecPasteRaw(e.target.value);
-                                setRecOverlap(null);
-                              }}
-                              placeholder={'35018\t10.62.146.148\n35019\t10.62.146.149'}
-                            />
-                          </div>
-                        )}
+                          )}
+                        </div>
 
-                        {recParsed.errors.length > 0 && (
-                          <div className="prov-error-banner">
-                            {recParsed.errors.map((err, idx) => <div key={idx}>• {err}</div>)}
-                          </div>
-                        )}
-
-                        {/* Progressive Disclosure: reveal mapped preview + actions only when input is valid */}
-                        {recReady && (
-                          <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                            <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                              <table className="data-table">
-                                <thead>
-                                  <tr>
-                                    <th>#</th>
-                                    <th>내선번호</th>
-                                    <th>전화기 VOIP IP</th>
-                                    <th>등록 대상</th>
-                                    <th>사전 검증 결과</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {recParsed.pairs.map((p, idx) => {
-                                    const ov = recOverlap?.items?.find((it) => it.extNum === p.ext);
-                                    return (
-                                      <tr key={p.ext}>
-                                        <td>{idx + 1}</td>
-                                        <td className="mono">{p.ext}</td>
-                                        <td className="mono">{p.ip}</td>
-                                        <td className="mono">
-                                          {selectedSysCode}{includeDual ? ` + ${selectedSysCode.replace(/^A/i, 'B')}` : ''}
-                                        </td>
-                                        <td>
-                                          {ov ? (
-                                            <span className={`pill ${ov.ok ? 'ok' : 'err'}`}>
-                                              <span className="dot" />
-                                              {ov.message}
-                                            </span>
-                                          ) : (
-                                            <span style={{ fontSize: 11, color: 'var(--muted)' }}>미검증</span>
-                                          )}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
+                        <div className="media-create-preview-pane">
+                          {!recReady ? (
+                            <div className="media-preview-placeholder">
+                              <strong>매핑 미리보기 · 등록 실행</strong>
+                              <span>내선번호와 시작 VOIP IP를 입력하면 매핑 목록, 중복 검증 및 등록 실행 버튼이 표시됩니다.</span>
                             </div>
+                          ) : (
+                            <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', justifyContent: 'space-between' }}>
+                              <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                                <table className="data-table">
+                                  <thead>
+                                    <tr>
+                                      <th>#</th>
+                                      <th>내선번호</th>
+                                      <th>전화기 VOIP IP</th>
+                                      <th>등록 대상</th>
+                                      <th>사전 검증 결과</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {recParsed.pairs.map((p, idx) => {
+                                      const ov = recOverlap?.items?.find((it) => it.extNum === p.ext);
+                                      return (
+                                        <tr key={p.ext}>
+                                          <td>{idx + 1}</td>
+                                          <td className="mono">{p.ext}</td>
+                                          <td className="mono">{p.ip}</td>
+                                          <td className="mono">
+                                            {selectedSysCode}{includeDual ? ` + ${selectedSysCode.replace(/^A/i, 'B')}` : ''}
+                                          </td>
+                                          <td>
+                                            {ov ? (
+                                              <span className={`pill ${ov.ok ? 'ok' : 'err'}`}>
+                                                <span className="dot" />
+                                                {ov.message}
+                                              </span>
+                                            ) : (
+                                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>미검증</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
 
-                            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                              <button
-                                type="button"
-                                className="btn sm"
-                                disabled={recBusy}
-                                onClick={handleRecOverlapCheck}
-                              >
-                                <Search size={12} /> 중복 · 라이선스 사전 검증 ({recParsed.pairs.length}건)
-                              </button>
-                              {canWrite && (
+                              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
-                                  className="btn sm primary"
+                                  className="btn sm"
                                   disabled={recBusy}
-                                  onClick={handleRecCreate}
+                                  onClick={handleRecOverlapCheck}
                                 >
-                                  {recBusy ? <Loader2 size={12} className="spin" /> : <Plus size={12} />}
-                                  Recsee 채널 등록 실행 ({recParsed.pairs.length}쌍)
+                                  <Search size={12} /> 중복 · 라이선스 사전 검증 ({recParsed.pairs.length}건)
                                 </button>
-                              )}
+                                {canWrite && (
+                                  <button
+                                    type="button"
+                                    className="btn sm primary"
+                                    disabled={recBusy}
+                                    onClick={handleRecCreate}
+                                  >
+                                    {recBusy ? <Loader2 size={12} className="spin" /> : <Plus size={12} />}
+                                    Recsee 채널 등록 실행 ({recParsed.pairs.length}쌍)
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1038,14 +1060,13 @@ export const MediaProvisionPage: React.FC<Props> = ({
                         </div>
 
                         {canWrite && recSelectedExts.size > 0 && (
-                          <button
-                            type="button"
-                            className="btn sm danger prov-input-ready-reveal"
-                            disabled={recBusy}
-                            onClick={() => setRecDeleteConfirmOpen(true)}
-                          >
-                            <Trash2 size={12} /> 선택 채널 삭제 ({recSelectedExts.size})
-                          </button>
+                          <SelectionActionBar
+                            count={recSelectedExts.size}
+                            label="선택 채널 삭제"
+                            busy={recBusy}
+                            onClear={() => setRecSelectedExts(new Set())}
+                            onDelete={() => setRecDeleteConfirmOpen(true)}
+                          />
                         )}
                       </div>
 
@@ -1292,123 +1313,146 @@ export const MediaProvisionPage: React.FC<Props> = ({
                       </div>
 
                       {sttChView === 'create' ? (
-                        <div style={{ width: '100%', maxWidth: 860, margin: '0 auto' }}>
-                          <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                            <div className="block-header" style={{ marginBottom: 0 }}>
-                              <div className="block-title-group">
-                                <span className="prov-step-badge is-active">Step 1</span>
-                                <span className="block-title">STT 채널 내선 · VOIP IP 입력</span>
+                        <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                          <div className="block-header" style={{ marginBottom: 0 }}>
+                            <div className="block-title-group">
+                              <span className="prov-step-badge is-active">Step 1</span>
+                              <span className="block-title">STT 채널 내선 · VOIP IP 입력</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className={`btn xs person-detail-btn${sttChOptionsOpen ? ' is-active' : ''}`}
+                                onClick={() => setSttChOptionsOpen((v) => !v)}
+                              >
+                                <SlidersHorizontal size={12} />
+                                <span>상세 옵션</span>
+                                {sttChOptionsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                              </button>
+                              <SegmentedTabs<'range' | 'paste'>
+                                value={sttChInputMode}
+                                onChange={setSttChInputMode}
+                                items={[
+                                  { value: 'range', label: '내선 범위 + 시작 IP' },
+                                  { value: 'paste', label: '엑셀 붙여넣기' },
+                                ]}
+                              />
+                            </div>
+                          </div>
+
+                          {sttChOptionsOpen && (
+                            <div className="infra-summary-grid-2" style={{ marginBottom: 0, padding: 10, borderRadius: 8, background: 'var(--surface-alt)' }}>
+                              <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center' }}>
+                                Recorder={sttOverview.defaultRecId} · Trigger={sttOverview.defaultTrigger} · ExtIP={sttOverview.defaultExtIp}
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <button
-                                  type="button"
-                                  className={`btn xs person-detail-btn${sttChOptionsOpen ? ' is-active' : ''}`}
-                                  onClick={() => setSttChOptionsOpen((v) => !v)}
-                                >
-                                  <SlidersHorizontal size={12} />
-                                  <span>상세 옵션</span>
-                                  {sttChOptionsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                                </button>
-                                <SegmentedTabs<'range' | 'paste'>
-                                  value={sttChInputMode}
-                                  onChange={setSttChInputMode}
-                                  items={[
-                                    { value: 'range', label: '내선 범위 + 시작 IP' },
-                                    { value: 'paste', label: '엑셀 붙여넣기' },
-                                  ]}
+                              <div>
+                                <label className="field-label">지정 채널 번호 (단건일 때만, 비우면 빈 슬롯 최솟값)</label>
+                                <input
+                                  className="input sm mono"
+                                  value={sttCustomSlot}
+                                  onChange={(e) => setSttCustomSlot(e.target.value)}
+                                  placeholder={sttOverview.freeSlots[0] ? `자동 (#${sttOverview.freeSlots[0]})` : '자동'}
                                 />
                               </div>
                             </div>
+                          )}
 
-                            {sttChOptionsOpen && (
-                              <div className="infra-summary-grid-2" style={{ marginBottom: 0, padding: 10, borderRadius: 8, background: 'var(--surface-alt)' }}>
-                                <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center' }}>
-                                  Recorder={sttOverview.defaultRecId} · Trigger={sttOverview.defaultTrigger} · ExtIP={sttOverview.defaultExtIp}
+                          <div className="media-create-grid">
+                            <div className="media-create-pane">
+                              {sttChInputMode === 'range' ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                  <div>
+                                    <label className="field-label">내선번호 (예: 35018~35020)</label>
+                                    <input className="input mono" value={sttExtSpec} onChange={(e) => setSttExtSpec(e.target.value)} placeholder="35018" />
+                                  </div>
+                                  <div>
+                                    <label className="field-label">시작 VOIP IP</label>
+                                    <input className="input mono" value={sttStartIp} onChange={(e) => setSttStartIp(e.target.value)} placeholder="10.62.146.148" />
+                                  </div>
                                 </div>
+                              ) : (
                                 <div>
-                                  <label className="field-label">지정 채널 번호 (단건일 때만, 비우면 빈 슬롯 최솟값)</label>
-                                  <input
-                                    className="input sm mono"
-                                    value={sttCustomSlot}
-                                    onChange={(e) => setSttCustomSlot(e.target.value)}
-                                    placeholder={sttOverview.freeSlots[0] ? `자동 (#${sttOverview.freeSlots[0]})` : '자동'}
+                                  <label className="field-label">한 줄에 하나씩 "내선번호 [탭/공백/쉼표] VOIP IP" 붙여넣기</label>
+                                  <textarea
+                                    className="textarea mono"
+                                    rows={5}
+                                    value={sttPasteRaw}
+                                    onChange={(e) => setSttPasteRaw(e.target.value)}
+                                    placeholder={'35018\t10.62.146.148'}
                                   />
                                 </div>
-                              </div>
-                            )}
+                              )}
 
-                            {sttChInputMode === 'range' ? (
-                              <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
-                                <div>
-                                  <label className="field-label">내선번호 (예: 35018~35020)</label>
-                                  <input className="input mono" value={sttExtSpec} onChange={(e) => setSttExtSpec(e.target.value)} placeholder="35018" />
+                              <div className="media-target-strip">
+                                <span style={{ color: 'var(--muted)' }}>
+                                  Recorder <strong className="mono" style={{ color: 'var(--text)' }}>{sttOverview.defaultRecId}</strong>
+                                  {sttOverview.freeSlots[0] != null && (
+                                    <> · 다음 빈 슬롯 <strong className="mono" style={{ color: 'var(--oxe)' }}>#{sttOverview.freeSlots[0]}</strong></>
+                                  )}
+                                </span>
+                                <span className={`pill ${sttOverview.availableCount > 0 ? 'ok' : 'err'}`}>
+                                  잔여 {sttOverview.availableCount}
+                                </span>
+                              </div>
+
+                              {sttChParsed.errors.length > 0 && (
+                                <div className="prov-error-banner">
+                                  {sttChParsed.errors.map((e, i) => <div key={i}>• {e}</div>)}
                                 </div>
-                                <div>
-                                  <label className="field-label">시작 VOIP IP</label>
-                                  <input className="input mono" value={sttStartIp} onChange={(e) => setSttStartIp(e.target.value)} placeholder="10.62.146.148" />
+                              )}
+                            </div>
+
+                            <div className="media-create-preview-pane">
+                              {!sttChReady ? (
+                                <div className="media-preview-placeholder">
+                                  <strong>배정 예정 슬롯 · 등록 실행</strong>
+                                  <span>내선번호와 VOIP IP를 입력하면 자동 배정될 CH# 번호와 등록 실행 버튼이 표시됩니다.</span>
                                 </div>
-                              </div>
-                            ) : (
-                              <textarea
-                                className="textarea mono"
-                                rows={4}
-                                value={sttPasteRaw}
-                                onChange={(e) => setSttPasteRaw(e.target.value)}
-                                placeholder={'35018\t10.62.146.148'}
-                              />
-                            )}
-
-                            {sttChParsed.errors.length > 0 && (
-                              <div className="prov-error-banner">
-                                {sttChParsed.errors.map((e, i) => <div key={i}>• {e}</div>)}
-                              </div>
-                            )}
-
-                            {/* Progressive Disclosure: show slot assignment & CTA only once valid */}
-                            {sttChReady && (
-                              <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                <div style={{ maxHeight: 210, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                                  <table className="data-table">
-                                    <thead>
-                                      <tr>
-                                        <th>#</th>
-                                        <th>내선번호</th>
-                                        <th>VOIP IP</th>
-                                        <th>배정 예정 채널 번호</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {sttChPreviewSlots.map((p, idx) => (
-                                        <tr key={p.ext}>
-                                          <td>{idx + 1}</td>
-                                          <td className="mono">{p.ext}</td>
-                                          <td className="mono">{p.ip}</td>
-                                          <td className="mono">
-                                            {p.assignedSlot != null ? (
-                                              <span className="pill ok"><span className="dot" /> CH#{p.assignedSlot}</span>
-                                            ) : (
-                                              <span className="pill err"><span className="dot" /> 가용 슬롯 없음</span>
-                                            )}
-                                          </td>
+                              ) : (
+                                <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', justifyContent: 'space-between' }}>
+                                  <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                                    <table className="data-table">
+                                      <thead>
+                                        <tr>
+                                          <th>#</th>
+                                          <th>내선번호</th>
+                                          <th>VOIP IP</th>
+                                          <th>배정 예정 채널 번호</th>
                                         </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
+                                      </thead>
+                                      <tbody>
+                                        {sttChPreviewSlots.map((p, idx) => (
+                                          <tr key={p.ext}>
+                                            <td>{idx + 1}</td>
+                                            <td className="mono">{p.ext}</td>
+                                            <td className="mono">{p.ip}</td>
+                                            <td className="mono">
+                                              {p.assignedSlot != null ? (
+                                                <span className="pill ok"><span className="dot" /> CH#{p.assignedSlot}</span>
+                                              ) : (
+                                                <span className="pill err"><span className="dot" /> 가용 슬롯 없음</span>
+                                              )}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
 
-                                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                  <button
-                                    type="button"
-                                    className="btn sm primary"
-                                    disabled={!canWrite || sttBusy}
-                                    onClick={handleSttCreateChannels}
-                                  >
-                                    {sttBusy ? <Loader2 size={12} className="spin" /> : <Plus size={12} />}
-                                    STT 채널 등록 실행 ({sttChParsed.pairs.length}건)
-                                  </button>
+                                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                    <button
+                                      type="button"
+                                      className="btn sm primary"
+                                      disabled={!canWrite || sttBusy}
+                                      onClick={handleSttCreateChannels}
+                                    >
+                                      {sttBusy ? <Loader2 size={12} className="spin" /> : <Plus size={12} />}
+                                      STT 채널 등록 실행 ({sttChParsed.pairs.length}건)
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            )}
+                              )}
+                            </div>
                           </div>
                         </div>
                       ) : (
@@ -1422,14 +1466,13 @@ export const MediaProvisionPage: React.FC<Props> = ({
                               placeholder="내선 / IP / 채널번호 검색..."
                             />
                             {canWrite && sttSelectedChExts.size > 0 && (
-                              <button
-                                type="button"
-                                className="btn sm danger prov-input-ready-reveal"
-                                disabled={sttBusy}
-                                onClick={() => setSttChDeleteConfirmOpen(true)}
-                              >
-                                <Trash2 size={12} /> 선택 채널 삭제 ({sttSelectedChExts.size})
-                              </button>
+                              <SelectionActionBar
+                                count={sttSelectedChExts.size}
+                                label="선택 채널 삭제"
+                                busy={sttBusy}
+                                onClear={() => setSttSelectedChExts(new Set())}
+                                onDelete={() => setSttChDeleteConfirmOpen(true)}
+                              />
                             )}
                           </div>
                           <div style={{ maxHeight: 460, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
@@ -1529,7 +1572,7 @@ export const MediaProvisionPage: React.FC<Props> = ({
                       />
 
                       {sttAccView === 'create' ? (
-                        <div style={{ width: '100%', maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
                           {/* Step 1: Select t_group */}
                           <div className="card prov-step-card" style={{ maxWidth: 'none', display: 'flex', flexDirection: 'column', gap: 10 }}>
                             <div className="block-header" style={{ marginBottom: 0 }}>
@@ -1805,14 +1848,13 @@ export const MediaProvisionPage: React.FC<Props> = ({
                               placeholder="ID / 이름 / 내선 / CTI / 그룹 검색..."
                             />
                             {canWrite && sttSelectedUserNums.size > 0 && (
-                              <button
-                                type="button"
-                                className="btn sm danger prov-input-ready-reveal"
-                                disabled={sttBusy}
-                                onClick={() => setSttAccDeleteConfirmOpen(true)}
-                              >
-                                <Trash2 size={12} /> 선택 계정 삭제 ({sttSelectedUserNums.size})
-                              </button>
+                              <SelectionActionBar
+                                count={sttSelectedUserNums.size}
+                                label="선택 계정 삭제"
+                                busy={sttBusy}
+                                onClear={() => setSttSelectedUserNums(new Set())}
+                                onDelete={() => setSttAccDeleteConfirmOpen(true)}
+                              />
                             )}
                           </div>
                           <div style={{ maxHeight: 460, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
@@ -2042,6 +2084,36 @@ export const MediaProvisionPage: React.FC<Props> = ({
     </div>
   );
 };
+
+const SelectionActionBar: React.FC<{
+  count: number;
+  label: string;
+  busy: boolean;
+  onClear: () => void;
+  onDelete: () => void;
+}> = ({ count, label, busy, onClear, onDelete }) => (
+  <div className="media-sel-bar">
+    <span className="media-sel-count">{count}건 선택됨</span>
+    <button
+      type="button"
+      className="media-sel-clear"
+      disabled={busy}
+      onClick={onClear}
+      title="선택 해제"
+    >
+      <X size={11} /> 해제
+    </button>
+    <button
+      type="button"
+      className="media-sel-delete"
+      disabled={busy}
+      onClick={onDelete}
+    >
+      <Trash2 size={12} />
+      <span>{label}</span>
+    </button>
+  </div>
+);
 
 const PaginationBar: React.FC<{
   totalCount: number;

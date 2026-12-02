@@ -1185,7 +1185,7 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
             {mode === 'delete' && (
               <>
                 {!delScan ? (
-                  <div className="card prov-step-card" style={{ maxWidth: 820, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="card prov-step-card" style={{ maxWidth: 'none', width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div className="block-header" style={{ marginBottom: 0 }}>
                       <div className="block-title-group">
                         <ShieldAlert size={16} style={{ color: 'var(--err)' }} />
@@ -1212,9 +1212,11 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                         <span>OXE 교환기 실시간 존재 확인 포함</span>
                       </label>
                       {(delDnSpec.trim() || delCtiSpec.trim() || delEmpIds.trim()) && (
-                        <button type="button" className="btn sm primary prov-input-ready-reveal" disabled={delScanning} onClick={handleScanDelete}>
-                          {delScanning ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 3계층 삭제 대상 사전 스캔
-                        </button>
+                        <div className="media-reveal-inline">
+                          <button type="button" className="btn sm primary" disabled={delScanning} onClick={handleScanDelete}>
+                            {delScanning ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 3계층 삭제 대상 사전 스캔
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

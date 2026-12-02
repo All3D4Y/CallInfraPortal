@@ -8275,4 +8275,146 @@ td.is-dirty-cell .input {
   box-shadow: var(--shadow-hover);
 }
 
+/* ==================== Media Provisioning Balanced Workspace & Selection Bar ==================== */
+.media-create-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.media-create-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.media-create-preview-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.media-preview-placeholder {
+  flex: 1;
+  min-height: 148px;
+  padding: 18px 20px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--primary) 28%, var(--border));
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.media-preview-placeholder strong {
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.media-target-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.media-reveal-inline {
+  display: inline-flex;
+  align-items: center;
+  animation: provActionReveal 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.media-sel-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--err-bg) 82%, var(--surface));
+  border: 1px solid var(--err-border);
+  animation: provActionReveal 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.media-sel-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--err-fg);
+  white-space: nowrap;
+}
+
+.media-sel-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.media-sel-clear:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.media-sel-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--danger-border) 85%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--danger-bg) 94%, #fff 6%) 0%, var(--danger-bg) 100%);
+  color: var(--danger-fg);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--danger-bg) 24%, transparent);
+  transition: filter 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.media-sel-delete:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--danger-bg) 32%, transparent);
+}
+
+.media-sel-delete:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+@media (max-width: 980px) {
+  .media-create-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
