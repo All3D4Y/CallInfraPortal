@@ -81,6 +81,30 @@ public class SettingsService {
         }
         resp.oxe = oxe;
 
+        Map<String, Object> recsee = readSetting("recsee.config");
+        if (recsee.isEmpty()) {
+            recsee.put("enabled", true);
+            recsee.put("baseUrl", "https://10.62.130.219/recsee3p");
+            recsee.put("username", "");
+            recsee.put("trustSelfSigned", true);
+        }
+        resp.recsee = recsee;
+
+        Map<String, Object> stt = readSetting("stt.config");
+        if (stt.isEmpty()) {
+            stt.put("enabled", true);
+            stt.put("baseUrl", "https://voistore.lbucess.com:8443");
+            stt.put("username", "");
+            stt.put("defaultRecId", "210101");
+            stt.put("defaultTrigger", "265");
+            stt.put("defaultExtIp", "0.0.0.0");
+            stt.put("defaultAuthType", "1000");
+            stt.put("defaultUserPw", "ucess1!");
+            stt.put("forceDuplicateLogin", true);
+            stt.put("trustSelfSigned", true);
+        }
+        resp.stt = stt;
+
         Map<String, Object> ui = readSetting("ui.defaults");
         if (ui.isEmpty()) {
             ui.put("defaultTheme", "antigravity-light");
@@ -108,6 +132,12 @@ public class SettingsService {
         }
         if (req != null && req.oxe != null && !req.oxe.isEmpty()) {
             upsertSetting("oxe.defaults", req.oxe, user);
+        }
+        if (req != null && req.recsee != null && !req.recsee.isEmpty()) {
+            upsertSetting("recsee.config", req.recsee, user);
+        }
+        if (req != null && req.stt != null && !req.stt.isEmpty()) {
+            upsertSetting("stt.config", req.stt, user);
         }
         if (req != null && req.ui != null && !req.ui.isEmpty()) {
             upsertSetting("ui.defaults", req.ui, user);

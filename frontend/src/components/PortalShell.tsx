@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   LucideIcon,
+  Mic,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -20,6 +21,7 @@ import {
   Sun,
   Table2,
   Users,
+  Workflow,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +33,8 @@ import { DashboardPage, LookupSearchBridge } from '../pages/DashboardPage';
 import { CcpPage } from '../pages/CcpPage';
 import { ProvisionPage, ProvisionPrefill } from '../pages/ProvisionPage';
 import { PersonWorkspacePage, PersonWorkspaceTab } from '../pages/PersonWorkspacePage';
+import { MediaProvisionPage } from '../pages/MediaProvisionPage';
+import { UnifiedProvisionPage } from '../pages/UnifiedProvisionPage';
 import { DialPlanPage } from '../pages/DialPlanPage';
 import { LookupPage } from '../pages/LookupPage';
 import { SnapshotsPage } from '../pages/SnapshotsPage';
@@ -68,8 +72,10 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     title: '인프라 프로비저닝',
     items: [
+      { id: 'unified', label: '통합 생성 · 삭제', icon: Workflow, permKey: 'provision.read' },
       { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
       { id: 'person', label: '상담사 관리/배정', icon: Users, permKey: 'person.read' },
+      { id: 'media', label: '녹취 · STT', icon: Mic, permKey: 'media.read' },
     ],
   },
   {
@@ -107,6 +113,8 @@ function fallbackPermsForRole(role?: string, allowAgentGroup?: boolean): Record<
     'person.read': isOp || isStaff,
     'person.manage': isOp,
     'agentgroup.manage': isOp || (isStaff && Boolean(allowAgentGroup)),
+    'media.read': isOp,
+    'media.write': isOp,
     'dialplan.read': !isStaff,
     'dialplan.write': isOp,
     lookup: !isStaff,
@@ -148,6 +156,9 @@ export const PortalShell: React.FC = () => {
           if (it.id === 'person') {
             return hasPerm('person.read') || hasPerm('person.manage') || hasPerm('agentgroup.manage');
           }
+          if (it.id === 'unified') {
+            return hasPerm('provision.read') || hasPerm('person.read') || hasPerm('media.read');
+          }
           return hasPerm(it.permKey);
         }),
       }))
@@ -172,8 +183,10 @@ export const PortalShell: React.FC = () => {
   const [visitedTabs, setVisitedTabs] = useState<Record<NavTabId, boolean>>(() => ({
     dashboard: initialTab === 'dashboard',
     ccp: initialTab === 'ccp',
+    unified: initialTab === 'unified',
     provision: initialTab === 'provision',
     person: initialTab === 'person',
+    media: initialTab === 'media',
     dialplan: initialTab === 'dialplan',
     lookup: initialTab === 'lookup',
     snapshots: initialTab === 'snapshots',
@@ -557,6 +570,22 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
 
+          {visitedTabs.unified &&
+            (hasPerm('provision.read') || hasPerm('person.read') || hasPerm('media.read')) && (
+              <div style={{ display: activeTab === 'unified' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+                <UnifiedProvisionPage
+                  key={tabResetKeys.unified || 0}
+                  customers={customers}
+                  canProvisionWrite={hasPerm('provision.write')}
+                  canPersonManage={hasPerm('person.manage')}
+                  canMediaRead={hasPerm('media.read')}
+                  canMediaWrite={hasPerm('media.write')}
+                  isVisible={activeTab === 'unified'}
+                  onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
+                />
+              </div>
+            )}
+
           {visitedTabs.provision && hasPerm('provision.read') && (
             <div style={{ display: activeTab === 'provision' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
               <ProvisionPage
@@ -565,6 +594,18 @@ export const PortalShell: React.FC = () => {
                 prefill={provisionPrefill}
                 canWrite={hasPerm('provision.write')}
                 isVisible={activeTab === 'provision'}
+                onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
+              />
+            </div>
+          )}
+
+          {visitedTabs.media && hasPerm('media.read') && (
+            <div style={{ display: activeTab === 'media' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+              <MediaProvisionPage
+                key={tabResetKeys.media || 0}
+                customers={customers}
+                canWrite={hasPerm('media.write')}
+                isVisible={activeTab === 'media'}
                 onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
               />
             </div>

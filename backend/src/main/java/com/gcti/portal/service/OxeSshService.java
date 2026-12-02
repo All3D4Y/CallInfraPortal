@@ -2,7 +2,6 @@ package com.gcti.portal.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.gcti.portal.config.PortalProperties;
 import com.gcti.portal.dto.CommonDtos.AuditEventDto;
 import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
 import com.gcti.portal.dto.DialPlanDtos.OxePresetDto;
@@ -26,11 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -45,9 +40,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import javax.crypto.Cipher;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -61,34 +53,33 @@ public class OxeSshService {
 
     private static final String OXE_DEFAULTS_KEY = "oxe.defaults";
     private static final String OXE_SECRET_KEY = "oxe.ssh.secret";
-    private static final String ENC_PREFIX = "enc:v1:";
+    private static final String OXE_CRYPTO_DOMAIN = "oxe-ssh:";
     private static final Pattern SAFE_HOST = Pattern.compile("^[a-zA-Z0-9._-]+$");
     private static final Pattern SAFE_USER = Pattern.compile("^[a-zA-Z0-9._-]+$");
     private static final Pattern MARKER_PATTERN = Pattern.compile("@@PX\\|([EC])\\|(\\d+)\\|([01])\\|([^|@]*)\\|([^|@]*)@@");
     private static final Pattern END_MARKER_PATTERN = Pattern.compile("@@PX_END\\|([A-Za-z0-9_]+)@@");
 
     private final JdbcTemplate jdbc;
-    private final PortalProperties portalProps;
     private final OxeScriptService oxeScriptService;
     private final OxeUnifiedService oxeUnifiedService;
     private final CustomerCatalogService customerCatalog;
     private final AuditService auditService;
+    private final PortalSecretService secretService;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final SecureRandom random = new SecureRandom();
 
     public OxeSshService(
             JdbcTemplate jdbc,
-            PortalProperties portalProps,
             OxeScriptService oxeScriptService,
             OxeUnifiedService oxeUnifiedService,
             CustomerCatalogService customerCatalog,
-            AuditService auditService) {
+            AuditService auditService,
+            PortalSecretService secretService) {
         this.jdbc = jdbc;
-        this.portalProps = portalProps;
         this.oxeScriptService = oxeScriptService;
         this.oxeUnifiedService = oxeUnifiedService;
         this.customerCatalog = customerCatalog;
         this.auditService = auditService;
+        this.secretService = secretService;
     }
 
     // ==================== Settings & Credential Persistence ====================
@@ -898,45 +889,12 @@ public class OxeSshService {
         }
     }
 
-    private SecretKeySpec deriveAesKey() throws Exception {
-        String secret = portalProps != null && notEmpty(portalProps.getJwtSecret())
-                ? portalProps.getJwtSecret()
-                : "CallInfraPortalJwtSecretKeyChangeMeInProd2026!";
-        MessageDigest sha = MessageDigest.getInstance("SHA-256");
-        byte[] digest = sha.digest(("oxe-ssh:" + secret).getBytes(StandardCharsets.UTF_8));
-        return new SecretKeySpec(Arrays.copyOf(digest, 16), "AES");
-    }
-
     private String encryptSecret(String plain) {
-        if (!notEmpty(plain)) return "";
-        try {
-            byte[] iv = new byte[12];
-            random.nextBytes(iv);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, deriveAesKey(), new GCMParameterSpec(128, iv));
-            byte[] enc = cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
-            byte[] combined = new byte[iv.length + enc.length];
-            System.arraycopy(iv, 0, combined, 0, iv.length);
-            System.arraycopy(enc, 0, combined, iv.length, enc.length);
-            return ENC_PREFIX + Base64.getEncoder().encodeToString(combined);
-        } catch (Exception ex) {
-            throw new IllegalStateException("비밀 정보 암호화 실패: " + ex.getMessage(), ex);
-        }
+        return secretService.encryptSecret(OXE_CRYPTO_DOMAIN, plain);
     }
 
     private String decryptSecret(String stored) {
-        if (!notEmpty(stored)) return "";
-        if (!stored.startsWith(ENC_PREFIX)) return stored;
-        try {
-            byte[] combined = Base64.getDecoder().decode(stored.substring(ENC_PREFIX.length()));
-            byte[] iv = Arrays.copyOfRange(combined, 0, 12);
-            byte[] enc = Arrays.copyOfRange(combined, 12, combined.length);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, deriveAesKey(), new GCMParameterSpec(128, iv));
-            return new String(cipher.doFinal(enc), StandardCharsets.UTF_8);
-        } catch (Exception ex) {
-            return "";
-        }
+        return secretService.decryptSecret(OXE_CRYPTO_DOMAIN, stored);
     }
 
     private static String str(Object o) {

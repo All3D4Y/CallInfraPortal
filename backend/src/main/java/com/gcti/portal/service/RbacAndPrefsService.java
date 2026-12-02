@@ -66,6 +66,8 @@ public class RbacAndPrefsService {
             new RbacPermissionRowDto("person.read", "상담사 조회 (소속 센터 확인)", "프로비저닝", true, true, true, false),
             new RbacPermissionRowDto("person.manage", "상담사 등록 / 수정 / 삭제", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("media.read", "녹취(Recsee) · STT 채널/계정 조회", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("media.write", "녹취(Recsee) · STT 채널/계정 생성/수정/삭제", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("dialplan.read", "선번장 조회 / 내보내기", "센터 관리", true, true, false, true),
             new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 복원", "센터 관리", true, true, false, false),
             new RbacPermissionRowDto("lookup", "통합 조회 (정합성 감사 포함)", "점검", true, true, false, true),
@@ -184,7 +186,16 @@ public class RbacAndPrefsService {
         List<RbacPermissionRowDto> def = defaultMatrix();
         for (RbacPermissionRowDto row : def) {
             if (row.key.startsWith("admin.")) continue;
-            boolean val = sub.permissions != null && Boolean.TRUE.equals(sub.permissions.get(row.key));
+            boolean val;
+            if (sub.permissions != null && sub.permissions.containsKey(row.key)) {
+                val = Boolean.TRUE.equals(sub.permissions.get(row.key));
+            } else if ("media.read".equals(row.key) && sub.permissions != null) {
+                val = Boolean.TRUE.equals(sub.permissions.get("provision.read"));
+            } else if ("media.write".equals(row.key) && sub.permissions != null) {
+                val = Boolean.TRUE.equals(sub.permissions.get("provision.write"));
+            } else {
+                val = false;
+            }
             if ("person.temp_grant".equals(row.key) && sub.centerScoped) {
                 val = false;
             }
@@ -543,15 +554,22 @@ public class RbacAndPrefsService {
 
         List<RbacPermissionRowDto> matrix = defaultMatrix();
         boolean canManagePerson = false;
+        boolean canWriteMedia = false;
         for (RbacPermissionRowDto row : matrix) {
             boolean allowed = evalAccess(row.key, access);
             resp.permissions.put(row.key, allowed);
             if ("person.manage".equals(row.key) && allowed) {
                 canManagePerson = true;
             }
+            if ("media.write".equals(row.key) && allowed) {
+                canWriteMedia = true;
+            }
         }
         if (canManagePerson) {
             resp.permissions.put("person.read", Boolean.TRUE);
+        }
+        if (canWriteMedia) {
+            resp.permissions.put("media.read", Boolean.TRUE);
         }
         return resp;
     }
@@ -563,6 +581,9 @@ public class RbacAndPrefsService {
         if ("admin".equalsIgnoreCase(access.username) || "ADMIN".equalsIgnoreCase(access.role)) return true;
         if (permKey.startsWith("admin.")) return false;
         if ("person.read".equals(permKey) && evalAccess("person.manage", access)) {
+            return true;
+        }
+        if ("media.read".equals(permKey) && evalAccess("media.write", access)) {
             return true;
         }
         return evalAccess(permKey, access);
@@ -584,7 +605,13 @@ public class RbacAndPrefsService {
             return Boolean.TRUE.equals(access.overrides.get(key));
         }
         if (access.resolved != null && access.resolved.sub != null && access.resolved.sub.permissions != null) {
-            if (Boolean.TRUE.equals(access.resolved.sub.permissions.get(key))) {
+            if (access.resolved.sub.permissions.containsKey(key)) {
+                return Boolean.TRUE.equals(access.resolved.sub.permissions.get(key));
+            }
+            if ("media.read".equals(key) && Boolean.TRUE.equals(access.resolved.sub.permissions.get("provision.read"))) {
+                return true;
+            }
+            if ("media.write".equals(key) && Boolean.TRUE.equals(access.resolved.sub.permissions.get("provision.write"))) {
                 return true;
             }
         }
@@ -634,11 +661,19 @@ public class RbacAndPrefsService {
         dp.configurable = false;
         resp.connectors.add(dp);
 
+        List<String> configuredKeys = jdbc.query(
+                "SELECT setting_key FROM portal_settings WHERE setting_key IN ('recsee.secret', 'stt.secret')",
+                (rs, rn) -> rs.getString(1));
+        boolean hasRecsee = configuredKeys.contains("recsee.secret");
+        boolean hasStt = configuredKeys.contains("stt.secret");
+
         ExternalResourceConnectorDto rec = new ExternalResourceConnectorDto();
         rec.id = "rec-db";
-        rec.label = "녹취 DB (채널 · 내선 연동)";
-        rec.status = "PLANNED";
-        rec.detail = "녹취 DB 접속 연동 후 미사용 녹취 채널/내선 비교 예정 (계정별 설정 틀 준비됨)";
+        rec.label = "녹취 · STT 연동 (Recsee / Voistore)";
+        rec.status = (hasRecsee && hasStt) ? "CONNECTED" : (hasRecsee || hasStt) ? "PARTIAL" : "PLANNED";
+        rec.detail = (hasRecsee ? "Recsee 계정 설정됨" : "Recsee 미설정") + " · "
+                + (hasStt ? "Voistore STT 계정 설정됨" : "STT 미설정")
+                + " ([녹취 · STT] 메뉴에서 실시간 조회 가능)";
         rec.configurable = true;
         resp.connectors.add(rec);
 

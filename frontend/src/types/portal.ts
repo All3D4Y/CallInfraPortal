@@ -1,8 +1,10 @@
 export type NavTabId =
   | 'dashboard'
   | 'ccp'
+  | 'unified'
   | 'provision'
   | 'person'
+  | 'media'
   | 'dialplan'
   | 'lookup'
   | 'snapshots'
@@ -940,6 +942,32 @@ export interface PortalSettingsResponse {
     profLogin?: string;
     warnThreshold?: number;
   };
+  recsee?: {
+    enabled?: boolean;
+    baseUrl?: string;
+    username?: string;
+    trustSelfSigned?: boolean;
+    hasPassword?: boolean;
+    configured?: boolean;
+    password?: string;
+    clearPassword?: boolean;
+  };
+  stt?: {
+    enabled?: boolean;
+    baseUrl?: string;
+    username?: string;
+    defaultRecId?: string;
+    defaultTrigger?: string;
+    defaultExtIp?: string;
+    defaultAuthType?: string;
+    defaultUserPw?: string;
+    forceDuplicateLogin?: boolean;
+    trustSelfSigned?: boolean;
+    hasPassword?: boolean;
+    configured?: boolean;
+    password?: string;
+    clearPassword?: boolean;
+  };
   ui: {
     defaultTheme: string;
     bulkWarnThreshold: number;
@@ -1217,4 +1245,221 @@ export interface CcpWorkspaceConfig {
   compactMode: boolean;
   layoutLocked: boolean;
   blocks: Record<CcpBlockId, CcpBlockConfig>;
+}
+
+// ==================== Media (Recsee & Voistore STT) + Unified Provisioning ====================
+
+export interface MediaTestResponse {
+  ok: boolean;
+  baseUrl: string;
+  username: string;
+  elapsedSeconds: number;
+  summary: string;
+  error: string;
+}
+
+export interface RecseeSystemPairDto {
+  mainCode: string;
+  mainName: string;
+  mainLicense: number;
+  mainUsed: number;
+  mainAvailable: number;
+  dualCode: string;
+  dualName: string;
+  dualLicense: number;
+  dualUsed: number;
+  dualAvailable: number;
+  minAvailable: number;
+  recommended: boolean;
+}
+
+export interface RecseeChannelDto {
+  chNum: string;
+  sysCode: string;
+  sysName: string;
+  extNum: string;
+  chIp: string;
+  recYn: string;
+  recType: string;
+  recKind: string;
+  screenYn: string;
+  isDual: boolean;
+}
+
+export interface RecseeChannelPairDto {
+  extNum: string;
+  chIp: string;
+  main?: RecseeChannelDto;
+  dual?: RecseeChannelDto;
+  paired: boolean;
+}
+
+export interface RecseeOverviewResponse {
+  configured: boolean;
+  enabled: boolean;
+  baseUrl: string;
+  elapsedSeconds: number;
+  systems: RecseeSystemPairDto[];
+  channels: RecseeChannelDto[];
+  pairedChannels: RecseeChannelPairDto[];
+  totalChannels: number;
+  error: string;
+}
+
+export interface RecseeOverlapResponse {
+  ok: boolean;
+  systemCode: string;
+  dualCode: string;
+  items: {
+    extNum: string;
+    chIp: string;
+    ok: boolean;
+    mainResult: string;
+    dualResult: string;
+    message: string;
+  }[];
+}
+
+export interface SttLicenseServerDto {
+  serverId: string;
+  serverAddr: string;
+  normalCount: number;
+  usedCount: number;
+  availableCount: number;
+}
+
+export interface SttServerNodeDto {
+  serverId: string;
+  serverType: string;
+  serverName: string;
+  serverIp: string;
+  serverPort: string;
+}
+
+export interface SttChannelDto {
+  ext: string;
+  recId: string;
+  chNum: number;
+  extIp: string;
+  voIP: string;
+  trigger: string;
+  deviceName: string;
+  sharedExt: string;
+  serverName: string;
+  status: number;
+  createTime: string;
+  modifyTime: string;
+}
+
+export interface SttGroupNodeDto {
+  id: string;
+  parentId: string;
+  text: string;
+  pathLabel: string;
+  depth: number;
+}
+
+export interface SttAuthGroupDto {
+  authType: string;
+  authTypeName: string;
+}
+
+export interface SttAccountDto {
+  userNum: string;
+  userId: string;
+  userName: string;
+  ext: string;
+  ctiId: string;
+  userFax: string;
+  groupNum: string;
+  groupName: string;
+  authType: string;
+  authTypeName: string;
+  status: number;
+}
+
+export interface SttOverviewResponse {
+  configured: boolean;
+  enabled: boolean;
+  baseUrl: string;
+  defaultRecId: string;
+  defaultTrigger: string;
+  defaultExtIp: string;
+  defaultAuthType: string;
+  defaultUserPw: string;
+  elapsedSeconds: number;
+  licenses: SttLicenseServerDto[];
+  servers: SttServerNodeDto[];
+  channels: SttChannelDto[];
+  normalLimit: number;
+  availableCount: number;
+  freeSlots: number[];
+  groups: SttGroupNodeDto[];
+  authGroups: SttAuthGroupDto[];
+  accounts: SttAccountDto[];
+  error: string;
+}
+
+export interface MediaBatchResultItem {
+  target: string;
+  subTarget: string;
+  status: string;
+  detail: string;
+}
+
+export interface MediaBatchActionResponse {
+  ok: boolean;
+  action: string;
+  elapsedSeconds: number;
+  successCount: number;
+  skippedCount: number;
+  failedCount: number;
+  results: MediaBatchResultItem[];
+  logs: string[];
+}
+
+export interface UnifiedDeleteScanResponse {
+  ok: boolean;
+  customer: string;
+  dnList: string[];
+  ctiList: string[];
+  elapsedSeconds: number;
+  recseeChannels: RecseeChannelDto[];
+  sttChannels: SttChannelDto[];
+  sttAccounts: SttAccountDto[];
+  persons: PersonManageItem[];
+  genesysConfig: {
+    agentDnCount: number;
+    placeCount: number;
+    agentLoginCount: number;
+    acdPositionCount: number;
+    matchedDns: string[];
+    matchedCtis: string[];
+    foldersOk: boolean;
+    note: string;
+  };
+  oxeSshEnabled: boolean;
+  oxeItems: OxeCheckItemDto[];
+  warnings: string[];
+  apNote: string;
+}
+
+export interface UnifiedLayerResult {
+  layer: number;
+  stepName: string;
+  status: string;
+  deletedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  logs: string[];
+  error: string;
+}
+
+export interface UnifiedDeleteExecuteResponse {
+  ok: boolean;
+  customer: string;
+  elapsedSeconds: number;
+  haltedAtLayer?: number;
+  layers: UnifiedLayerResult[];
+  logs: string[];
 }

@@ -27,6 +27,8 @@ import {
   HealthResponse,
   LoginResponse,
   LookupSearchResponse,
+  MediaBatchActionResponse,
+  MediaTestResponse,
   MyPermissionsResponse,
   MyTempPermissionStatusResponse,
   OxeCheckCmdResponse,
@@ -50,14 +52,19 @@ import {
   AgentGroupWorkspaceResponse,
   PortalSettingsResponse,
   RbacPermissionRowDto,
+  RecseeOverlapResponse,
+  RecseeOverviewResponse,
   SnapshotCaptureResponse,
   SnapshotDiffResponse,
   SnapshotMetaDto,
   SnapshotRestoreResponse,
   StatServerHealthDto,
+  SttOverviewResponse,
   TempPermPendingCountResponse,
   TempPermissionAdminListResponse,
   TempPermissionRequestDto,
+  UnifiedDeleteExecuteResponse,
+  UnifiedDeleteScanResponse,
   UnusedResourceConnectorsResponse,
   UserInfo,
 } from '../types/portal';
@@ -601,6 +608,205 @@ export const api = {
     }),
   disconnectStatServer: () =>
     requestJson<StatServerHealthDto>('/api/ccp/statserver/disconnect', { method: 'POST' }),
+
+  // Media: Recsee + Voistore STT & Unified Cascade
+  testRecseeConnection: (payload?: {
+    baseUrl?: string;
+    username?: string;
+    password?: string;
+    trustSelfSigned?: boolean;
+  }) =>
+    requestJson<MediaTestResponse>('/api/media/recsee/test', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  getRecseeOverview: () => requestJson<RecseeOverviewResponse>('/api/media/recsee/overview'),
+  checkRecseeOverlap: (payload: {
+    systemCode: string;
+    includeDual: boolean;
+    items: { extNum: string; chIp: string }[];
+  }) =>
+    requestJson<RecseeOverlapResponse>('/api/media/recsee/channels/overlap', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createRecseeChannels: (payload: {
+    systemCode: string;
+    includeDual: boolean;
+    recordingUse?: string;
+    recordingType?: string;
+    recordingMethod?: string;
+    screenYn?: string;
+    items: { extNum: string; chIp: string }[];
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/recsee/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  modifyRecseeChannel: (payload: {
+    systemCode: string;
+    oldSysCode?: string;
+    chNum?: string;
+    extNum: string;
+    chIp: string;
+    recYn?: string;
+    recType?: string;
+    recKind?: string;
+    screenYn?: string;
+    syncDual?: boolean;
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/recsee/channels', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteRecseeChannels: (payload: {
+    items: {
+      sysCode?: string;
+      sysName?: string;
+      chNum?: string;
+      extNum: string;
+      includeDual?: boolean;
+    }[];
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/recsee/channels/delete', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  testSttConnection: (payload?: {
+    baseUrl?: string;
+    username?: string;
+    password?: string;
+    forceDuplicateLogin?: boolean;
+    trustSelfSigned?: boolean;
+  }) =>
+    requestJson<MediaTestResponse>('/api/media/stt/test', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  getSttOverview: (recId?: string) =>
+    requestJson<SttOverviewResponse>(
+      `/api/media/stt/overview${recId ? `?recId=${encodeURIComponent(recId)}` : ''}`
+    ),
+  createSttChannels: (payload: {
+    recId?: string;
+    trigger?: string;
+    extIp?: string;
+    items: { ext: string; voIP: string; chNum?: number }[];
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/stt/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  modifySttChannel: (payload: {
+    recId?: string;
+    ext: string;
+    chNum: number;
+    extIp?: string;
+    voIP: string;
+    trigger?: string;
+    sharedExt?: string;
+    deviceName?: string;
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/stt/channels', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteSttChannels: (payload: { recId?: string; exts: string[] }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/stt/channels/delete', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createSttAccounts: (payload: {
+    defaultGroupNum?: string;
+    defaultAuthType?: string;
+    defaultPassword?: string;
+    items: {
+      userName: string;
+      userId: string;
+      userPw?: string;
+      ext?: string;
+      ctiId?: string;
+      voIP?: string;
+      groupNum?: string;
+      authType?: string;
+    }[];
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/stt/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  modifySttAccount: (payload: {
+    userNum: string;
+    userName: string;
+    userId: string;
+    userPw?: string;
+    ext?: string;
+    ctiId?: string;
+    voIP?: string;
+    authType?: string;
+    status?: number;
+  }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/stt/accounts', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteSttAccounts: (payload: { userNums: string[] }) =>
+    requestJson<MediaBatchActionResponse>('/api/media/stt/accounts/delete', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  scanUnifiedDelete: (payload: {
+    customerName?: string;
+    dnSpec?: string;
+    ctiSpec?: string;
+    employeeIdsRaw?: string;
+    userNamesRaw?: string;
+    includeOxeCheck?: boolean;
+  }) =>
+    requestJson<UnifiedDeleteScanResponse>('/api/unified/delete-scan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  executeUnifiedDelete: (payload: {
+    customerName?: string;
+    continueOnLayerError?: boolean;
+    doRecsee: boolean;
+    recseeItems: {
+      sysCode?: string;
+      sysName?: string;
+      chNum?: string;
+      extNum: string;
+      includeDual?: boolean;
+    }[];
+    doSttChannel: boolean;
+    sttRecId?: string;
+    sttChannelExts: string[];
+    doSttAccount: boolean;
+    sttAccountUserNums: string[];
+    doPerson: boolean;
+    personTargets: {
+      originalUserName: string;
+      originalEmployeeId: string;
+      userName: string;
+      employeeId: string;
+    }[];
+    doGenesysConfig: boolean;
+    dnSpec?: string;
+    ctiSpec?: string;
+    doAgentDn?: boolean;
+    doPlace?: boolean;
+    doAgentLogin?: boolean;
+    doAcdPosition?: boolean;
+    doOxe: boolean;
+    oxeNodeNumber?: number;
+    oxeTargetNode?: string;
+  }) =>
+    requestJson<UnifiedDeleteExecuteResponse>('/api/unified/delete-execute', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   rawGet: <T>(url: string) => requestJson<T>(url),
   rawPost: <T>(url: string, body: unknown) =>

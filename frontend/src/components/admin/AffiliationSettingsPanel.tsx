@@ -10,6 +10,8 @@ export const PORTAL_PERMISSION_ROWS: { key: string; label: string; group: string
   { key: 'person.read', label: '상담사 조회 (소속 센터 확인)', group: '프로비저닝' },
   { key: 'person.manage', label: '상담사 등록 / 수정 / 삭제', group: '프로비저닝' },
   { key: 'agentgroup.manage', label: 'Agent Group 상담사 배정', group: '프로비저닝' },
+  { key: 'media.read', label: '녹취(Recsee) · STT 채널/계정 조회', group: '프로비저닝' },
+  { key: 'media.write', label: '녹취(Recsee) · STT 채널/계정 생성/수정/삭제', group: '프로비저닝' },
   { key: 'dialplan.read', label: '선번장 조회 / 내보내기', group: '센터 관리' },
   { key: 'dialplan.write', label: '선번장 편집 / 가져오기 / 복원', group: '센터 관리' },
   { key: 'lookup', label: '통합 조회 (정합성 감사 포함)', group: '점검' },

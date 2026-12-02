@@ -6,8 +6,10 @@ import {
   Edit3,
   GitCompare,
   Lock,
+  Mic,
   PlugZap,
   PowerOff,
+  Radio,
   RefreshCw,
   Save,
   Search,
@@ -25,7 +27,7 @@ import {
   PortalSettingsResponse,
 } from '../types/portal';
 
-type InfraModalType = 'genesys' | 'statserver' | 'topology' | 'oxe' | 'connector' | null;
+type InfraModalType = 'genesys' | 'statserver' | 'topology' | 'oxe' | 'recsee' | 'stt' | 'connector' | null;
 
 export const AdminInfraPage: React.FC = () => {
   const { user } = useAuth();
@@ -92,6 +94,32 @@ export const AdminInfraPage: React.FC = () => {
   const [sshTestBusy, setSshTestBusy] = useState(false);
   const [sshTestMsg, setSshTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Recsee web connector
+  const [recseeEnabled, setRecseeEnabled] = useState(true);
+  const [recseeBaseUrl, setRecseeBaseUrl] = useState('https://10.62.130.219/recsee3p');
+  const [recseeUsername, setRecseeUsername] = useState('');
+  const [recseePassword, setRecseePassword] = useState('');
+  const [hasRecseePassword, setHasRecseePassword] = useState(false);
+  const [recseeTrustSsl, setRecseeTrustSsl] = useState(true);
+  const [recseeTestBusy, setRecseeTestBusy] = useState(false);
+  const [recseeTestMsg, setRecseeTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Voistore STT web connector
+  const [sttEnabled, setSttEnabled] = useState(true);
+  const [sttBaseUrl, setSttBaseUrl] = useState('https://voistore.lbucess.com:8443');
+  const [sttUsername, setSttUsername] = useState('');
+  const [sttPassword, setSttPassword] = useState('');
+  const [hasSttPassword, setHasSttPassword] = useState(false);
+  const [sttDefaultRecId, setSttDefaultRecId] = useState('210101');
+  const [sttDefaultTrigger, setSttDefaultTrigger] = useState('265');
+  const [sttDefaultExtIp, setSttDefaultExtIp] = useState('0.0.0.0');
+  const [sttDefaultAuthType, setSttDefaultAuthType] = useState('1000');
+  const [sttDefaultUserPw, setSttDefaultUserPw] = useState('ucess1!');
+  const [sttForceDup, setSttForceDup] = useState(true);
+  const [sttTrustSsl, setSttTrustSsl] = useState(true);
+  const [sttTestBusy, setSttTestBusy] = useState(false);
+  const [sttTestMsg, setSttTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -149,6 +177,26 @@ export const AdminInfraPage: React.FC = () => {
       if (s.ui?.bulkWarnThreshold) {
         setWarnThreshold(String(s.ui.bulkWarnThreshold));
       }
+      if (s.recsee) {
+        setRecseeEnabled(s.recsee.enabled !== false);
+        setRecseeBaseUrl(s.recsee.baseUrl || 'https://10.62.130.219/recsee3p');
+        setRecseeUsername(s.recsee.username || '');
+        setHasRecseePassword(Boolean(s.recsee.hasPassword));
+        setRecseeTrustSsl(s.recsee.trustSelfSigned !== false);
+      }
+      if (s.stt) {
+        setSttEnabled(s.stt.enabled !== false);
+        setSttBaseUrl(s.stt.baseUrl || 'https://voistore.lbucess.com:8443');
+        setSttUsername(s.stt.username || '');
+        setHasSttPassword(Boolean(s.stt.hasPassword));
+        setSttDefaultRecId(s.stt.defaultRecId || '210101');
+        setSttDefaultTrigger(s.stt.defaultTrigger || '265');
+        setSttDefaultExtIp(s.stt.defaultExtIp || '0.0.0.0');
+        setSttDefaultAuthType(s.stt.defaultAuthType || '1000');
+        setSttDefaultUserPw(s.stt.defaultUserPw || 'ucess1!');
+        setSttForceDup(s.stt.forceDuplicateLogin !== false);
+        setSttTrustSsl(s.stt.trustSelfSigned !== false);
+      }
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -161,10 +209,12 @@ export const AdminInfraPage: React.FC = () => {
   }, [user]);
 
   const closeModal = () => {
-    if (busy || sshTestBusy) return;
+    if (busy || sshTestBusy || recseeTestBusy || sttTestBusy) return;
     setActiveModal(null);
     setSelectedConnector(null);
     setSshTestMsg(null);
+    setRecseeTestMsg(null);
+    setSttTestMsg(null);
   };
 
   const genesysPayload = () => {
@@ -295,6 +345,60 @@ export const AdminInfraPage: React.FC = () => {
         setHasSshPrivateKey(Boolean(saved.oxe.hasSshPrivateKey));
       }
       notify('Alcatel OXE · SSH 설정이 저장되었습니다.', 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveRecsee = async () => {
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        enabled: recseeEnabled,
+        baseUrl: recseeBaseUrl.trim(),
+        username: recseeUsername.trim(),
+        trustSelfSigned: recseeTrustSsl,
+      };
+      if (recseePassword) payload.password = recseePassword;
+      const saved = await api.updateSettings({ recsee: payload as any });
+      setRecseePassword('');
+      if (saved.recsee) {
+        setHasRecseePassword(Boolean(saved.recsee.hasPassword));
+      }
+      await loadAll();
+      notify('Recsee 녹취 서버 설정이 저장되었습니다.', 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveStt = async () => {
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        enabled: sttEnabled,
+        baseUrl: sttBaseUrl.trim(),
+        username: sttUsername.trim(),
+        defaultRecId: sttDefaultRecId.trim() || '210101',
+        defaultTrigger: sttDefaultTrigger.trim() || '265',
+        defaultExtIp: sttDefaultExtIp.trim() || '0.0.0.0',
+        defaultAuthType: sttDefaultAuthType.trim() || '1000',
+        defaultUserPw: sttDefaultUserPw.trim() || 'ucess1!',
+        forceDuplicateLogin: sttForceDup,
+        trustSelfSigned: sttTrustSsl,
+      };
+      if (sttPassword) payload.password = sttPassword;
+      const saved = await api.updateSettings({ stt: payload as any });
+      setSttPassword('');
+      if (saved.stt) {
+        setHasSttPassword(Boolean(saved.stt.hasPassword));
+      }
+      await loadAll();
+      notify('Voistore STT 서버 설정이 저장되었습니다.', 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -608,8 +712,108 @@ export const AdminInfraPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 5+: External / Resource DB Connectors (Each as its own clickable card) */}
-          {connectors.map((c) => (
+          {/* Card 5: Recsee 녹취 서버 연동 */}
+          <div
+            role="button"
+            tabIndex={0}
+            className="infra-entity-card"
+            onClick={() => setActiveModal('recsee')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveModal('recsee');
+              }
+            }}
+          >
+            <div className="infra-card-head">
+              <div className="infra-card-icon is-ok">
+                <Mic size={18} />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="infra-card-title">녹취 · Recsee 3P</div>
+                <div className="infra-card-sub mono">{recseeBaseUrl}</div>
+              </div>
+              <span className={`pill ${recseeEnabled && recseeUsername && (hasRecseePassword || recseePassword) ? 'ok' : 'warn'}`}>
+                <span className="dot" />
+                {recseeEnabled && recseeUsername && (hasRecseePassword || recseePassword) ? '연결 구성됨' : '계정 미설정'}
+              </span>
+            </div>
+
+            <div className="infra-card-specs">
+              <div className="infra-spec-row">
+                <span className="k">관리 계정</span>
+                <span className="v mono">
+                  {recseeUsername || '(미설정)'} · {hasRecseePassword ? 'PW 저장됨' : 'PW 없음'}
+                </span>
+              </div>
+              <div className="infra-spec-row">
+                <span className="k">등록 방식</span>
+                <span className="v mono">Web API (메인 + _dual 동시)</span>
+              </div>
+            </div>
+
+            <div className="infra-card-foot">
+              <span>{recseeEnabled ? '연동 활성' : '비활성'}</span>
+              <span className="infra-card-action is-ok">
+                설정 · 연결 테스트 <ChevronRight size={13} />
+              </span>
+            </div>
+          </div>
+
+          {/* Card 6: Voistore STT 서버 연동 */}
+          <div
+            role="button"
+            tabIndex={0}
+            className="infra-entity-card"
+            onClick={() => setActiveModal('stt')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveModal('stt');
+              }
+            }}
+          >
+            <div className="infra-card-head">
+              <div className="infra-card-icon is-oxe">
+                <Radio size={18} />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="infra-card-title">STT · Voistore Web</div>
+                <div className="infra-card-sub mono">{sttBaseUrl}</div>
+              </div>
+              <span className={`pill ${sttEnabled && sttUsername && (hasSttPassword || sttPassword) ? 'ok' : 'warn'}`}>
+                <span className="dot" />
+                {sttEnabled && sttUsername && (hasSttPassword || sttPassword) ? '연결 구성됨' : '계정 미설정'}
+              </span>
+            </div>
+
+            <div className="infra-card-specs">
+              <div className="infra-spec-row">
+                <span className="k">관리 계정</span>
+                <span className="v mono">
+                  {sttUsername || '(미설정)'} · {hasSttPassword ? 'PW 저장됨' : 'PW 없음'}
+                </span>
+              </div>
+              <div className="infra-spec-row">
+                <span className="k">기본 Recorder · Trigger</span>
+                <span className="v mono">
+                  {sttDefaultRecId} · Trigger {sttDefaultTrigger} · 권한 {sttDefaultAuthType}
+                </span>
+              </div>
+            </div>
+
+            <div className="infra-card-foot">
+              <span>{sttEnabled ? '연동 활성' : '비활성'}</span>
+              <span className="infra-card-action is-oxe">
+                설정 · 연결 테스트 <ChevronRight size={13} />
+              </span>
+            </div>
+          </div>
+
+          {/* Card 7+: Other Resource Connectors */}
+          {connectors
+            .filter((c) => c.id !== 'rec-db')
+            .map((c) => (
             <div
               key={c.id}
               role="button"
@@ -1146,7 +1350,276 @@ export const AdminInfraPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal 5: External DB / Resource Connector Detail */}
+      {/* Modal 5: Recsee Connector Settings */}
+      {activeModal === 'recsee' && (
+        <div className="modal-backdrop" onClick={closeModal}>
+          <div className="modal-card" style={{ width: 600, maxWidth: 'calc(100vw - 32px)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Mic size={16} style={{ color: 'var(--ok)' }} />
+                <span style={{ fontWeight: 700, fontSize: 14 }}>녹취 (Recsee 3P) 연동 설정</span>
+              </div>
+              <button type="button" className="btn xs" disabled={busy || recseeTestBusy} onClick={closeModal}>
+                <X size={12} /> 닫기
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={recseeEnabled}
+                  onChange={(e) => setRecseeEnabled(e.target.checked)}
+                />
+                <span>Recsee 녹취 연동 활성화</span>
+              </label>
+              <div>
+                <label className="field-label">Recsee Web Base URL</label>
+                <input
+                  className="input mono"
+                  value={recseeBaseUrl}
+                  onChange={(e) => setRecseeBaseUrl(e.target.value)}
+                  placeholder="https://10.62.130.219/recsee3p"
+                />
+              </div>
+              <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
+                <div>
+                  <label className="field-label">관리자 계정 ID</label>
+                  <input
+                    className="input mono"
+                    value={recseeUsername}
+                    onChange={(e) => setRecseeUsername(e.target.value)}
+                    placeholder="admin"
+                  />
+                </div>
+                <div>
+                  <label className="field-label">
+                    비밀번호 {hasRecseePassword && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                  </label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={recseePassword}
+                    onChange={(e) => setRecseePassword(e.target.value)}
+                    placeholder={hasRecseePassword ? '저장된 비밀번호 유지 (변경 시 입력)' : '비밀번호 입력'}
+                  />
+                </div>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={recseeTrustSsl}
+                  onChange={(e) => setRecseeTrustSsl(e.target.checked)}
+                />
+                <span>내부 자체서명 HTTPS 인증서 허용 (Trust Self-Signed TLS)</span>
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={recseeTestBusy || !recseeBaseUrl.trim() || !recseeUsername.trim()}
+                  onClick={async () => {
+                    setRecseeTestBusy(true);
+                    setRecseeTestMsg(null);
+                    try {
+                      const res = await api.testRecseeConnection({
+                        baseUrl: recseeBaseUrl.trim(),
+                        username: recseeUsername.trim(),
+                        password: recseePassword || undefined,
+                        trustSelfSigned: recseeTrustSsl,
+                      });
+                      if (res.ok) {
+                        setRecseeTestMsg({ ok: true, text: `연결 성공 (${res.elapsedSeconds}s) — ${res.summary}` });
+                        notify('Recsee 연결 테스트 성공', 'ok');
+                      } else {
+                        setRecseeTestMsg({ ok: false, text: res.error || '연결 실패' });
+                        notify('Recsee 연결 테스트 실패', 'err');
+                      }
+                    } catch (e: any) {
+                      setRecseeTestMsg({ ok: false, text: e.message });
+                    } finally {
+                      setRecseeTestBusy(false);
+                    }
+                  }}
+                >
+                  <PlugZap size={12} /> {recseeTestBusy ? '접속 테스트 중...' : '연결 테스트 (로그인·라이선스 확인)'}
+                </button>
+              </div>
+              {recseeTestMsg && (
+                <div
+                  className="card"
+                  style={{
+                    padding: '8px 12px',
+                    fontSize: 12,
+                    borderColor: recseeTestMsg.ok ? 'var(--ok)' : 'var(--err)',
+                    background: recseeTestMsg.ok ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)',
+                    color: recseeTestMsg.ok ? 'var(--ok)' : 'var(--err)',
+                  }}
+                >
+                  <span>{recseeTestMsg.text}</span>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn sm" disabled={busy || recseeTestBusy} onClick={closeModal}>
+                취소
+              </button>
+              <button type="button" className="btn sm primary" disabled={busy || recseeTestBusy} onClick={handleSaveRecsee}>
+                <Save size={12} /> Recsee 설정 저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: Voistore STT Connector Settings */}
+      {activeModal === 'stt' && (
+        <div className="modal-backdrop" onClick={closeModal}>
+          <div className="modal-card" style={{ width: 640, maxWidth: 'calc(100vw - 32px)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Radio size={16} style={{ color: 'var(--oxe)' }} />
+                <span style={{ fontWeight: 700, fontSize: 14 }}>STT (Voistore) 연동 설정</span>
+              </div>
+              <button type="button" className="btn xs" disabled={busy || sttTestBusy} onClick={closeModal}>
+                <X size={12} /> 닫기
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={sttEnabled}
+                  onChange={(e) => setSttEnabled(e.target.checked)}
+                />
+                <span>Voistore STT 연동 활성화</span>
+              </label>
+              <div>
+                <label className="field-label">Voistore Web Base URL</label>
+                <input
+                  className="input mono"
+                  value={sttBaseUrl}
+                  onChange={(e) => setSttBaseUrl(e.target.value)}
+                  placeholder="https://voistore.lbucess.com:8443"
+                />
+              </div>
+              <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
+                <div>
+                  <label className="field-label">관리자 계정 ID</label>
+                  <input
+                    className="input mono"
+                    value={sttUsername}
+                    onChange={(e) => setSttUsername(e.target.value)}
+                    placeholder="admin"
+                  />
+                </div>
+                <div>
+                  <label className="field-label">
+                    비밀번호 {hasSttPassword && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                  </label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={sttPassword}
+                    onChange={(e) => setSttPassword(e.target.value)}
+                    placeholder={hasSttPassword ? '저장된 비밀번호 유지 (변경 시 입력)' : '비밀번호 입력'}
+                  />
+                </div>
+              </div>
+              <div className="infra-fields-3">
+                <div>
+                  <label className="field-label">기본 Recorder ID</label>
+                  <input className="input mono" value={sttDefaultRecId} onChange={(e) => setSttDefaultRecId(e.target.value)} />
+                </div>
+                <div>
+                  <label className="field-label">기본 Trigger</label>
+                  <input className="input mono" value={sttDefaultTrigger} onChange={(e) => setSttDefaultTrigger(e.target.value)} />
+                </div>
+                <div>
+                  <label className="field-label">기본 Ext IP</label>
+                  <input className="input mono" value={sttDefaultExtIp} onChange={(e) => setSttDefaultExtIp(e.target.value)} />
+                </div>
+              </div>
+              <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
+                <div>
+                  <label className="field-label">계정 기본 권한그룹 (authType)</label>
+                  <input className="input mono" value={sttDefaultAuthType} onChange={(e) => setSttDefaultAuthType(e.target.value)} />
+                </div>
+                <div>
+                  <label className="field-label">신규 STT 상담사 초기 비밀번호</label>
+                  <input className="input mono" value={sttDefaultUserPw} onChange={(e) => setSttDefaultUserPw(e.target.value)} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={sttForceDup} onChange={(e) => setSttForceDup(e.target.checked)} />
+                  <span>기존 세션 충돌 시 자동 승계 로그인 (checkDuplication=Y)</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={sttTrustSsl} onChange={(e) => setSttTrustSsl(e.target.checked)} />
+                  <span>내부 자체서명 HTTPS 인증서 허용 (Trust Self-Signed TLS)</span>
+                </label>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={sttTestBusy || !sttBaseUrl.trim() || !sttUsername.trim()}
+                  onClick={async () => {
+                    setSttTestBusy(true);
+                    setSttTestMsg(null);
+                    try {
+                      const res = await api.testSttConnection({
+                        baseUrl: sttBaseUrl.trim(),
+                        username: sttUsername.trim(),
+                        password: sttPassword || undefined,
+                        forceDuplicateLogin: sttForceDup,
+                        trustSelfSigned: sttTrustSsl,
+                      });
+                      if (res.ok) {
+                        setSttTestMsg({ ok: true, text: `연결 성공 (${res.elapsedSeconds}s) — ${res.summary}` });
+                        notify('Voistore STT 연결 테스트 성공', 'ok');
+                      } else {
+                        setSttTestMsg({ ok: false, text: res.error || '연결 실패' });
+                        notify('Voistore STT 연결 테스트 실패', 'err');
+                      }
+                    } catch (e: any) {
+                      setSttTestMsg({ ok: false, text: e.message });
+                    } finally {
+                      setSttTestBusy(false);
+                    }
+                  }}
+                >
+                  <PlugZap size={12} /> {sttTestBusy ? '접속 테스트 중...' : '연결 테스트 (라이선스·그룹 확인)'}
+                </button>
+              </div>
+              {sttTestMsg && (
+                <div
+                  className="card"
+                  style={{
+                    padding: '8px 12px',
+                    fontSize: 12,
+                    borderColor: sttTestMsg.ok ? 'var(--ok)' : 'var(--err)',
+                    background: sttTestMsg.ok ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)',
+                    color: sttTestMsg.ok ? 'var(--ok)' : 'var(--err)',
+                  }}
+                >
+                  <span>{sttTestMsg.text}</span>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn sm" disabled={busy || sttTestBusy} onClick={closeModal}>
+                취소
+              </button>
+              <button type="button" className="btn sm primary" disabled={busy || sttTestBusy} onClick={handleSaveStt}>
+                <Save size={12} /> STT 설정 저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 7: External DB / Resource Connector Detail */}
       {activeModal === 'connector' && selectedConnector && (
         <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-card" style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }} onClick={(e) => e.stopPropagation()}>

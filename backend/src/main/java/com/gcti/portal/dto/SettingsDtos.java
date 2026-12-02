@@ -8,6 +8,8 @@ public class SettingsDtos {
         public Map<String, Object> genesys = new LinkedHashMap<>();
         public Map<String, Object> statServer = new LinkedHashMap<>();
         public Map<String, Object> oxe = new LinkedHashMap<>();
+        public Map<String, Object> recsee = new LinkedHashMap<>();
+        public Map<String, Object> stt = new LinkedHashMap<>();
         public Map<String, Object> ui = new LinkedHashMap<>();
     }
 
@@ -15,6 +17,8 @@ public class SettingsDtos {
         public Map<String, Object> genesys;
         public Map<String, Object> statServer;
         public Map<String, Object> oxe;
+        public Map<String, Object> recsee;
+        public Map<String, Object> stt;
         public Map<String, Object> ui;
     }
 }

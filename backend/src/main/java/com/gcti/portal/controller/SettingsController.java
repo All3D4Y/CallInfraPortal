@@ -4,7 +4,9 @@ import com.gcti.portal.dto.SettingsDtos.PortalSettingsResponse;
 import com.gcti.portal.dto.SettingsDtos.PortalSettingsUpdateRequest;
 import com.gcti.portal.service.OxeSshService;
 import com.gcti.portal.service.RbacAndPrefsService;
+import com.gcti.portal.service.RecseeService;
 import com.gcti.portal.service.SettingsService;
+import com.gcti.portal.service.VoistoreSttService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,11 +19,20 @@ public class SettingsController {
 
     private final SettingsService settingsService;
     private final OxeSshService oxeSshService;
+    private final RecseeService recseeService;
+    private final VoistoreSttService sttService;
     private final RbacAndPrefsService rbac;
 
-    public SettingsController(SettingsService settingsService, OxeSshService oxeSshService, RbacAndPrefsService rbac) {
+    public SettingsController(
+            SettingsService settingsService,
+            OxeSshService oxeSshService,
+            RecseeService recseeService,
+            VoistoreSttService sttService,
+            RbacAndPrefsService rbac) {
         this.settingsService = settingsService;
         this.oxeSshService = oxeSshService;
+        this.recseeService = recseeService;
+        this.sttService = sttService;
         this.rbac = rbac;
     }
 
@@ -30,6 +41,8 @@ public class SettingsController {
         rbac.requirePermission("admin.infra");
         PortalSettingsResponse resp = settingsService.getAllSettings();
         oxeSshService.enrichOxeSettingsView(resp.oxe);
+        recseeService.enrichSettingsView(resp.recsee);
+        sttService.enrichSettingsView(resp.stt);
         return resp;
     }
 
@@ -39,8 +52,16 @@ public class SettingsController {
         if (req != null && req.oxe != null) {
             oxeSshService.saveSecretsFromSettingsMap(req.oxe);
         }
+        if (req != null && req.recsee != null) {
+            recseeService.saveSecretsFromSettingsMap(req.recsee);
+        }
+        if (req != null && req.stt != null) {
+            sttService.saveSecretsFromSettingsMap(req.stt);
+        }
         PortalSettingsResponse resp = settingsService.updateSettings(req);
         oxeSshService.enrichOxeSettingsView(resp.oxe);
+        recseeService.enrichSettingsView(resp.recsee);
+        sttService.enrichSettingsView(resp.stt);
         return resp;
     }
 }
