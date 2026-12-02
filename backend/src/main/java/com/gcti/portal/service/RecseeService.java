@@ -22,6 +22,7 @@ import com.gcti.portal.service.MediaHttpSupport.SessionClient;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -523,48 +524,86 @@ public class RecseeService {
                 return null;
             }
 
-            List<String> chList = new ArrayList<>();
-            List<String> sysList = new ArrayList<>();
+            Map<String, List<RecseeChannelDto>> bySystem = new LinkedHashMap<>();
             for (RecseeChannelDto ch : uniqueDeletes.values()) {
-                chList.add(ch.chNum);
-                // Recsee channel_manage.js sends sysName (REC_003 / REC_003_dual)
-                sysList.add(!ch.sysName.isEmpty() ? ch.sysName : ch.sysCode);
+                // Recsee channel_manage.js sends sysName (REC_003 / REC_003_dual); group per system
+                // so multi-system dual pairs with identical chNum (e.g. CH#86 on A005+B005) never mix in one batch.
+                String sysKey = !ch.sysName.isEmpty() ? ch.sysName : ch.sysCode;
+                bySystem.computeIfAbsent(sysKey, k -> new ArrayList<>()).add(ch);
             }
 
-            try {
-                callChannelDeleteBatch(client, chList, sysList);
-                for (RecseeChannelDto ch : uniqueDeletes.values()) {
-                    MediaBatchResultItem ok = new MediaBatchResultItem();
-                    ok.target = ch.extNum;
-                    ok.subTarget = ch.sysName + " CH#" + ch.chNum;
-                    ok.status = "DELETED";
-                    ok.detail = "IP=" + ch.chIp;
-                    resp.results.add(ok);
-                    resp.successCount++;
-                    resp.logs.add("  [삭제 완료] 내선 " + ch.extNum + " (" + ok.subTarget + ", IP=" + ch.chIp + ")");
-                    auditService.recordSimple("DELETE", "Recsee", "Channel", ch.extNum, "", ch.sysName,
-                            "CH#" + ch.chNum + ", IP=" + ch.chIp);
+            for (Map.Entry<String, List<RecseeChannelDto>> entry : bySystem.entrySet()) {
+                String sysKey = entry.getKey();
+                List<RecseeChannelDto> group = entry.getValue();
+                List<String> chList = new ArrayList<>();
+                List<String> sysList = new ArrayList<>();
+                for (RecseeChannelDto ch : group) {
+                    chList.add(ch.chNum);
+                    sysList.add(sysKey);
                 }
-            } catch (Exception ex) {
-                resp.ok = false;
-                for (RecseeChannelDto ch : uniqueDeletes.values()) {
-                    MediaBatchResultItem fail = new MediaBatchResultItem();
-                    fail.target = ch.extNum;
-                    fail.subTarget = ch.sysName + " CH#" + ch.chNum;
-                    fail.status = "FAILED";
-                    fail.detail = ex.getMessage();
-                    resp.results.add(fail);
-                    resp.failedCount++;
+
+                try {
+                    callChannelDeleteBatch(client, chList, sysList);
+                    for (RecseeChannelDto ch : group) {
+                        recordChannelDeleted(resp, ch);
+                    }
+                } catch (Exception ex) {
+                    // Verify live channel_list.xml: Recsee occasionally returns "delete fail" even after DB removal.
+                    List<RecseeChannelDto> afterChannels = null;
+                    try {
+                        afterChannels = loadChannels(client, codeByName);
+                    } catch (Exception ignored) {
+                    }
+                    Set<String> stillPresentKeys = new HashSet<>();
+                    if (afterChannels != null) {
+                        for (RecseeChannelDto alive : afterChannels) {
+                            String aSys = !alive.sysName.isEmpty() ? alive.sysName : alive.sysCode;
+                            stillPresentKeys.add(aSys.toLowerCase(Locale.ROOT) + "|" + alive.chNum);
+                        }
+                    }
+
+                    boolean groupHadRealFailure = false;
+                    for (RecseeChannelDto ch : group) {
+                        String key = sysKey.toLowerCase(Locale.ROOT) + "|" + ch.chNum;
+                        if (afterChannels != null && !stillPresentKeys.contains(key)) {
+                            recordChannelDeleted(resp, ch);
+                        } else {
+                            groupHadRealFailure = true;
+                            MediaBatchResultItem fail = new MediaBatchResultItem();
+                            fail.target = ch.extNum;
+                            fail.subTarget = ch.sysName + " CH#" + ch.chNum;
+                            fail.status = "FAILED";
+                            fail.detail = ex.getMessage();
+                            resp.results.add(fail);
+                            resp.failedCount++;
+                        }
+                    }
+                    if (groupHadRealFailure) {
+                        resp.ok = false;
+                        resp.logs.add("  [삭제 실패] " + ex.getMessage());
+                        auditService.recordSimple("ERROR", "Recsee", "ChannelDelete", String.join(",", chList), "",
+                                sysKey, ex.getMessage());
+                    }
                 }
-                resp.logs.add("  [삭제 실패] " + ex.getMessage());
-                auditService.recordSimple("ERROR", "Recsee", "ChannelDelete", String.join(",", chList), "",
-                        String.join(",", sysList), ex.getMessage());
             }
             return null;
         });
 
         resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
         return resp;
+    }
+
+    private void recordChannelDeleted(MediaBatchActionResponse resp, RecseeChannelDto ch) {
+        MediaBatchResultItem ok = new MediaBatchResultItem();
+        ok.target = ch.extNum;
+        ok.subTarget = ch.sysName + " CH#" + ch.chNum;
+        ok.status = "DELETED";
+        ok.detail = "IP=" + ch.chIp;
+        resp.results.add(ok);
+        resp.successCount++;
+        resp.logs.add("  [삭제 완료] 내선 " + ch.extNum + " (" + ok.subTarget + ", IP=" + ch.chIp + ")");
+        auditService.recordSimple("DELETE", "Recsee", "Channel", ch.extNum, "", ch.sysName,
+                "CH#" + ch.chNum + ", IP=" + ch.chIp);
     }
 
     public List<RecseeChannelDto> findChannelsByExts(CollectionWrapper exts) {
@@ -903,9 +942,10 @@ public class RecseeService {
                 }
                 String resText = json.path("result").asText("");
                 String dataMsg = json.path("resData").path("msg").asText("");
+                boolean explicitNonWorkingMsg = !dataMsg.isEmpty() && !"server is working".equalsIgnoreCase(dataMsg);
                 boolean serverBusy = "server is working".equalsIgnoreCase(dataMsg)
                         || "server is working".equalsIgnoreCase(resText)
-                        || ("0".equals(resText) && attempt <= 5);
+                        || (!explicitNonWorkingMsg && "0".equals(resText) && attempt <= 5);
                 if (serverBusy && attempt < 10) {
                     sleepQuiet(1800L + (attempt * 300L));
                     continue;

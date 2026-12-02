@@ -161,6 +161,7 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     oxe: true,
   });
   const [delConfirmOpen, setDelConfirmOpen] = useState(false);
+  const [delConfirmText, setDelConfirmText] = useState('');
   const [delExecuting, setDelExecuting] = useState(false);
   const [layerStatuses, setLayerStatuses] = useState<{ 3: LayerExecStatus; 2: LayerExecStatus; 1: LayerExecStatus }>({
     3: 'idle',
@@ -651,8 +652,9 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   };
 
   const handleExecuteDelete = async () => {
-    if (!delScan) return;
+    if (!delScan || delConfirmText.trim() !== '삭제한다') return;
     setDelConfirmOpen(false);
+    setDelConfirmText('');
     setDelExecuting(true);
     setLayerStatuses({ 3: 'idle', 2: 'idle', 1: 'idle' });
     setLayerErrors({});
@@ -1858,7 +1860,10 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                           type="button"
                           className="btn danger unified-cta-btn"
                           disabled={delExecuting || delSelectedCount === 0}
-                          onClick={() => setDelConfirmOpen(true)}
+                          onClick={() => {
+                            setDelConfirmText('');
+                            setDelConfirmOpen(true);
+                          }}
                         >
                           {delExecuting ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
                           {delExecuting ? '단계별 통합 삭제 진행 중...' : '선택 항목 통합 삭제 실행'}
@@ -1873,19 +1878,40 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Confirmation Modal for Reverse Delete */}
+      {/* Confirmation Modal for Reverse Delete ('삭제한다') */}
       {delConfirmOpen && delScan && (
-        <div className="modal-backdrop" onClick={() => !delExecuting && setDelConfirmOpen(false)}>
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!delExecuting) {
+              setDelConfirmOpen(false);
+              setDelConfirmText('');
+            }
+          }}
+        >
           <div className="modal-card" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <span style={{ fontWeight: 700, color: 'var(--err)' }}>통합 역순(3→2→1) 삭제 최종 확인</span>
-              <button type="button" className="btn xs" disabled={delExecuting} onClick={() => setDelConfirmOpen(false)}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--err-fg)' }}>
+                <AlertTriangle size={17} />
+                <span style={{ fontWeight: 700 }}>통합 역순(3→2→1) 삭제 최종 확인</span>
+              </div>
+              <button
+                type="button"
+                className="btn xs"
+                disabled={delExecuting}
+                onClick={() => {
+                  setDelConfirmOpen(false);
+                  setDelConfirmText('');
+                }}
+              >
                 <X size={12} />
               </button>
             </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-              <p style={{ margin: 0 }}>아래 순서대로 선택된 자원을 영구 삭제합니다. 상위 단계 실패 시 하위 단계 삭제는 자동으로 중단됩니다.</p>
-              <ul style={{ margin: '4px 0', paddingLeft: 18 }}>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+              <div className="prov-error-banner">
+                <strong>주의:</strong> 아래 순서대로 선택된 자원을 영구 삭제합니다. 상위 단계 실패 시 하위 단계 삭제는 자동으로 중단됩니다.
+              </div>
+              <ul style={{ margin: '2px 0', paddingLeft: 18 }}>
                 <li><strong>3단계 녹취·STT:</strong> Recsee {selRecKeys.size}건, STT 채널 {selSttChExts.size}건, STT 계정 {selSttAccNums.size}명</li>
                 <li><strong>2단계 Person:</strong> Genesys Person {selPersonKeys.size}명 (AP 연동 추후)</li>
                 <li>
@@ -1893,10 +1919,42 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                   {delConfigFlags.oxe && delScan.oxeSshEnabled ? `, OXE(${delScan.oxeItems.filter((o) => o.exists).length})` : ''}
                 </li>
               </ul>
+              <div>
+                <label className="field-label" style={{ color: 'var(--err-fg)' }}>
+                  확인을 위해 아래 입력창에 <strong>삭제한다</strong> 를 입력하세요.
+                </label>
+                <input
+                  className="input"
+                  value={delConfirmText}
+                  onChange={(e) => setDelConfirmText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && delConfirmText.trim() === '삭제한다' && !delExecuting) {
+                      handleExecuteDelete();
+                    }
+                  }}
+                  placeholder="삭제한다"
+                  autoFocus
+                />
+              </div>
             </div>
             <div className="modal-footer">
-              <button type="button" className="btn sm" disabled={delExecuting} onClick={() => setDelConfirmOpen(false)}>취소</button>
-              <button type="button" className="btn sm danger" disabled={delExecuting} onClick={handleExecuteDelete}>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={delExecuting}
+                onClick={() => {
+                  setDelConfirmOpen(false);
+                  setDelConfirmText('');
+                }}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="btn sm danger"
+                disabled={delExecuting || delConfirmText.trim() !== '삭제한다'}
+                onClick={handleExecuteDelete}
+              >
                 {delExecuting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />} 확인 및 역순 삭제 시작
               </button>
             </div>
