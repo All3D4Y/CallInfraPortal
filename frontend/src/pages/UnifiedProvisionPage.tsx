@@ -25,7 +25,6 @@ import {
   BatchActionResponse,
   CustomerDto,
   MediaBatchActionResponse,
-  OxeCheckResponse,
   OxeExecuteResponse,
   OxeSshStatusResponse,
   PersonCreateSummary,
@@ -57,6 +56,25 @@ interface Step3RowItem {
   userName: string;
 }
 
+const BIG_CTA_STYLE: React.CSSProperties = {
+  height: 42,
+  minWidth: 270,
+  padding: '0 28px',
+  fontSize: 13.5,
+  fontWeight: 700,
+  borderRadius: 11,
+};
+
+function parseSeqStartAndPad(raw: string): { startNum: number; pad: number } {
+  const s = raw.trim();
+  if (!/^\d+$/.test(s)) return { startNum: 1, pad: 3 };
+  const parsed = parseInt(s, 10);
+  const startNum = Number.isNaN(parsed) ? 1 : parsed;
+  const explicitZeroPad = s.length > 1 && s.startsWith('0');
+  const pad = explicitZeroPad ? s.length : Math.max(3, s.length);
+  return { startNum, pad };
+}
+
 export const UnifiedProvisionPage: React.FC<Props> = ({
   customers,
   canProvisionWrite = false,
@@ -83,11 +101,8 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   const [voipStartIp, setVoipStartIp] = useState('');
   const [presetIdx, setPresetIdx] = useState(0);
   const [oxeSshStatus, setOxeSshStatus] = useState<OxeSshStatusResponse | null>(null);
-  const [step1Checking, setStep1Checking] = useState(false);
-  const [step1OxeCheck, setStep1OxeCheck] = useState<OxeCheckResponse | null>(null);
-  const [step1CmCheckDone, setStep1CmCheckDone] = useState(false);
-  const [step1CmFindCount, setStep1CmFindCount] = useState<number | null>(null);
   const [step1Executing, setStep1Executing] = useState(false);
+  const [step1ErrorMsg, setStep1ErrorMsg] = useState('');
   const [step1CmRes, setStep1CmRes] = useState<BatchActionResponse | null>(null);
   const [step1OxeRes, setStep1OxeRes] = useState<OxeExecuteResponse | null>(null);
   const [step1ManualScript, setStep1ManualScript] = useState('');
@@ -96,13 +111,13 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   const [personInputMode, setPersonInputMode] = useState<'rule' | 'paste'>('rule');
   const [empPrefix, setEmpPrefix] = useState('');
   const [empStart, setEmpStart] = useState('1');
-  const [empPad, setEmpPad] = useState('3');
   const [userPrefix, setUserPrefix] = useState('');
   const [userStart, setUserStart] = useState('1');
-  const [userPad, setUserPad] = useState('3');
   const [lastNameFixed, setLastNameFixed] = useState('');
+  const [step2RuleCount, setStep2RuleCount] = useState('1');
   const [personPasteRaw, setPersonPasteRaw] = useState('');
   const [step2Busy, setStep2Busy] = useState(false);
+  const [step2ErrorMsg, setStep2ErrorMsg] = useState('');
   const [step2Res, setStep2Res] = useState<PersonCreateSummary | null>(null);
 
   // Step 3 inputs (Recsee + STT)
@@ -152,16 +167,26 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   useEffect(() => {
     if (custObj) {
       setLastNameFixed(custObj.name);
-      setPresetIdx(0);
+      const validIdx = (custObj.oxePresets || []).findIndex(
+        (p) => /^\d+$/.test((p.entityNo || '').trim()) && /^\d+$/.test((p.agentPg || '').trim())
+      );
+      setPresetIdx(validIdx >= 0 ? validIdx : 0);
     }
   }, [custObj]);
 
   const dnExpanded = useMemo(() => expandNumberSpec(dnSpec), [dnSpec]);
   const ctiExpanded = useMemo(() => expandNumberSpec(ctiSpec), [ctiSpec]);
+  const step1HasAnyInput = Boolean(dnSpec.trim() || ctiSpec.trim() || voipStartIp.trim());
   const step1Ready =
     dnExpanded.errors.length === 0 &&
     ctiExpanded.errors.length === 0 &&
     (dnExpanded.numbers.length > 0 || ctiExpanded.numbers.length > 0);
+
+  const step1CarryCount = Math.max(ctiExpanded.numbers.length, dnExpanded.numbers.length);
+  const step2HasAnyInput =
+    personInputMode === 'paste'
+      ? Boolean(personPasteRaw.trim())
+      : Boolean(empPrefix.trim() || userPrefix.trim());
 
   const step2PersonItems = useMemo(() => {
     if (personInputMode === 'paste') {
@@ -185,12 +210,11 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
         };
       });
     }
-    const count = Math.max(ctiExpanded.numbers.length, dnExpanded.numbers.length);
+    const manualCount = Math.min(500, Math.max(0, parseInt(step2RuleCount, 10) || 0));
+    const count = step1CarryCount > 0 ? step1CarryCount : manualCount;
     if (count === 0 || (!empPrefix.trim() && !userPrefix.trim())) return [];
-    const eStart = Number(empStart) || 1;
-    const ePad = Math.max(1, Number(empPad) || 1);
-    const uStart = Number(userStart) || 1;
-    const uPad = Math.max(1, Number(userPad) || 1);
+    const { startNum: eStart, pad: ePad } = parseSeqStartAndPad(empStart);
+    const { startNum: uStart, pad: uPad } = parseSeqStartAndPad(userStart);
     const out = [];
     for (let i = 0; i < count; i++) {
       const eNum = String(eStart + i).padStart(ePad, '0');
@@ -212,14 +236,13 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     personPasteRaw,
     empPrefix,
     empStart,
-    empPad,
     userPrefix,
     userStart,
-    userPad,
     lastNameFixed,
+    step2RuleCount,
+    step1CarryCount,
     selectedCustomer,
     ctiExpanded.numbers,
-    dnExpanded.numbers,
   ]);
 
   const loadMediaForStep3 = useCallback(async () => {
@@ -285,14 +308,32 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     }
   };
 
-  // ==================== Step 1 Handlers ====================
-  const handleStep1Check = async () => {
-    if (!selectedCustomer || !step1Ready) return;
-    setStep1Checking(true);
-    setStep1OxeCheck(null);
-    setStep1CmCheckDone(false);
+  // ==================== Step 1 Handlers (Auto pre-check -> Stop on dup -> Create) ====================
+  const handleStep1Create = async () => {
+    if (!canProvisionWrite || !selectedCustomer || !step1Ready) return;
+    const preset = custObj?.oxePresets?.[presetIdx];
+    const hasCti = ctiExpanded.numbers.length > 0;
+    const presetValid =
+      Boolean(preset) &&
+      (!hasCti || (/^\d+$/.test((preset?.entityNo || '').trim()) && /^\d+$/.test((preset?.agentPg || '').trim())));
+
+    setStep1ErrorMsg('');
+    setStep1CmRes(null);
+    setStep1OxeRes(null);
+    setStep1ManualScript('');
+
+    if (custObj?.oxePresets?.length && !presetValid) {
+      const msg =
+        '선택한 OXE 프리셋에 Entity NO 또는 Agent PG 값이 누락되어 생성할 수 없습니다. 우측 상단 프리셋에서 Entity가 있는 항목을 선택하세요.';
+      setStep1ErrorMsg(msg);
+      notify(msg, 'err');
+      return;
+    }
+
+    setStep1Executing(true);
     try {
-      const [cmRes, oxeRes] = await Promise.all([
+      // 1) Automatic duplicate pre-check (Genesys Config + OXE Live PBX)
+      const [cmCheck, oxeCheck] = await Promise.all([
         api.checkBatch({
           customerName: selectedCustomer,
           dnSpec: dnSpec.trim(),
@@ -310,27 +351,32 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
             })
           : Promise.resolve(null),
       ]);
-      const hits = (cmRes.findResults || []).filter((f) => f.count > 0).length;
-      setStep1CmFindCount(hits);
-      setStep1CmCheckDone(true);
-      if (oxeRes) setStep1OxeCheck(oxeRes);
-      if (hits === 0) notify('Config 중복 없음 (등록 가능)', 'ok');
-      else notify(`Genesys Config에 이미 존재하는 항목 ${hits}건 발견`, 'warn');
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setStep1Checking(false);
-    }
-  };
 
-  const handleStep1Create = async () => {
-    if (!canProvisionWrite || !selectedCustomer || !step1Ready) return;
-    const preset = custObj?.oxePresets?.[presetIdx];
-    setStep1Executing(true);
-    setStep1CmRes(null);
-    setStep1OxeRes(null);
-    setStep1ManualScript('');
-    try {
+      const cmDups = (cmCheck.findResults || []).filter((f) => f.count > 0);
+      const oxeDups = oxeCheck?.ok ? (oxeCheck.items || []).filter((i) => i.exists) : [];
+
+      if (oxeCheck && !oxeCheck.ok) {
+        const msg = `OXE 사전 중복 확인 실패로 생성을 중단했습니다: ${oxeCheck.error || '알 수 없는 오류'}`;
+        setStep1ErrorMsg(msg);
+        notify(msg, 'err');
+        return;
+      }
+
+      if (cmDups.length > 0 || oxeDups.length > 0) {
+        const parts: string[] = [];
+        if (cmDups.length > 0) {
+          parts.push(`Genesys Config 중복 ${cmDups.length}건 (${cmDups.slice(0, 6).map((d) => `${d.category}:${d.name}`).join(', ')})`);
+        }
+        if (oxeDups.length > 0) {
+          parts.push(`OXE 교환기 사용중 ${oxeDups.length}건 (${oxeDups.slice(0, 6).map((d) => `${d.number}${d.customerName ? `[${d.customerName}]` : ''}`).join(', ')})`);
+        }
+        const msg = `중복 검출로 생성을 중단했습니다 — ${parts.join(' / ')}`;
+        setStep1ErrorMsg(msg);
+        notify(msg, 'err');
+        return;
+      }
+
+      // 2) Execute Config + OXE creation
       const cmRes = await api.createBatch({
         customerName: selectedCustomer,
         dnSpec: dnSpec.trim(),
@@ -343,6 +389,7 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
       });
       setStep1CmRes(cmRes);
 
+      let oxeFailed = false;
       if (preset && (dnExpanded.numbers.length > 0 || ctiExpanded.numbers.length > 0)) {
         if (oxeSshStatus?.sshEnabled && oxeSshStatus?.sshConfigured) {
           const oxeRes = await api.executeOxePbx({
@@ -354,7 +401,12 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
             agentPg: preset.agentPg,
           });
           setStep1OxeRes(oxeRes);
-          if (!oxeRes.ok && oxeRes.script) setStep1ManualScript(oxeRes.script);
+          if (!oxeRes.ok) {
+            oxeFailed = true;
+            if (oxeRes.script) setStep1ManualScript(oxeRes.script);
+            setStep1ErrorMsg(`Genesys Config는 생성되었으나 OXE 교환기 생성이 실패했습니다: ${oxeRes.message}`);
+            notify(`OXE 교환기 생성 실패: ${oxeRes.message}`, 'err');
+          }
         } else {
           const scriptRes = await api.generateOxe({
             mode: 'create',
@@ -371,34 +423,48 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
           setStep1ManualScript(scriptRes.script || '');
         }
       }
-      notify(`1단계 Config 생성 완료: ${cmRes.createdCount}건`, 'ok');
+      if (!oxeFailed) {
+        if (!cmRes.ok || cmRes.failedCount > 0) {
+          setStep1ErrorMsg(`Config 생성 중 일부 실패: 실패 ${cmRes.failedCount}건`);
+          notify(`1단계 Config 일부 실패 (${cmRes.failedCount}건)`, 'warn');
+        } else {
+          notify(`1단계 Config · OXE 생성 완료 (Config ${cmRes.createdCount}건)`, 'ok');
+        }
+      }
     } catch (e: any) {
+      setStep1ErrorMsg(e.message);
       notify(e.message, 'err');
     } finally {
       setStep1Executing(false);
     }
   };
 
-  // ==================== Step 2 Handlers ====================
+  // ==================== Step 2 Handlers (Auto dup check -> Stop on dup -> Create) ====================
   const handleStep2Create = async () => {
     if (!canPersonManage || !selectedCustomer || step2PersonItems.length === 0) return;
     setStep2Busy(true);
+    setStep2ErrorMsg('');
     setStep2Res(null);
     try {
       const check = await api.checkPersons(selectedCustomer, step2PersonItems);
-      if ((check.dupEmpIds?.length || 0) > 0 || (check.dupUserNames?.length || 0) > 0) {
-        notify(
-          `중복 발견 (EmpID: ${check.dupEmpIds.join(', ') || '-'} / UserID: ${check.dupUserNames.join(', ') || '-'}) — 중복 건은 건너뛰고 진행합니다.`,
-          'warn'
-        );
+      const dupEmp = check.dupEmpIds || [];
+      const dupUser = check.dupUserNames || [];
+      if (dupEmp.length > 0 || dupUser.length > 0) {
+        const msg = `중복 검출로 생성을 중단했습니다 — EmpID: ${dupEmp.join(', ') || '없음'} / UserID: ${dupUser.join(', ') || '없음'}`;
+        setStep2ErrorMsg(msg);
+        notify(msg, 'err');
+        return;
       }
       const res = await api.createPersons(selectedCustomer, true, true, step2PersonItems);
       setStep2Res(res);
-      notify(
-        `2단계 Person 생성 완료: ${res.createdItems.length}명 / 건너뜀 ${res.skipped.length} / 실패 ${res.failed.length}`,
-        res.failed.length === 0 ? 'ok' : 'warn'
-      );
+      if (res.failed.length > 0) {
+        setStep2ErrorMsg(`일부 Person 생성 실패: ${res.failed.slice(0, 5).map((f) => `${f.userName}(${f.reason})`).join(', ')}`);
+        notify(`2단계 Person 일부 실패: ${res.failed.length}건`, 'warn');
+      } else {
+        notify(`2단계 Person 생성 완료: ${res.createdItems.length}명`, 'ok');
+      }
     } catch (e: any) {
+      setStep2ErrorMsg(e.message);
       notify(e.message, 'err');
     } finally {
       setStep2Busy(false);
@@ -573,8 +639,19 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
     }
   };
 
-  const step1Done = Boolean(step1CmRes?.ok);
-  const step2Done = Boolean(step2Res && step2Res.createdItems.length > 0);
+  const selectedPreset = custObj?.oxePresets?.[presetIdx];
+  const step1ExpectedOxe = Boolean(
+    selectedPreset &&
+      (dnExpanded.numbers.length > 0 || ctiExpanded.numbers.length > 0) &&
+      oxeSshStatus?.sshEnabled &&
+      oxeSshStatus?.sshConfigured
+  );
+  const step1Done = Boolean(
+    step1CmRes?.ok &&
+      step1CmRes.failedCount === 0 &&
+      (!step1ExpectedOxe || Boolean(step1OxeRes?.ok))
+  );
+  const step2Done = Boolean(step2Res && step2Res.failed.length === 0 && step2Res.createdItems.length > 0);
   const step3Done = Boolean(step3RecRes || step3SttChRes || step3SttAccRes);
 
   const renderCarryOverBar = () => {
@@ -725,9 +802,15 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                       {custObj && custObj.oxePresets?.length > 0 && (
                         <select
                           className="select sm"
-                          style={{ width: 230 }}
+                          style={{ width: 250 }}
                           value={presetIdx}
-                          onChange={(e) => setPresetIdx(Number(e.target.value))}
+                          onChange={(e) => {
+                            setPresetIdx(Number(e.target.value));
+                            setStep1CmRes(null);
+                            setStep1OxeRes(null);
+                            setStep1ErrorMsg('');
+                            setStep1ManualScript('');
+                          }}
                         >
                           {custObj.oxePresets.map((p, idx) => (
                             <option key={idx} value={idx}>
@@ -741,15 +824,47 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                     <div className="infra-fields-3">
                       <div>
                         <label className="field-label">내선번호 (3XXXX, 예: 35018~35020)</label>
-                        <input className="input mono" value={dnSpec} onChange={(e) => setDnSpec(e.target.value)} placeholder="35018~35020" />
+                        <input
+                          className="input mono"
+                          value={dnSpec}
+                          onChange={(e) => {
+                            setDnSpec(e.target.value);
+                            setStep1CmRes(null);
+                            setStep1OxeRes(null);
+                            setStep1ErrorMsg('');
+                            setStep1ManualScript('');
+                          }}
+                          placeholder="35018~35020"
+                        />
                       </div>
                       <div>
                         <label className="field-label">CTI ID (7XXXX, 예: 75018~75020)</label>
-                        <input className="input mono" value={ctiSpec} onChange={(e) => setCtiSpec(e.target.value)} placeholder="75018~75020" />
+                        <input
+                          className="input mono"
+                          value={ctiSpec}
+                          onChange={(e) => {
+                            setCtiSpec(e.target.value);
+                            setStep1CmRes(null);
+                            setStep1OxeRes(null);
+                            setStep1ErrorMsg('');
+                            setStep1ManualScript('');
+                          }}
+                          placeholder="75018~75020"
+                        />
                       </div>
                       <div>
                         <label className="field-label">시작 VOIP IP (3단계 자동 전달)</label>
-                        <input className="input mono" value={voipStartIp} onChange={(e) => setVoipStartIp(e.target.value)} placeholder="10.62.146.148" />
+                        <input
+                          className="input mono"
+                          value={voipStartIp}
+                          onChange={(e) => {
+                            setVoipStartIp(e.target.value);
+                            setStep1CmRes(null);
+                            setStep1OxeRes(null);
+                            setStep1ErrorMsg('');
+                          }}
+                          placeholder="10.62.146.148"
+                        />
                       </div>
                     </div>
 
@@ -761,62 +876,44 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                       </div>
                     )}
 
-                    {/* Progressive Disclosure: reveal summary & buttons once valid numbers entered */}
+                    {ctiExpanded.numbers.length > 0 &&
+                      selectedPreset &&
+                      (!/^\d+$/.test((selectedPreset.entityNo || '').trim()) ||
+                        !/^\d+$/.test((selectedPreset.agentPg || '').trim())) && (
+                        <div className="prov-error-banner">
+                          선택한 OXE 프리셋({selectedPreset.label})에 Entity NO 또는 Agent PG 값이 비어 있어 OXE 생성을 실행할 수 없습니다. 우측 상단에서 다른 프리셋을 선택하세요.
+                        </div>
+                      )}
+
                     {step1Ready && (
-                      <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          {dnExpanded.numbers.length > 0 && (
-                            <span className="pill ok">내선 <strong>{dnExpanded.numbers.length}건</strong></span>
-                          )}
-                          {ctiExpanded.numbers.length > 0 && (
-                            <span className="pill oxe">CTI ID <strong>{ctiExpanded.numbers.length}건</strong></span>
-                          )}
-                          {voipStartIp.trim() && isValidIpv4(voipStartIp.trim()) && (
-                            <span className="pill neutral">VOIP 시작 {voipStartIp.trim()}</span>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                          <div style={{ display: 'flex', gap: 8 }}>
-                            <button type="button" className="btn sm" disabled={step1Checking} onClick={handleStep1Check}>
-                              {step1Checking ? <Loader2 size={12} className="spin" /> : <Search size={12} />} 사전 중복 확인
-                            </button>
-                            {canProvisionWrite && (
-                              <button type="button" className="btn sm primary" disabled={step1Executing} onClick={handleStep1Create}>
-                                {step1Executing ? <Loader2 size={12} className="spin" /> : <Play size={12} />} Config · OXE 생성
-                              </button>
-                            )}
-                          </div>
-                          <button type="button" className="btn sm primary" onClick={() => enterStep(2)}>
-                            다음: Step 2 (상담사) <ArrowRight size={13} />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {!step1Ready && (
-                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                        <button type="button" className="btn sm" onClick={() => enterStep(2)}>
-                          번호 이미 있음 · Step 2로 건너뛰기 <ArrowRight size={13} />
-                        </button>
-                      </div>
-                    )}
-
-                    {step1CmCheckDone && (
-                      <div style={{ fontSize: 12, padding: 8, borderRadius: 6, background: 'var(--surface-alt)' }}>
-                        Genesys Config 중복: <strong>{step1CmFindCount}</strong>건
-                        {step1OxeCheck && (
-                          <> · OXE 기존 존재: <strong>{step1OxeCheck.items.filter((i) => i.exists).length}</strong>건 ({step1OxeCheck.nodeLabel})</>
+                      <div className="prov-input-ready-reveal" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexDirection: 'row' }}>
+                        {dnExpanded.numbers.length > 0 && (
+                          <span className="pill ok">내선 <strong>{dnExpanded.numbers.length}건</strong></span>
                         )}
+                        {ctiExpanded.numbers.length > 0 && (
+                          <span className="pill oxe">CTI ID <strong>{ctiExpanded.numbers.length}건</strong></span>
+                        )}
+                        {voipStartIp.trim() && isValidIpv4(voipStartIp.trim()) && (
+                          <span className="pill neutral">VOIP 시작 {voipStartIp.trim()}</span>
+                        )}
+                        <span className="pill neutral">생성 시 Config · OXE 중복 자동 검증</span>
+                      </div>
+                    )}
+
+                    {step1ErrorMsg && (
+                      <div className="prov-error-banner">
+                        {step1ErrorMsg}
                       </div>
                     )}
 
                     {step1CmRes && (
-                      <div style={{ fontSize: 12, padding: 10, borderRadius: 6, background: 'var(--surface-alt)' }}>
-                        <div>Config 생성: 성공 {step1CmRes.createdCount} · 건너뜀 {step1CmRes.skippedCount} · 실패 {step1CmRes.failedCount}</div>
+                      <div style={{ fontSize: 12, padding: 10, borderRadius: 8, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
+                        <div>
+                          <strong>Genesys Config:</strong> 성공 {step1CmRes.createdCount} · 건너뜀 {step1CmRes.skippedCount} · 실패 {step1CmRes.failedCount}
+                        </div>
                         {step1OxeRes && (
                           <div style={{ marginTop: 4 }}>
-                            OXE 실행({step1OxeRes.nodeLabel}): {step1OxeRes.ok ? '성공' : '수동/확인필요'} — {step1OxeRes.message}
+                            <strong>OXE 교환기({step1OxeRes.nodeLabel}):</strong> {step1OxeRes.ok ? '생성 완료' : '오류/확인필요'} — {step1OxeRes.message}
                           </div>
                         )}
                       </div>
@@ -842,6 +939,40 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                         </pre>
                       </div>
                     )}
+
+                    {/* Centered single primary CTA: Skip -> Create -> Next Step */}
+                    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 6 }}>
+                      {step1Done ? (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={BIG_CTA_STYLE}
+                          onClick={() => enterStep(2)}
+                        >
+                          다음: Step 2 (상담사 · AP)로 이동 <ArrowRight size={15} />
+                        </button>
+                      ) : step1HasAnyInput ? (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={BIG_CTA_STYLE}
+                          disabled={!canProvisionWrite || step1Executing || !step1Ready}
+                          onClick={handleStep1Create}
+                        >
+                          {step1Executing ? <Loader2 size={15} className="spin" /> : <Play size={15} />}
+                          Config · OXE 생성 실행
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={BIG_CTA_STYLE}
+                          onClick={() => enterStep(2)}
+                        >
+                          번호 이미 있음 · Step 2로 건너뛰기 (Skip) <ArrowRight size={15} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -857,7 +988,11 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                         </div>
                         <SegmentedTabs<'rule' | 'paste'>
                           value={personInputMode}
-                          onChange={setPersonInputMode}
+                          onChange={(v) => {
+                            setPersonInputMode(v);
+                            setStep2Res(null);
+                            setStep2ErrorMsg('');
+                          }}
                           items={[
                             { value: 'rule', label: '규칙 생성' },
                             { value: 'paste', label: '엑셀 붙여넣기' },
@@ -866,28 +1001,93 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                       </div>
 
                       {personInputMode === 'rule' ? (
-                        <div className="infra-fields-4">
-                          <div>
-                            <label className="field-label">Employee ID 접두어</label>
-                            <input className="input mono" value={empPrefix} onChange={(e) => setEmpPrefix(e.target.value)} placeholder="예: 20260" />
-                          </div>
-                          <div>
-                            <label className="field-label">시작번호 / 자릿수</label>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <input className="input mono" value={empStart} onChange={(e) => setEmpStart(e.target.value)} placeholder="1" />
-                              <input className="input mono" style={{ width: 64 }} value={empPad} onChange={(e) => setEmpPad(e.target.value)} placeholder="3" />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <div className="infra-fields-3">
+                            <div>
+                              <label className="field-label">Employee ID 접두어</label>
+                              <input
+                                className="input mono"
+                                value={empPrefix}
+                                onChange={(e) => {
+                                  setEmpPrefix(e.target.value);
+                                  setStep2Res(null);
+                                  setStep2ErrorMsg('');
+                                }}
+                                placeholder="예: 20260 또는 sequence"
+                              />
+                            </div>
+                            <div>
+                              <label className="field-label">Employee ID 시작번호 (기본 3자리: 1 → 001)</label>
+                              <input
+                                className="input mono"
+                                value={empStart}
+                                onChange={(e) => {
+                                  setEmpStart(e.target.value);
+                                  setStep2Res(null);
+                                  setStep2ErrorMsg('');
+                                }}
+                                placeholder="1 (→001) 또는 01, 0001"
+                              />
+                            </div>
+                            <div>
+                              <label className="field-label">Last Name (센터/소속명)</label>
+                              <input
+                                className="input"
+                                value={lastNameFixed}
+                                onChange={(e) => {
+                                  setLastNameFixed(e.target.value);
+                                  setStep2Res(null);
+                                  setStep2ErrorMsg('');
+                                }}
+                                placeholder={selectedCustomer}
+                              />
                             </div>
                           </div>
-                          <div>
-                            <label className="field-label">User ID (First Name) 접두어</label>
-                            <input className="input mono" value={userPrefix} onChange={(e) => setUserPrefix(e.target.value)} placeholder="예: lbu_ag" />
-                          </div>
-                          <div>
-                            <label className="field-label">시작 / Last Name</label>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <input className="input mono" style={{ width: 70 }} value={userStart} onChange={(e) => setUserStart(e.target.value)} />
-                              <input className="input" value={lastNameFixed} onChange={(e) => setLastNameFixed(e.target.value)} placeholder={selectedCustomer} />
+
+                          <div className={step1CarryCount === 0 ? 'infra-fields-3' : 'infra-summary-grid-2'} style={{ marginBottom: 0 }}>
+                            <div>
+                              <label className="field-label">User ID (First Name) 접두어</label>
+                              <input
+                                className="input mono"
+                                value={userPrefix}
+                                onChange={(e) => {
+                                  setUserPrefix(e.target.value);
+                                  setStep2Res(null);
+                                  setStep2ErrorMsg('');
+                                }}
+                                placeholder="예: lbu_ag 또는 test"
+                              />
                             </div>
+                            <div>
+                              <label className="field-label">User ID 시작번호 (기본 3자리: 1 → 001)</label>
+                              <input
+                                className="input mono"
+                                value={userStart}
+                                onChange={(e) => {
+                                  setUserStart(e.target.value);
+                                  setStep2Res(null);
+                                  setStep2ErrorMsg('');
+                                }}
+                                placeholder="1 (→001) 또는 01, 0001"
+                              />
+                            </div>
+                            {step1CarryCount === 0 && (
+                              <div>
+                                <label className="field-label">생성 인원 수 (Step 1 미입력 시)</label>
+                                <input
+                                  className="input mono"
+                                  type="number"
+                                  min={1}
+                                  max={500}
+                                  value={step2RuleCount}
+                                  onChange={(e) => {
+                                    setStep2RuleCount(e.target.value);
+                                    setStep2Res(null);
+                                    setStep2ErrorMsg('');
+                                  }}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                       ) : (
@@ -897,13 +1097,17 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             className="textarea mono"
                             rows={4}
                             value={personPasteRaw}
-                            onChange={(e) => setPersonPasteRaw(e.target.value)}
-                            placeholder={'20260001\tlbu_ag01\n20260002\tlbu_ag02'}
+                            onChange={(e) => {
+                              setPersonPasteRaw(e.target.value);
+                              setStep2Res(null);
+                              setStep2ErrorMsg('');
+                            }}
+                            placeholder={'20260001\tlbu_ag001\n20260002\tlbu_ag002'}
                           />
                         </div>
                       )}
 
-                      {step2PersonItems.length > 0 ? (
+                      {step2PersonItems.length > 0 && (
                         <div className="prov-input-ready-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                           <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
                             <table className="data-table">
@@ -929,36 +1133,54 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                               </tbody>
                             </table>
                           </div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            {canPersonManage && (
-                              <button
-                                type="button"
-                                className="btn sm primary"
-                                disabled={step2Busy}
-                                onClick={handleStep2Create}
-                              >
-                                {step2Busy ? <Loader2 size={12} className="spin" /> : <Play size={12} />}
-                                Person 일괄 생성 ({step2PersonItems.length}명)
-                              </button>
-                            )}
-                            <button type="button" className="btn sm primary" onClick={() => enterStep(3)}>
-                              다음: Step 3 (녹취 · STT) <ArrowRight size={13} />
-                            </button>
-                          </div>
                         </div>
-                      ) : (
-                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                          <button type="button" className="btn sm" onClick={() => enterStep(3)}>
-                            Step 3 (녹취 · STT)로 이동 <ArrowRight size={13} />
-                          </button>
+                      )}
+
+                      {step2ErrorMsg && (
+                        <div className="prov-error-banner">
+                          {step2ErrorMsg}
                         </div>
                       )}
 
                       {step2Res && (
-                        <div style={{ fontSize: 12, padding: 10, borderRadius: 6, background: 'var(--surface-alt)' }}>
-                          생성: {step2Res.createdItems.length}명 · 건너뜀: {step2Res.skipped.length} · 실패: {step2Res.failed.length}
+                        <div style={{ fontSize: 12, padding: 10, borderRadius: 8, background: 'var(--surface-alt)', border: '1px solid var(--border)' }}>
+                          생성: <strong>{step2Res.createdItems.length}명</strong> · 건너뜀: {step2Res.skipped.length} · 실패: {step2Res.failed.length}
                         </div>
                       )}
+
+                      {/* Centered single primary CTA: Skip -> Create -> Next Step */}
+                      <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 6 }}>
+                        {step2Done ? (
+                          <button
+                            type="button"
+                            className="btn primary"
+                            style={BIG_CTA_STYLE}
+                            onClick={() => enterStep(3)}
+                          >
+                            다음: Step 3 (녹취 · STT)로 이동 <ArrowRight size={15} />
+                          </button>
+                        ) : step2HasAnyInput ? (
+                          <button
+                            type="button"
+                            className="btn primary"
+                            style={BIG_CTA_STYLE}
+                            disabled={!canPersonManage || step2Busy || step2PersonItems.length === 0}
+                            onClick={handleStep2Create}
+                          >
+                            {step2Busy ? <Loader2 size={15} className="spin" /> : <Play size={15} />}
+                            Person 일괄 생성 실행 ({step2PersonItems.length}명)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn"
+                            style={BIG_CTA_STYLE}
+                            onClick={() => enterStep(3)}
+                          >
+                            상담사 등록 건너뛰기 · Step 3로 이동 (Skip) <ArrowRight size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </>
                 )}
@@ -1143,14 +1365,15 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                       )}
 
                       {canMediaWrite && step3Rows.length > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 6 }}>
                           <button
                             type="button"
-                            className="btn sm primary"
+                            className="btn primary"
+                            style={BIG_CTA_STYLE}
                             disabled={step3Busy}
                             onClick={handleStep3Execute}
                           >
-                            {step3Busy ? <Loader2 size={12} className="spin" /> : <Layers size={12} />}
+                            {step3Busy ? <Loader2 size={15} className="spin" /> : <Layers size={15} />}
                             3단계 녹취 · STT 일괄 등록 실행
                           </button>
                         </div>
