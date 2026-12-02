@@ -8416,5 +8416,65 @@ td.is-dirty-cell .input {
   }
 }
 
+/* ==================== Unified Provisioning Step CTA & Reverse-Delete Layer Progress ==================== */
+.unified-cta-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 0 4px;
+}
+
+.btn.unified-cta-btn {
+  height: 44px;
+  min-width: 260px;
+  padding: 0 30px;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-radius: 11px;
+}
+
+.unified-layer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.unified-layer-card.is-running {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.unified-layer-card.is-success {
+  border-color: var(--ok-border);
+  background: color-mix(in srgb, var(--ok-bg) 72%, var(--surface));
+}
+
+.unified-layer-card.is-skipped {
+  border-color: color-mix(in srgb, var(--ok-border) 55%, var(--border));
+  background: color-mix(in srgb, var(--ok-bg) 32%, var(--surface));
+}
+
+.unified-layer-card.is-error {
+  border-color: var(--err-border);
+  background: color-mix(in srgb, var(--err-bg) 78%, var(--surface));
+}
+
+.unified-layer-card.is-halted {
+  opacity: 0.72;
+}
+
+.unified-layer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+
 
 
