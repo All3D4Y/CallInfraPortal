@@ -211,8 +211,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const wizardCenterReady =
     wizardAffReady && (!createCenterScoped || createAssignedCustomers.length > 0);
   const wizardUsernameReady =
-    wizardCenterReady && trimmedUsername.length >= 4 && !isDuplicateUsername;
-  const wizardDisplayNameReady = wizardUsernameReady && createDisplayName.trim().length >= 2;
+    wizardCenterReady && trimmedUsername.length > 0 && !isDuplicateUsername;
+  const wizardDisplayNameReady = wizardUsernameReady && createDisplayName.trim().length > 0;
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -308,12 +308,12 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     const canRenameUname = editModalUser.username !== 'admin' && editModalUser.username !== user?.username;
 
     if (canRenameUname) {
-      if (nextUname.length < 4) return notify('아이디는 최소 4자 이상이어야 합니다.', 'warn');
+      if (nextUname.length === 0) return notify('아이디를 입력하세요.', 'warn');
       if (users.some((x) => x.id !== editModalUser.id && x.username.toLowerCase() === nextUname.toLowerCase())) {
         return notify(`이미 존재하는 아이디입니다: ${nextUname}`, 'warn');
       }
     }
-    if (nextDname.length < 2) return notify('이름은 최소 2자 이상이어야 합니다.', 'warn');
+    if (nextDname.length === 0) return notify('이름을 입력하세요.', 'warn');
     if (!superAcc && !editSubId) return notify('소속을 선택하세요.', 'warn');
     if (!superAcc && editCenterScoped && editAssignedCustomers.length === 0) {
       return notify('이 소속은 담당 센터를 1개 이상 선택해야 합니다.', 'warn');
@@ -961,7 +961,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       <span className={`user-wizard-num ${wizardUsernameReady ? 'is-done' : 'is-active'}`}>
                         {wizardUsernameReady ? <Check size={11} /> : createCenterScoped ? '3' : '2'}
                       </span>
-                      <span className="user-wizard-step-title">아이디 입력 (4자 이상) *</span>
+                      <span className="user-wizard-step-title">아이디 입력 *</span>
                       <span
                         style={{
                           marginLeft: 'auto',
@@ -969,36 +969,36 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           fontWeight: 600,
                           color: isDuplicateUsername
                             ? 'var(--err-fg)'
-                            : trimmedUsername.length >= 4
+                            : trimmedUsername.length > 0
                               ? '#15803d'
                               : 'var(--muted)',
                         }}
                       >
                         {isDuplicateUsername
                           ? '이미 사용 중인 아이디입니다'
-                          : trimmedUsername.length >= 4
+                          : trimmedUsername.length > 0
                             ? '사용 가능 ✓'
-                            : `${trimmedUsername.length}/4자 이상`}
+                            : '아이디를 입력하세요'}
                       </span>
                     </div>
                     <input
                       className="input mono"
                       value={createUsername}
                       onChange={(e) => setCreateUsername(e.target.value)}
-                      placeholder="예: op_kim (영문 · 숫자 4자 이상)"
+                      placeholder="예: op_kim (영문 · 숫자)"
                       autoFocus
                     />
                   </div>
                 )}
 
-                {/* Step 4: Name (min 2 chars) */}
+                {/* Step 4: Name */}
                 {wizardUsernameReady && (
                   <div className="user-wizard-step prov-step-reveal">
                     <div className="user-wizard-step-head">
                       <span className={`user-wizard-num ${wizardDisplayNameReady ? 'is-done' : 'is-active'}`}>
                         {wizardDisplayNameReady ? <Check size={11} /> : createCenterScoped ? '4' : '3'}
                       </span>
-                      <span className="user-wizard-step-title">이름 입력 (2자 이상) *</span>
+                      <span className="user-wizard-step-title">이름 입력 *</span>
                       <span
                         style={{
                           marginLeft: 'auto',
@@ -1007,7 +1007,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           color: wizardDisplayNameReady ? '#15803d' : 'var(--muted)',
                         }}
                       >
-                        {wizardDisplayNameReady ? '입력 완료 ✓' : `${createDisplayName.trim().length}/2자 이상`}
+                        {wizardDisplayNameReady ? '입력 완료 ✓' : '이름을 입력하세요'}
                       </span>
                     </div>
                     <input
@@ -1052,9 +1052,9 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       : !wizardCenterReady
                         ? '2단계: 담당 센터를 지정하세요'
                       : !wizardUsernameReady
-                        ? '아이디를 4자 이상 입력하세요'
+                        ? (isDuplicateUsername ? '이미 사용 중인 아이디입니다' : '아이디를 입력하세요')
                         : !wizardDisplayNameReady
-                          ? '이름을 2자 이상 입력하세요'
+                          ? '이름을 입력하세요'
                           : `${selectedCreateMajor?.name} · ${selectedCreateSub?.name} (${trimmedUsername}) 생성 준비 완료`}
                 </span>
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -1546,13 +1546,13 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div>
-                    <label className="field-label">아이디 (4자 이상) *</label>
+                    <label className="field-label">아이디 *</label>
                     <input
                       className="input mono"
                       value={editUsername}
                       disabled={savingEdit || editModalUser.username === 'admin' || editModalUser.username === user?.username}
                       onChange={(e) => setEditUsername(e.target.value)}
-                      placeholder="영문 · 숫자 4자 이상"
+                      placeholder="영문 · 숫자"
                     />
                     {(editModalUser.username === 'admin' || editModalUser.username === user?.username) && (
                       <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
@@ -1564,7 +1564,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   </div>
 
                   <div>
-                    <label className="field-label">이름 (2자 이상) *</label>
+                    <label className="field-label">이름 *</label>
                     <input
                       className="input"
                       value={editDisplayName}

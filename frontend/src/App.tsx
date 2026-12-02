@@ -13,6 +13,48 @@ const Gate: React.FC = () => {
     new URLSearchParams(window.location.search).get('mode') === 'ccp-widget';
 
   useEffect(() => {
+    // Prevent modal close when a mouse press starts inside a modal (e.g. text selection drag) and releases on backdrop
+    let dragStartedInsideModal = false;
+    let clearTimer: number | null = null;
+
+    const resetDragFlag = () => {
+      if (clearTimer !== null) {
+        window.clearTimeout(clearTimer);
+        clearTimer = null;
+      }
+      dragStartedInsideModal = false;
+    };
+
+    const onGlobalMouseDownCapture = (e: MouseEvent) => {
+      if (clearTimer !== null) {
+        window.clearTimeout(clearTimer);
+        clearTimer = null;
+      }
+      const target = e.target instanceof Element ? e.target : null;
+      const backdrop = target?.closest('.modal-backdrop') ?? null;
+      dragStartedInsideModal = Boolean(
+        backdrop && target && !target.classList.contains('modal-backdrop')
+      );
+    };
+
+    const onGlobalMouseUpCapture = () => {
+      if (!dragStartedInsideModal) return;
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+      clearTimer = window.setTimeout(() => {
+        clearTimer = null;
+        dragStartedInsideModal = false;
+      }, 0);
+    };
+
+    const onGlobalClickCapture = (e: MouseEvent) => {
+      if (!dragStartedInsideModal) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target && target.classList.contains('modal-backdrop')) {
+        e.stopPropagation();
+        resetDragFlag();
+      }
+    };
+
     const onGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       const backdrops = Array.from(document.querySelectorAll<HTMLElement>('.modal-backdrop')).filter((el) => {
@@ -33,10 +75,23 @@ const Gate: React.FC = () => {
       }
       e.preventDefault();
       e.stopPropagation();
+      resetDragFlag();
       topmost.click();
     };
+
+    window.addEventListener('mousedown', onGlobalMouseDownCapture, true);
+    window.addEventListener('mouseup', onGlobalMouseUpCapture, true);
+    window.addEventListener('click', onGlobalClickCapture, true);
+    window.addEventListener('blur', resetDragFlag);
     window.addEventListener('keydown', onGlobalKeyDown);
-    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+    return () => {
+      resetDragFlag();
+      window.removeEventListener('mousedown', onGlobalMouseDownCapture, true);
+      window.removeEventListener('mouseup', onGlobalMouseUpCapture, true);
+      window.removeEventListener('click', onGlobalClickCapture, true);
+      window.removeEventListener('blur', resetDragFlag);
+      window.removeEventListener('keydown', onGlobalKeyDown);
+    };
   }, []);
 
   if (loading) {

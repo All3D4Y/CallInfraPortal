@@ -47,6 +47,9 @@ public class RecseeService {
     public static final String SECRET_KEY = "recsee.secret";
     private static final String CRYPTO_DOMAIN = "recsee:";
     private static final String DEFAULT_BASE_URL = "https://10.62.130.219/recsee3p";
+    private static final long PROC_MIN_INTERVAL_MS = 2000L;
+    private static final int PROC_ERROR_MAX_ATTEMPTS = 2;
+    private static final int PROC_BUSY_MAX_ATTEMPTS = 10;
 
     private static final Pattern INPUT_TAG_PATTERN = Pattern.compile("<input\\b[^>]*>", Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTR_ID_PATTERN = Pattern.compile("\\bid\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
@@ -924,34 +927,49 @@ public class RecseeService {
     }
 
     /**
-     * Serializes Recsee channel_generation_proc.do calls with polite 1.8s spacing and automatic
-     * retry on Recsee's server-side lock ({success:"N", result:"0", resData:{msg:"server is working"}}).
+     * Serializes Recsee channel_generation_proc.do calls with a 2.0s minimum spacing:
+     * retries up to 10 times on Recsee's "server is working" lock, and allows 1 retry
+     * (2 attempts total) after 2.0s for any other failure.
      */
     private void postChannelProcWithRetry(SessionClient client, String opLabel, Map<String, String> params) {
         synchronized (procLock) {
-            for (int attempt = 1; attempt <= 10; attempt++) {
+            RuntimeException lastFailure = null;
+            int errorAttempts = 0;
+            for (int attempt = 1; attempt <= PROC_BUSY_MAX_ATTEMPTS; attempt++) {
                 long sinceLast = System.currentTimeMillis() - lastProcFinishedAtMs;
-                if (lastProcFinishedAtMs > 0L && sinceLast < 1800L) {
-                    sleepQuiet(1800L - sinceLast);
+                if (lastProcFinishedAtMs > 0L && sinceLast < PROC_MIN_INTERVAL_MS) {
+                    sleepQuiet(PROC_MIN_INTERVAL_MS - sinceLast);
                 }
-                HttpResult res = client.postForm("/channel_generation_proc.do", params);
-                lastProcFinishedAtMs = System.currentTimeMillis();
-                JsonNode json = res.asJson();
-                if ("Y".equalsIgnoreCase(json.path("success").asText(""))) {
-                    return;
+                boolean serverBusy = false;
+                try {
+                    HttpResult res = client.postForm("/channel_generation_proc.do", params);
+                    JsonNode json = res.asJson();
+                    if ("Y".equalsIgnoreCase(json.path("success").asText(""))) {
+                        return;
+                    }
+                    String resText = json.path("result").asText("");
+                    String dataMsg = json.path("resData").path("msg").asText("");
+                    boolean explicitNonWorkingMsg = !dataMsg.isEmpty() && !"server is working".equalsIgnoreCase(dataMsg);
+                    serverBusy = "server is working".equalsIgnoreCase(dataMsg)
+                            || "server is working".equalsIgnoreCase(resText)
+                            || (!explicitNonWorkingMsg && "0".equals(resText) && attempt <= 5);
+                    String detail = !dataMsg.isEmpty() ? dataMsg : (!resText.isEmpty() ? resText : res.previewBody());
+                    lastFailure = new IllegalStateException("Recsee " + opLabel + " 실패: " + detail);
+                } catch (RuntimeException ex) {
+                    lastFailure = ex;
+                } finally {
+                    lastProcFinishedAtMs = System.currentTimeMillis();
                 }
-                String resText = json.path("result").asText("");
-                String dataMsg = json.path("resData").path("msg").asText("");
-                boolean explicitNonWorkingMsg = !dataMsg.isEmpty() && !"server is working".equalsIgnoreCase(dataMsg);
-                boolean serverBusy = "server is working".equalsIgnoreCase(dataMsg)
-                        || "server is working".equalsIgnoreCase(resText)
-                        || (!explicitNonWorkingMsg && "0".equals(resText) && attempt <= 5);
-                if (serverBusy && attempt < 10) {
-                    sleepQuiet(1800L + (attempt * 300L));
-                    continue;
+
+                if (!serverBusy) {
+                    errorAttempts++;
+                    if (errorAttempts >= PROC_ERROR_MAX_ATTEMPTS) {
+                        break;
+                    }
                 }
-                String detail = !dataMsg.isEmpty() ? dataMsg : (!resText.isEmpty() ? resText : res.previewBody());
-                throw new IllegalStateException("Recsee " + opLabel + " 실패: " + detail);
+            }
+            if (lastFailure != null) {
+                throw lastFailure;
             }
         }
     }

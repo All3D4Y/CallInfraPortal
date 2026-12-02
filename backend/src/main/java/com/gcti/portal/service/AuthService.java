@@ -311,13 +311,7 @@ public class AuthService {
             throw new IllegalArgumentException("아이디를 입력하세요.");
         }
         String uname = req.username.trim();
-        if (uname.length() < 4) {
-            throw new IllegalArgumentException("아이디는 최소 4자 이상이어야 합니다.");
-        }
         String dname = !isBlank(req.displayName) ? req.displayName.trim() : uname;
-        if (dname.length() < 2) {
-            throw new IllegalArgumentException("이름은 최소 2자 이상이어야 합니다.");
-        }
         Integer cnt = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?)", Integer.class, uname);
         if (cnt != null && cnt > 0) {
             throw new IllegalStateException("이미 존재하는 사용자 ID입니다: " + uname);
@@ -389,9 +383,6 @@ public class AuthService {
                 if (actor != null && actor.trim().equalsIgnoreCase(uname)) {
                     throw new IllegalArgumentException("현재 로그인 중인 본인 계정의 아이디는 변경할 수 없습니다.");
                 }
-                if (nextUname.length() < 4) {
-                    throw new IllegalArgumentException("아이디는 최소 4자 이상이어야 합니다.");
-                }
                 Integer dup = jdbc.queryForObject(
                         "SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?) AND id <> ?",
                         Integer.class, nextUname, id);
@@ -406,8 +397,8 @@ public class AuthService {
         }
         if (req.displayName != null) {
             String dname = req.displayName.trim();
-            if (dname.length() < 2) {
-                throw new IllegalArgumentException("이름은 최소 2자 이상이어야 합니다.");
+            if (dname.isEmpty()) {
+                throw new IllegalArgumentException("이름을 입력하세요.");
             }
             jdbc.update("UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?", dname, id);
         }
