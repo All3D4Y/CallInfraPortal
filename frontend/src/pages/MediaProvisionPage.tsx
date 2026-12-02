@@ -273,13 +273,16 @@ export const MediaProvisionPage: React.FC<Props> = ({
     if (!canWrite || recSelectedExts.size === 0) return;
     setRecBusy(true);
     try {
-      const items = Array.from(recSelectedExts).map((ext) => {
-        const pair = recOverview?.pairedChannels?.find((p) => p.extNum === ext);
+      const items = Array.from(recSelectedExts).map((selKey) => {
+        const pair = recOverview?.pairedChannels?.find(
+          (p) => `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}` === selKey
+        );
+        const primary = pair?.main || pair?.dual;
         return {
-          extNum: ext,
-          sysCode: pair?.main?.sysCode,
-          sysName: pair?.main?.sysName,
-          chNum: pair?.main?.chNum,
+          extNum: pair?.extNum || selKey.split('|')[0],
+          sysCode: primary?.sysCode,
+          sysName: primary?.sysName,
+          chNum: primary?.chNum,
           includeDual: recDeleteWithDual,
         };
       });
@@ -288,6 +291,33 @@ export const MediaProvisionPage: React.FC<Props> = ({
       setRecDeleteConfirmOpen(false);
       setRecSelectedExts(new Set());
       notify(`Recsee 삭제 완료: ${res.successCount}건`, res.failedCount === 0 ? 'ok' : 'warn');
+      await loadRecsee();
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setRecBusy(false);
+    }
+  };
+
+  const handleRecRepairDual = async (extNum: string, chIp: string, sysCode: string) => {
+    if (!canWrite || !sysCode) return;
+    setRecBusy(true);
+    setRecActionRes(null);
+    try {
+      const res = await api.createRecseeChannels({
+        systemCode: sysCode,
+        includeDual: true,
+        recordingUse: recUse,
+        recordingType: recType,
+        recordingMethod: recMethod,
+        screenYn,
+        items: [{ extNum, chIp }],
+      });
+      setRecActionRes(res);
+      notify(
+        `${extNum} (${sysCode}) _dual 보완: 성공 ${res.successCount} / 건너뜀 ${res.skippedCount} / 실패 ${res.failedCount}`,
+        res.failedCount === 0 ? 'ok' : 'warn'
+      );
       await loadRecsee();
     } catch (e: any) {
       notify(e.message, 'err');
@@ -929,10 +959,21 @@ export const MediaProvisionPage: React.FC<Props> = ({
                             <th style={{ width: 34 }}>
                               <input
                                 type="checkbox"
-                                checked={recFilteredPairs.length > 0 && recFilteredPairs.every((p) => recSelectedExts.has(p.extNum))}
+                                checked={
+                                  recFilteredPairs.length > 0 &&
+                                  recFilteredPairs.every((p) =>
+                                    recSelectedExts.has(`${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}`)
+                                  )
+                                }
                                 onChange={(e) => {
                                   if (e.target.checked) {
-                                    setRecSelectedExts(new Set(recFilteredPairs.map((p) => p.extNum)));
+                                    setRecSelectedExts(
+                                      new Set(
+                                        recFilteredPairs.map(
+                                          (p) => `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}`
+                                        )
+                                      )
+                                    );
                                   } else {
                                     setRecSelectedExts(new Set());
                                   }
@@ -948,47 +989,62 @@ export const MediaProvisionPage: React.FC<Props> = ({
                           </tr>
                         </thead>
                         <tbody>
-                          {recFilteredPairs.slice(0, 300).map((p) => (
-                            <tr key={p.extNum}>
-                              <td>
-                                <input
-                                  type="checkbox"
-                                  checked={recSelectedExts.has(p.extNum)}
-                                  onChange={(e) => {
-                                    const next = new Set(recSelectedExts);
-                                    if (e.target.checked) next.add(p.extNum);
-                                    else next.delete(p.extNum);
-                                    setRecSelectedExts(next);
-                                  }}
-                                />
-                              </td>
-                              <td className="mono" style={{ fontWeight: 700 }}>{p.extNum}</td>
-                              <td className="mono">{p.chIp}</td>
-                              <td className="mono">{p.main ? `${p.main.sysName} (#${p.main.chNum})` : '-'}</td>
-                              <td className="mono">{p.dual ? `${p.dual.sysName} (#${p.dual.chNum})` : '-'}</td>
-                              <td>
-                                <span className={`pill ${p.paired ? 'ok' : 'warn'}`}>
-                                  <span className="dot" />
-                                  {p.paired ? '페어 정상' : '단독'}
-                                </span>
-                              </td>
-                              <td>
-                                {canWrite && p.main && (
-                                  <button
-                                    type="button"
-                                    className="btn xs"
-                                    onClick={() => {
-                                      setRecEditTarget(p.main!);
-                                      setRecEditIp(p.main!.chIp);
-                                      setRecEditSyncDual(true);
+                          {recFilteredPairs.slice(0, 300).map((p) => {
+                            const rowKey = `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}`;
+                            return (
+                              <tr key={rowKey}>
+                                <td>
+                                  <input
+                                    type="checkbox"
+                                    checked={recSelectedExts.has(rowKey)}
+                                    onChange={(e) => {
+                                      const next = new Set(recSelectedExts);
+                                      if (e.target.checked) next.add(rowKey);
+                                      else next.delete(rowKey);
+                                      setRecSelectedExts(next);
                                     }}
-                                  >
-                                    <Edit3 size={11} /> 수정
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
+                                  />
+                                </td>
+                                <td className="mono" style={{ fontWeight: 700 }}>{p.extNum}</td>
+                                <td className="mono">{p.chIp}</td>
+                                <td className="mono">{p.main ? `${p.main.sysName} (#${p.main.chNum})` : '-'}</td>
+                                <td className="mono">{p.dual ? `${p.dual.sysName} (#${p.dual.chNum})` : '-'}</td>
+                                <td>
+                                  <span className={`pill ${p.paired ? 'ok' : 'warn'}`}>
+                                    <span className="dot" />
+                                    {p.paired ? '페어 정상' : '단독'}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: 4 }}>
+                                    {canWrite && !p.paired && p.main && (
+                                      <button
+                                        type="button"
+                                        className="btn xs primary"
+                                        disabled={recBusy}
+                                        onClick={() => handleRecRepairDual(p.extNum, p.chIp, p.main!.sysCode)}
+                                      >
+                                        <Plus size={11} /> _dual 보완
+                                      </button>
+                                    )}
+                                    {canWrite && p.main && (
+                                      <button
+                                        type="button"
+                                        className="btn xs"
+                                        onClick={() => {
+                                          setRecEditTarget(p.main!);
+                                          setRecEditIp(p.main!.chIp);
+                                          setRecEditSyncDual(true);
+                                        }}
+                                      >
+                                        <Edit3 size={11} /> 수정
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     ) : (
@@ -1647,7 +1703,12 @@ export const MediaProvisionPage: React.FC<Props> = ({
       {recDeleteConfirmOpen && (
         <ConfirmDeleteModal
           title="Recsee 녹취 채널 삭제 확인"
-          message={`선택한 ${recSelectedExts.size}건(${Array.from(recSelectedExts).join(', ')})을 삭제합니다.`}
+          message={`선택한 ${recSelectedExts.size}건(${Array.from(recSelectedExts)
+            .map((k) => {
+              const [ext, code] = k.split('|');
+              return code ? `${ext}(${code})` : ext;
+            })
+            .join(', ')})을 삭제합니다.`}
           extra={
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 8, cursor: 'pointer' }}>
               <input type="checkbox" checked={recDeleteWithDual} onChange={(e) => setRecDeleteWithDual(e.target.checked)} />

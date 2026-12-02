@@ -53,6 +53,8 @@ public class RecseeService {
 
     private final PortalSecretService secretService;
     private final AuditService auditService;
+    private final Object procLock = new Object();
+    private long lastProcFinishedAtMs = 0L;
 
     public RecseeService(PortalSecretService secretService, AuditService auditService) {
         this.secretService = secretService;
@@ -199,6 +201,8 @@ public class RecseeService {
 
         return withSession(cfg, client -> {
             List<RecseeSystemPairDto> pairs = loadSystemPairs(client);
+            Map<String, String> codeByName = buildSysCodeByNameMap(pairs);
+            Map<String, RecseeChannelDto> existingBySysExt = indexChannelsBySysExt(loadChannels(client, codeByName));
             String dualCode = req.includeDual ? resolveDualCode(sysCode, pairs) : "";
 
             RecseeOverlapResponse resp = new RecseeOverlapResponse();
@@ -219,8 +223,19 @@ public class RecseeService {
                     resp.items.add(r);
                     continue;
                 }
-                OverlapStatus mainSt = callOverlap(client, sysCode, ext, ip);
-                r.mainResult = mainSt.ok ? "OK" : mainSt.message;
+                RecseeChannelDto existingMain = existingBySysExt.get(sysCode.toUpperCase(Locale.ROOT) + "|" + ext);
+                RecseeChannelDto existingDual = !dualCode.isEmpty()
+                        ? existingBySysExt.get(dualCode.toUpperCase(Locale.ROOT) + "|" + ext)
+                        : null;
+                boolean canRepairDualOnly = !dualCode.isEmpty()
+                        && existingMain != null
+                        && existingDual == null
+                        && ip.equals(existingMain.chIp);
+
+                OverlapStatus mainSt = canRepairDualOnly
+                        ? new OverlapStatus(true, "기등록(동일 IP)")
+                        : callOverlap(client, sysCode, ext, ip);
+                r.mainResult = canRepairDualOnly ? "기등록(동일 IP)" : (mainSt.ok ? "OK" : mainSt.message);
 
                 OverlapStatus dualSt = new OverlapStatus(true, "");
                 if (!dualCode.isEmpty()) {
@@ -238,7 +253,7 @@ public class RecseeService {
                     if (!dualCode.isEmpty() && !dualSt.ok) msgs.add(dualCode + ": " + dualSt.message);
                     r.message = String.join(" / ", msgs);
                 } else {
-                    r.message = "등록 가능";
+                    r.message = canRepairDualOnly ? "누락된 _dual 보완 등록 가능" : "등록 가능";
                 }
                 resp.items.add(r);
             }
@@ -268,6 +283,9 @@ public class RecseeService {
 
         withSession(cfg, client -> {
             List<RecseeSystemPairDto> pairs = loadSystemPairs(client);
+            Map<String, String> codeByName = buildSysCodeByNameMap(pairs);
+            Map<String, RecseeChannelDto> existingBySysExt = indexChannelsBySysExt(loadChannels(client, codeByName));
+
             String dualCode = req.includeDual ? resolveDualCode(mainCode, pairs) : "";
             resp.logs.add("[Recsee 채널 등록] 메인: " + mainCode
                     + (dualCode.isEmpty() ? " (단독)" : " + 이중화: " + dualCode)
@@ -290,15 +308,27 @@ public class RecseeService {
                 }
 
                 try {
-                    OverlapStatus mainCheck = callOverlap(client, mainCode, ext, ip);
-                    if (!mainCheck.ok) {
-                        row.status = "SKIPPED";
-                        row.detail = mainCode + " 사전검증 거부: " + mainCheck.message;
-                        resp.skippedCount++;
-                        resp.logs.add("  [건너뜀] " + ext + " (" + ip + ") -> " + row.detail);
-                        resp.results.add(row);
-                        continue;
+                    RecseeChannelDto existingMain = existingBySysExt.get(mainCode.toUpperCase(Locale.ROOT) + "|" + ext);
+                    RecseeChannelDto existingDual = !dualCode.isEmpty()
+                            ? existingBySysExt.get(dualCode.toUpperCase(Locale.ROOT) + "|" + ext)
+                            : null;
+                    boolean mainSameAlreadyPresent = !dualCode.isEmpty()
+                            && existingMain != null
+                            && existingDual == null
+                            && ip.equals(existingMain.chIp);
+
+                    if (!mainSameAlreadyPresent) {
+                        OverlapStatus mainCheck = callOverlap(client, mainCode, ext, ip);
+                        if (!mainCheck.ok) {
+                            row.status = "SKIPPED";
+                            row.detail = mainCode + " 사전검증 거부: " + mainCheck.message;
+                            resp.skippedCount++;
+                            resp.logs.add("  [건너뜀] " + ext + " (" + ip + ") -> " + row.detail);
+                            resp.results.add(row);
+                            continue;
+                        }
                     }
+
                     if (!dualCode.isEmpty()) {
                         OverlapStatus dualCheck = callOverlap(client, dualCode, ext, ip);
                         if (!dualCheck.ok) {
@@ -311,15 +341,21 @@ public class RecseeService {
                         }
                     }
 
-                    callChannelCreateWithRetry(client, mainCode, ext, ip, recUse, recType, recMethod, screenYn);
+                    if (!mainSameAlreadyPresent) {
+                        callChannelCreateWithRetry(client, mainCode, ext, ip, recUse, recType, recMethod, screenYn);
+                    }
                     if (!dualCode.isEmpty()) {
                         callChannelCreateWithRetry(client, dualCode, ext, ip, recUse, recType, recMethod, screenYn);
                     }
 
                     row.status = "CREATED";
-                    row.detail = dualCode.isEmpty()
-                            ? (mainCode + " 등록 완료")
-                            : (mainCode + " + " + dualCode + " 페어 등록 완료");
+                    if (mainSameAlreadyPresent) {
+                        row.detail = mainCode + " 기등록 확인 → 누락된 " + dualCode + "(_dual) 보완 등록 완료";
+                    } else {
+                        row.detail = dualCode.isEmpty()
+                                ? (mainCode + " 등록 완료")
+                                : (mainCode + " + " + dualCode + " 페어 등록 완료");
+                    }
                     resp.successCount++;
                     resp.logs.add("  [등록 완료] 내선 " + ext + " (" + ip + ") -> " + row.detail);
                     auditService.recordSimple("CREATE", "Recsee", "ChannelPair", ext, "", mainCode + (dualCode.isEmpty() ? "" : "+" + dualCode),
@@ -397,7 +433,7 @@ public class RecseeService {
                 String dualNew = resolveDualCode(sysCode, pairs);
                 String dualOld = resolveDualCode(oldSysCode, pairs);
                 for (RecseeChannelDto ch : all) {
-                    if (ch.isDual && ch.extNum.equals(targetExt)) {
+                    if (ch.isDual && ch.extNum.equals(targetExt) && isSamePairSystem(ch, oldSysCode, "", pairs)) {
                         callChannelModify(client, ch.chNum,
                                 !dualNew.isEmpty() ? dualNew : ch.sysCode,
                                 !dualOld.isEmpty() ? dualOld : ch.sysCode,
@@ -448,16 +484,22 @@ public class RecseeService {
                 String sysName = str(t.sysName);
 
                 boolean matchedAny = false;
+                boolean hasSysFilter = !sysCode.isEmpty() || !sysName.isEmpty();
                 for (RecseeChannelDto live : liveChannels) {
-                    boolean matchesTarget = (!ext.isEmpty() && live.extNum.equals(ext)
-                            && ((sysCode.isEmpty() && sysName.isEmpty() && chNum.isEmpty())
-                                || (t.includeDual)
-                                || (!sysCode.isEmpty() && live.sysCode.equalsIgnoreCase(sysCode))
-                                || (!sysName.isEmpty() && live.sysName.equalsIgnoreCase(sysName))
-                                || (!chNum.isEmpty() && live.chNum.equals(chNum)
-                                    && (live.sysCode.equalsIgnoreCase(sysCode) || live.sysName.equalsIgnoreCase(sysName)))));
-                    if (!matchesTarget && ext.isEmpty() && !chNum.isEmpty() && live.chNum.equals(chNum)
-                            && (live.sysCode.equalsIgnoreCase(sysCode) || live.sysName.equalsIgnoreCase(sysName))) {
+                    boolean matchesTarget = false;
+                    if (!ext.isEmpty() && live.extNum.equals(ext)) {
+                        if (!hasSysFilter && chNum.isEmpty()) {
+                            matchesTarget = true;
+                        } else if (hasSysFilter && t.includeDual) {
+                            matchesTarget = isSamePairSystem(live, sysCode, sysName, pairs);
+                        } else {
+                            boolean exactSys = (!sysCode.isEmpty() && live.sysCode.equalsIgnoreCase(sysCode))
+                                    || (!sysName.isEmpty() && live.sysName.equalsIgnoreCase(sysName));
+                            matchesTarget = exactSys && (chNum.isEmpty() || live.chNum.equals(chNum));
+                        }
+                    } else if (ext.isEmpty() && !chNum.isEmpty() && live.chNum.equals(chNum)
+                            && ((!sysCode.isEmpty() && live.sysCode.equalsIgnoreCase(sysCode))
+                                || (!sysName.isEmpty() && live.sysName.equalsIgnoreCase(sysName)))) {
                         matchesTarget = true;
                     }
                     if (matchesTarget) {
@@ -752,10 +794,13 @@ public class RecseeService {
     }
 
     private static List<RecseeChannelPairDto> buildPairedChannelView(List<RecseeChannelDto> channels) {
-        Map<String, RecseeChannelPairDto> byExt = new LinkedHashMap<>();
+        Map<String, RecseeChannelPairDto> byKey = new LinkedHashMap<>();
         for (RecseeChannelDto ch : channels) {
-            String key = !ch.extNum.isEmpty() ? ch.extNum : (ch.sysName + "#" + ch.chNum);
-            RecseeChannelPairDto p = byExt.computeIfAbsent(key, k -> {
+            String baseSys = ch.sysName.replaceFirst("(?i)_dual$", "");
+            String key = !ch.extNum.isEmpty()
+                    ? (ch.extNum + "|" + baseSys.toLowerCase(Locale.ROOT))
+                    : (ch.sysName + "#" + ch.chNum);
+            RecseeChannelPairDto p = byKey.computeIfAbsent(key, k -> {
                 RecseeChannelPairDto item = new RecseeChannelPairDto();
                 item.extNum = ch.extNum;
                 item.chIp = ch.chIp;
@@ -769,7 +814,7 @@ public class RecseeService {
             }
             p.paired = (p.main != null && p.dual != null);
         }
-        return new ArrayList<>(byExt.values());
+        return new ArrayList<>(byKey.values());
     }
 
     private OverlapStatus callOverlap(SessionClient client, String systemCode, String ext, String ip) {
@@ -803,24 +848,7 @@ public class RecseeService {
         params.put("method", "2");
         params.put("sExtNum", ext);
         params.put("chIp", ip);
-
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            HttpResult res = client.postForm("/channel_generation_proc.do", params);
-            JsonNode json = res.asJson();
-            if ("Y".equalsIgnoreCase(json.path("success").asText(""))) {
-                return;
-            }
-            String err = json.path("result").asText("");
-            if ("server is working".equalsIgnoreCase(err) && attempt < 3) {
-                try {
-                    Thread.sleep(1200L);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-                continue;
-            }
-            throw new IllegalStateException("Recsee 등록 실패 (" + systemCode + "): " + (err.isEmpty() ? res.previewBody() : err));
-        }
+        postChannelProcWithRetry(client, "등록 (" + systemCode + ", " + ext + ")", params);
     }
 
     private void callChannelModify(
@@ -845,24 +873,7 @@ public class RecseeService {
         params.put("recType", recType);
         params.put("recKind", recKind);
         params.put("screenYn", screenYn);
-
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            HttpResult res = client.postForm("/channel_generation_proc.do", params);
-            JsonNode json = res.asJson();
-            if ("Y".equalsIgnoreCase(json.path("success").asText(""))) {
-                return;
-            }
-            String err = json.path("result").asText("");
-            if ("server is working".equalsIgnoreCase(err) && attempt < 3) {
-                try {
-                    Thread.sleep(1200L);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-                continue;
-            }
-            throw new IllegalStateException("Recsee 수정 실패 (" + systemCode + " CH#" + chNum + "): " + (err.isEmpty() ? res.previewBody() : err));
-        }
+        postChannelProcWithRetry(client, "수정 (" + systemCode + " CH#" + chNum + ")", params);
     }
 
     private void callChannelDeleteBatch(SessionClient client, List<String> chList, List<String> sysList) {
@@ -870,24 +881,72 @@ public class RecseeService {
         params.put("method", "delete");
         params.put("chList", String.join(",", chList));
         params.put("sysList", String.join(",", sysList));
+        postChannelProcWithRetry(client, "삭제 (" + chList.size() + "건)", params);
+    }
 
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            HttpResult res = client.postForm("/channel_generation_proc.do", params);
-            JsonNode json = res.asJson();
-            if ("Y".equalsIgnoreCase(json.path("success").asText(""))) {
-                return;
-            }
-            String err = json.path("result").asText("");
-            if ("server is working".equalsIgnoreCase(err) && attempt < 3) {
-                try {
-                    Thread.sleep(1200L);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
+    /**
+     * Serializes Recsee channel_generation_proc.do calls with polite 1.8s spacing and automatic
+     * retry on Recsee's server-side lock ({success:"N", result:"0", resData:{msg:"server is working"}}).
+     */
+    private void postChannelProcWithRetry(SessionClient client, String opLabel, Map<String, String> params) {
+        synchronized (procLock) {
+            for (int attempt = 1; attempt <= 10; attempt++) {
+                long sinceLast = System.currentTimeMillis() - lastProcFinishedAtMs;
+                if (lastProcFinishedAtMs > 0L && sinceLast < 1800L) {
+                    sleepQuiet(1800L - sinceLast);
                 }
-                continue;
+                HttpResult res = client.postForm("/channel_generation_proc.do", params);
+                lastProcFinishedAtMs = System.currentTimeMillis();
+                JsonNode json = res.asJson();
+                if ("Y".equalsIgnoreCase(json.path("success").asText(""))) {
+                    return;
+                }
+                String resText = json.path("result").asText("");
+                String dataMsg = json.path("resData").path("msg").asText("");
+                boolean serverBusy = "server is working".equalsIgnoreCase(dataMsg)
+                        || "server is working".equalsIgnoreCase(resText)
+                        || ("0".equals(resText) && attempt <= 5);
+                if (serverBusy && attempt < 10) {
+                    sleepQuiet(1800L + (attempt * 300L));
+                    continue;
+                }
+                String detail = !dataMsg.isEmpty() ? dataMsg : (!resText.isEmpty() ? resText : res.previewBody());
+                throw new IllegalStateException("Recsee " + opLabel + " 실패: " + detail);
             }
-            throw new IllegalStateException("Recsee 삭제 실패: " + (err.isEmpty() ? res.previewBody() : err));
         }
+    }
+
+    private static void sleepQuiet(long ms) {
+        if (ms <= 0L) return;
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static boolean isSamePairSystem(
+            RecseeChannelDto live, String sysCode, String sysName, List<RecseeSystemPairDto> pairs) {
+        String target = !str(sysCode).isEmpty() ? str(sysCode) : str(sysName);
+        if (target.isEmpty()) return true;
+        String tLower = target.toLowerCase(Locale.ROOT);
+        for (RecseeSystemPairDto p : pairs) {
+            if (p.mainCode.equalsIgnoreCase(target)
+                    || p.mainName.equalsIgnoreCase(target)
+                    || p.dualCode.equalsIgnoreCase(target)
+                    || p.dualName.equalsIgnoreCase(target)) {
+                return live.sysCode.equalsIgnoreCase(p.mainCode)
+                        || live.sysCode.equalsIgnoreCase(p.dualCode)
+                        || live.sysName.equalsIgnoreCase(p.mainName)
+                        || live.sysName.equalsIgnoreCase(p.dualName);
+            }
+        }
+        String baseName = target.replaceFirst("(?i)_dual$", "");
+        return live.sysName.equalsIgnoreCase(baseName)
+                || live.sysName.equalsIgnoreCase(baseName + "_dual")
+                || live.sysCode.equalsIgnoreCase(target)
+                || (tLower.startsWith("a") && live.sysCode.equalsIgnoreCase("b" + target.substring(1)))
+                || (tLower.startsWith("b") && live.sysCode.equalsIgnoreCase("a" + target.substring(1)));
     }
 
     private static Map<String, String> buildSysCodeByNameMap(List<RecseeSystemPairDto> pairs) {
@@ -899,6 +958,16 @@ public class RecseeService {
             if (!p.dualCode.isEmpty()) map.put(p.dualCode, p.dualCode);
         }
         return map;
+    }
+
+    private static Map<String, RecseeChannelDto> indexChannelsBySysExt(List<RecseeChannelDto> channels) {
+        Map<String, RecseeChannelDto> bySysExt = new HashMap<>();
+        for (RecseeChannelDto ch : channels) {
+            if (!ch.sysCode.isEmpty() && !ch.extNum.isEmpty()) {
+                bySysExt.put(ch.sysCode.toUpperCase(Locale.ROOT) + "|" + ch.extNum, ch);
+            }
+        }
+        return bySysExt;
     }
 
     private static String resolveDualCode(String mainCodeOrName, List<RecseeSystemPairDto> pairs) {
