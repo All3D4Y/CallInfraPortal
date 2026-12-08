@@ -138,6 +138,7 @@ public class Phase3Dtos {
         public String id;
         public String fileName;
         public String label;
+        public String snapshotKind = "MANUAL";
         public String createdAt;
         public String endpoint;
         public String customerScope;

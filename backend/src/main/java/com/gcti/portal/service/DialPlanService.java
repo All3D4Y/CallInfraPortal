@@ -124,7 +124,7 @@ public class DialPlanService {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         db.centers = jdbc.query(
             "SELECT id, center_key, status, location, project, cm_customer_name, source_sheet, "
-            + "use_vqueue, use_ivr, ap_url, closed_at, notes, updated_by, updated_at "
+            + "use_vqueue, use_ivr, ap_url, profile_ext, profile_login, closed_at, notes, updated_by, updated_at "
             + "FROM dialplan_centers ORDER BY sort_order, id",
             (rs, rn) -> {
                 long id = rs.getLong("id");
@@ -138,6 +138,8 @@ public class DialPlanService {
                 c.useVQueue = rs.getBoolean("use_vqueue");
                 c.useIvr = rs.getBoolean("use_ivr");
                 c.apUrl = safe(rs.getString("ap_url"));
+                c.profileExt = safe(rs.getString("profile_ext"));
+                c.profileLogin = safe(rs.getString("profile_login"));
                 c.closedAt = safe(rs.getString("closed_at"));
                 c.notes = safe(rs.getString("notes"));
                 c.updatedBy = safe(rs.getString("updated_by"));
@@ -371,8 +373,8 @@ public class DialPlanService {
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                 "INSERT INTO dialplan_centers (center_key, sort_order, status, location, project, cm_customer_name, "
-                + "source_sheet, use_vqueue, use_ivr, ap_url, closed_at, notes, updated_by, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                + "source_sheet, use_vqueue, use_ivr, ap_url, profile_ext, profile_login, closed_at, notes, updated_by, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
                 new String[]{"id"});
             ps.setString(1, safe(c.id));
             ps.setInt(2, sortOrder);
@@ -384,9 +386,11 @@ public class DialPlanService {
             ps.setBoolean(8, c.useVQueue);
             ps.setBoolean(9, c.useIvr);
             ps.setString(10, safe(c.apUrl));
-            ps.setString(11, safe(c.closedAt));
-            ps.setString(12, safe(c.notes));
-            ps.setString(13, safe(operator));
+            ps.setString(11, safe(c.profileExt));
+            ps.setString(12, safe(c.profileLogin));
+            ps.setString(13, safe(c.closedAt));
+            ps.setString(14, safe(c.notes));
+            ps.setString(15, safe(operator));
             return ps;
         }, kh);
 
@@ -770,7 +774,8 @@ public class DialPlanService {
         try {
             return safe(c.status) + "|" + safe(c.location) + "|" + safe(c.project) + "|"
                     + safe(c.cmCustomerName) + "|" + c.useVQueue + "|" + c.useIvr + "|"
-                    + safe(c.apUrl) + "|" + mapper.writeValueAsString(c.lines);
+                    + safe(c.apUrl) + "|" + safe(c.profileExt) + "|" + safe(c.profileLogin) + "|"
+                    + mapper.writeValueAsString(c.lines);
         } catch (Exception ex) {
             return safe(c.project) + ":" + (c.lines != null ? c.lines.size() : 0);
         }
@@ -880,6 +885,14 @@ public class DialPlanService {
             if (!built.isEmpty()) {
                 cust.oxePresets = built;
                 changed = true;
+            } else if (cust.oxePresets != null && !cust.oxePresets.isEmpty()
+                    && (!safe(center.profileExt).isEmpty() || !safe(center.profileLogin).isEmpty())) {
+                for (OxePresetDto p : cust.oxePresets) {
+                    if (p == null) continue;
+                    if (!safe(center.profileExt).isEmpty()) p.sampleExt = safe(center.profileExt);
+                    if (!safe(center.profileLogin).isEmpty()) p.sampleLoginId = safe(center.profileLogin);
+                }
+                changed = true;
             }
         }
         if (changed) {
@@ -890,6 +903,17 @@ public class DialPlanService {
     public static List<OxePresetDto> buildPresetsFromCenter(DialPlanCenterDto center) {
         List<OxePresetDto> result = new ArrayList<>();
         if (center == null || center.lines == null) return result;
+
+        String manualExt = safe(center.profileExt);
+        String manualLogin = safe(center.profileLogin);
+
+        String centerMinExt = "";
+        String centerMinLogin = "";
+        for (DialPlanLineDto ln : center.lines) {
+            if (ln == null) continue;
+            centerMinExt = pickSmallerPreferred(centerMinExt, extractMinNumber(safe(ln.phoneExt), "3"), "3");
+            centerMinLogin = pickSmallerPreferred(centerMinLogin, extractMinNumber(safe(ln.loginId), "7"), "7");
+        }
 
         Set<String> seen = new HashSet<>();
         int idx = 1;
@@ -911,13 +935,22 @@ public class DialPlanService {
                     : (!safe(ln.mainNumber).isEmpty() ? safe(ln.mainNumber) : (safe(center.project) + " #" + idx));
             String suffix = "Ent " + (entNo.isEmpty() ? "-" : entNo) + " / PG " + (pgRaw.isEmpty() ? "-" : pgRaw);
 
+            String lineExt = extractMinNumber(extRaw, "3");
+            String lineLogin = extractMinNumber(loginRaw, "7");
+            String autoExt = (!lineExt.isEmpty() && (lineExt.startsWith("3") || !centerMinExt.startsWith("3")))
+                    ? lineExt : (!centerMinExt.isEmpty() ? centerMinExt : lineExt);
+            String autoLogin = (!lineLogin.isEmpty() && (lineLogin.startsWith("7") || !centerMinLogin.startsWith("7")))
+                    ? lineLogin : (!centerMinLogin.isEmpty() ? centerMinLogin : lineLogin);
+            String resolvedExt = !manualExt.isEmpty() ? manualExt : autoExt;
+            String resolvedLogin = !manualLogin.isEmpty() ? manualLogin : autoLogin;
+
             OxePresetDto p = new OxePresetDto();
             p.label = subLabel + " (" + suffix + ")";
             p.entityNo = entNo;
             p.entityName = entName;
             p.agentPg = extractFirstDigits(pgRaw);
-            p.sampleExt = extractSampleExt(extRaw);
-            p.sampleLoginId = extractSampleExt(loginRaw);
+            p.sampleExt = resolvedExt;
+            p.sampleLoginId = resolvedLogin;
             p.source = "Dial-Plan";
             p.dnRange = extRaw;
             p.ctiRange = loginRaw;
@@ -943,6 +976,43 @@ public class DialPlanService {
             cand = base + "_" + seq++;
         }
         return cand;
+    }
+
+    public Map<String, String> loadApUrlsByCustomerKey() {
+        Map<String, String> projectMap = new LinkedHashMap<>();
+        Map<String, String> cmMap = new LinkedHashMap<>();
+        jdbc.query(
+            "SELECT cm_customer_name, project, ap_url FROM dialplan_centers "
+            + "WHERE COALESCE(ap_url, '') <> '' ORDER BY sort_order, id",
+            rs -> {
+                String url = safe(rs.getString("ap_url"));
+                if (url.isEmpty()) return;
+                String cm = safe(rs.getString("cm_customer_name")).toLowerCase(Locale.ROOT);
+                String proj = safe(rs.getString("project")).toLowerCase(Locale.ROOT);
+                if (!cm.isEmpty()) cmMap.putIfAbsent(cm, url);
+                if (!proj.isEmpty()) projectMap.putIfAbsent(proj, url);
+            });
+        Map<String, String> merged = new LinkedHashMap<>(projectMap);
+        merged.putAll(cmMap);
+        return merged;
+    }
+
+    public String findApUrlForCustomer(String customerName) {
+        String cname = safe(customerName);
+        if (cname.isEmpty()) return "";
+        DialPlanDatabaseDto db = loadDatabase();
+        if (db == null || db.centers == null) return "";
+        for (DialPlanCenterDto c : db.centers) {
+            if (c != null && !safe(c.apUrl).isEmpty() && cname.equalsIgnoreCase(safe(c.cmCustomerName))) {
+                return safe(c.apUrl);
+            }
+        }
+        for (DialPlanCenterDto c : db.centers) {
+            if (c != null && !safe(c.apUrl).isEmpty() && cname.equalsIgnoreCase(safe(c.project))) {
+                return safe(c.apUrl);
+            }
+        }
+        return "";
     }
 
     private static DialPlanCenterDto findMatchingCenter(List<DialPlanCenterDto> centers, String cname) {
@@ -984,9 +1054,64 @@ public class DialPlanService {
         return m.find() ? m.group() : "";
     }
 
-    private static String extractSampleExt(String raw) {
-        Matcher m = Pattern.compile("\\d{4,5}").matcher(safe(raw));
-        return m.find() ? m.group() : "";
+    private static String extractMinNumber(String raw, String preferredPrefix) {
+        String s = safe(raw);
+        if (s.isEmpty()) return "";
+        List<String> tokens = new ArrayList<>();
+        Matcher rm = Pattern.compile("(\\d{4,5})\\s*[~～-]\\s*(\\d{4,5})").matcher(s);
+        while (rm.find()) {
+            String a = rm.group(1);
+            String b = rm.group(2);
+            tokens.add(Integer.parseInt(a) <= Integer.parseInt(b) ? a : b);
+        }
+        Matcher m = Pattern.compile("\\d{4,5}").matcher(s);
+        while (m.find()) {
+            tokens.add(m.group());
+        }
+        if (tokens.isEmpty()) return "";
+
+        String best5Pref = "";
+        String best5Any = "";
+        String best4Pref = "";
+        String best4Any = "";
+        for (String tok : tokens) {
+            if (tok.length() == 5) {
+                if (preferredPrefix != null && !preferredPrefix.isEmpty() && tok.startsWith(preferredPrefix)) {
+                    best5Pref = pickSmallerExt(best5Pref, tok);
+                }
+                best5Any = pickSmallerExt(best5Any, tok);
+            } else {
+                if (preferredPrefix != null && !preferredPrefix.isEmpty() && tok.startsWith(preferredPrefix)) {
+                    best4Pref = pickSmallerExt(best4Pref, tok);
+                }
+                best4Any = pickSmallerExt(best4Any, tok);
+            }
+        }
+        if (!best5Pref.isEmpty()) return best5Pref;
+        if (!best5Any.isEmpty()) return best5Any;
+        if (!best4Pref.isEmpty()) return best4Pref;
+        return best4Any;
+    }
+
+    private static String pickSmallerExt(String cur, String cand) {
+        if (cand == null || cand.isEmpty()) return cur == null ? "" : cur;
+        if (cur == null || cur.isEmpty()) return cand;
+        try {
+            return Integer.parseInt(cand) < Integer.parseInt(cur) ? cand : cur;
+        } catch (NumberFormatException ex) {
+            return cur;
+        }
+    }
+
+    private static String pickSmallerPreferred(String cur, String cand, String preferredPrefix) {
+        if (cand == null || cand.isEmpty()) return cur == null ? "" : cur;
+        if (cur == null || cur.isEmpty()) return cand;
+        if (preferredPrefix != null && !preferredPrefix.isEmpty()) {
+            boolean curPref = cur.length() == 5 && cur.startsWith(preferredPrefix);
+            boolean candPref = cand.length() == 5 && cand.startsWith(preferredPrefix);
+            if (curPref != candPref) return candPref ? cand : cur;
+        }
+        return pickSmallerExt(cur, cand);
     }
 
     private static Integer parseLeadingInt(String text) {

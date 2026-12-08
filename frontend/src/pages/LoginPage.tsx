@@ -2,10 +2,13 @@ import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Lock, Moon, Sun, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { TelOpsMark } from '../components/TelOpsMark';
+import { useToast } from '../components/Toast';
 
 export const LoginPage: React.FC = () => {
   const { checkUsername, login, pendingPasswordSetup, completePasswordSetup, cancelPasswordSetup } = useAuth();
   const { isDark, toggleLightDark } = useTheme();
+  const { notify } = useToast();
   const [username, setUsername] = useState(() => localStorage.getItem('last_portal_username') || '');
   const [checkedAccount, setCheckedAccount] = useState<{
     username: string;
@@ -14,23 +17,19 @@ export const LoginPage: React.FC = () => {
   } | null>(null);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
 
   // First-login / password-reset setup state
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [setupError, setSetupError] = useState('');
 
   const handleUsernameNext = async (e: React.FormEvent) => {
     e.preventDefault();
     const uname = username.trim();
     if (!uname) {
-      setError('아이디를 입력하세요.');
+      notify('아이디를 입력하세요.', 'warn');
       return;
     }
     setBusy(true);
-    setError('');
-    setSetupError('');
     setPassword('');
     setNewPassword('');
     setConfirmPassword('');
@@ -45,7 +44,7 @@ export const LoginPage: React.FC = () => {
         });
       }
     } catch (err: any) {
-      setError(err.message || '계정 확인에 실패했습니다.');
+      notify(err?.message || '계정 확인에 실패했습니다.', 'err');
     } finally {
       setBusy(false);
     }
@@ -55,19 +54,21 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     if (!checkedAccount) return;
     if (!password) {
-      setError('비밀번호를 입력하세요.');
+      notify('비밀번호를 입력하세요.', 'warn');
       return;
     }
     setBusy(true);
-    setError('');
-    setSetupError('');
     setNewPassword('');
     setConfirmPassword('');
     try {
       await login(checkedAccount.username, password);
       localStorage.setItem('last_portal_username', checkedAccount.username);
     } catch (err: any) {
-      setError(err.message || '로그인에 실패했습니다.');
+      const msg = err?.message || '비밀번호가 올바르지 않습니다.';
+      notify(msg, 'err');
+      if (msg.includes('비활성화')) {
+        setPassword('');
+      }
     } finally {
       setBusy(false);
     }
@@ -77,20 +78,19 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     const trimmed = newPassword.trim();
     if (trimmed.length < 6) {
-      setSetupError('비밀번호는 최소 6자 이상 입력하세요.');
+      notify('비밀번호는 최소 6자 이상 입력하세요.', 'warn');
       return;
     }
     if (trimmed !== confirmPassword.trim()) {
-      setSetupError('새 비밀번호와 비밀번호 확인이 일치하지 않습니다.');
+      notify('새 비밀번호와 비밀번호 확인이 일치하지 않습니다.', 'warn');
       return;
     }
     setBusy(true);
-    setSetupError('');
     try {
       await completePasswordSetup(trimmed);
       localStorage.setItem('last_portal_username', pendingPasswordSetup?.username || username.trim());
     } catch (err: any) {
-      setSetupError(err.message || '비밀번호 설정에 실패했습니다.');
+      notify(err?.message || '비밀번호 설정에 실패했습니다.', 'err');
     } finally {
       setBusy(false);
     }
@@ -99,8 +99,6 @@ export const LoginPage: React.FC = () => {
   const handleBackToUsername = () => {
     setCheckedAccount(null);
     setPassword('');
-    setError('');
-    setSetupError('');
     cancelPasswordSetup();
   };
 
@@ -119,12 +117,12 @@ export const LoginPage: React.FC = () => {
       <div className="card login-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
           <div className="portal-brand-mark is-lg">
-            CI
+            <TelOpsMark />
           </div>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>Call Infra Portal</div>
+            <div style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-0.03em' }}>TelOps</div>
             <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-              Genesys Config · Alcatel OXE · 선번장 통합 관리
+              LBUcess · Call Infra Ops
             </div>
           </div>
         </div>
@@ -177,15 +175,6 @@ export const LoginPage: React.FC = () => {
               />
             </div>
 
-            {setupError && (
-              <div
-                className="pill err"
-                style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 10px', marginBottom: 12 }}
-              >
-                {setupError}
-              </div>
-            )}
-
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button
                 type="submit"
@@ -228,10 +217,7 @@ export const LoginPage: React.FC = () => {
                   className="input"
                   style={{ paddingLeft: 32, height: 38, fontSize: 13.5 }}
                   value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                    if (error) setError('');
-                  }}
+                  onChange={(e) => setUsername(e.target.value)}
                   placeholder="아이디 입력 후 Enter"
                   autoFocus
                 />
@@ -240,15 +226,6 @@ export const LoginPage: React.FC = () => {
                 아이디 확인 후 비밀번호 입력 또는 최초 비밀번호 설정으로 진행합니다.
               </div>
             </div>
-
-            {error && (
-              <div
-                className="pill err"
-                style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 10px', marginBottom: 14 }}
-              >
-                {error}
-              </div>
-            )}
 
             <button
               type="submit"
@@ -315,24 +292,12 @@ export const LoginPage: React.FC = () => {
                   className="input"
                   style={{ paddingLeft: 32, height: 38, fontSize: 13.5 }}
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (error) setError('');
-                  }}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="비밀번호 입력"
                   autoFocus
                 />
               </div>
             </div>
-
-            {error && (
-              <div
-                className="pill err"
-                style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 10px', marginBottom: 14 }}
-              >
-                {error}
-              </div>
-            )}
 
             <button
               type="submit"
@@ -347,7 +312,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       <div style={{ marginTop: 14, fontSize: 11.5, color: 'var(--muted)' }}>
-        UCESS Partners · Call Infrastructure Admin Portal v1.0.0
+        LBUcess · TelOps v1.0.0
       </div>
     </div>
   );

@@ -1,5 +1,12 @@
 import {
   AffiliationMajorDto,
+  ApAgentUpdateItem,
+  ApBatchCreateResponse,
+  ApBatchDeleteResponse,
+  ApBatchResultItem,
+  ApContextResponse,
+  ApCtiDto,
+  ApTestResponse,
   AuditLogPageResponse,
   BatchActionResponse,
   BatchCheckResponse,
@@ -28,6 +35,7 @@ import {
   LoginResponse,
   LookupSearchResponse,
   MediaBatchActionResponse,
+  MediaLinksResponse,
   MediaTestResponse,
   MyPermissionsResponse,
   MyTempPermissionStatusResponse,
@@ -52,6 +60,8 @@ import {
   AgentGroupWorkspaceResponse,
   PortalSettingsResponse,
   RbacPermissionRowDto,
+  RecseeDbTestRequest,
+  RecseeDbTestResponse,
   RecseeOverlapResponse,
   RecseeOverviewResponse,
   SnapshotCaptureResponse,
@@ -65,7 +75,12 @@ import {
   TempPermissionRequestDto,
   UnifiedDeleteExecuteResponse,
   UnifiedDeleteScanResponse,
+  UnusedItemsResponse,
+  UnusedLookupMapResponse,
+  UnusedPolicyDto,
+  UnusedPreviewResponse,
   UnusedResourceConnectorsResponse,
+  UnusedSyncStatusResponse,
   UserInfo,
 } from '../types/portal';
 
@@ -116,8 +131,12 @@ async function requestJson<T>(
   }
 
   if (!res.ok) {
-    const msg = parsed?.message || parsed?.detail || `요청 실패 (HTTP ${res.status})`;
-    throw new Error(msg);
+    const rawMsg = parsed?.message || parsed?.error || parsed?.detail || `요청 실패 (HTTP ${res.status})`;
+    const cleanMsg =
+      String(rawMsg)
+        .replace(/^(?:[a-zA-Z0-9_]+\.)+[A-Za-z0-9_]*(?:Exception|Error):\s*/, '')
+        .trim() || `요청 실패 (HTTP ${res.status})`;
+    throw new Error(cleanMsg);
   }
   return parsed as T;
 }
@@ -195,6 +214,8 @@ export const api = {
     assignedCustomers?: string[];
     restrictToAssigned?: boolean;
     allowAgentGroup?: boolean;
+    allowApInfo?: boolean;
+    allowUnusedRead?: boolean;
     permissionOverrides?: Record<string, boolean>;
   }) => requestJson<UserInfo>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (
@@ -211,6 +232,8 @@ export const api = {
       assignedCustomers?: string[];
       restrictToAssigned?: boolean;
       allowAgentGroup?: boolean;
+      allowApInfo?: boolean;
+      allowUnusedRead?: boolean;
       permissionOverrides?: Record<string, boolean>;
     }
   ) => requestJson<UserInfo>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
@@ -610,6 +633,7 @@ export const api = {
     requestJson<StatServerHealthDto>('/api/ccp/statserver/disconnect', { method: 'POST' }),
 
   // Media: Recsee + Voistore STT & Unified Cascade
+  getMediaLinks: () => requestJson<MediaLinksResponse>('/api/media/links'),
   testRecseeConnection: (payload?: {
     baseUrl?: string;
     username?: string;
@@ -792,6 +816,10 @@ export const api = {
       userName: string;
       employeeId: string;
     }[];
+    doApAgents?: boolean;
+    apAgentIds?: string[];
+    doApCtis?: boolean;
+    apCtiTargets?: ApCtiDto[];
     doGenesysConfig: boolean;
     dnSpec?: string;
     ctiSpec?: string;
@@ -804,6 +832,135 @@ export const api = {
     oxeTargetNode?: string;
   }) =>
     requestJson<UnifiedDeleteExecuteResponse>('/api/unified/delete-execute', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // LBUcess Omni AP
+  testApConnection: (payload: {
+    customerName?: string;
+    webUrl?: string;
+    username?: string;
+    password?: string;
+    secondaryPassword?: string;
+    autoRotatePassword?: boolean;
+    trustSelfSigned?: boolean;
+  }) =>
+    requestJson<ApTestResponse>('/api/ap/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getApContext: (customerName: string, overrideApUrl = '') =>
+    requestJson<ApContextResponse>(
+      `/api/ap/context?customerName=${encodeURIComponent(customerName)}${overrideApUrl ? `&overrideApUrl=${encodeURIComponent(overrideApUrl)}` : ''}`
+    ),
+  batchCreateApAgents: (payload: {
+    customerName: string;
+    overrideApUrl?: string;
+    registerMissingCti?: boolean;
+    items: {
+      agentId: string;
+      agentNm: string;
+      roleId: string;
+      role: string;
+      centerId: string;
+      orgId: string;
+      agentCtiId: string;
+      agentDN: string;
+      agentPg: string;
+      clientIps: string[];
+      agentSkill: string[];
+      miniDashboardViewList: string[];
+      isDynamicOut: string;
+      callNumber: string[];
+      tenantCdList: string[];
+      brandCdList: string[];
+      email?: string;
+      agentEmpNo?: string;
+    }[];
+  }) =>
+    requestJson<ApBatchCreateResponse>('/api/ap/agents/batch-create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  batchDeleteApAgents: (payload: {
+    customerName: string;
+    overrideApUrl?: string;
+    agentIds: string[];
+    ctiTargets?: ApCtiDto[];
+  }) =>
+    requestJson<ApBatchDeleteResponse>('/api/ap/agents/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  batchUpdateApAgents: (payload: {
+    customerName: string;
+    items: ApAgentUpdateItem[];
+  }) =>
+    requestJson<ApBatchCreateResponse>('/api/ap/agents/batch-update', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  resetApAgentPassword: (customerName: string, agentId: string) =>
+    requestJson<ApBatchResultItem>('/api/ap/agents/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ customerName, agentId }),
+    }),
+
+  // Unused Resources & Activity Tracking
+  getUnusedPolicy: () => requestJson<UnusedPolicyDto>('/api/unused/policy'),
+  saveUnusedPolicy: (payload: UnusedPolicyDto) =>
+    requestJson<UnusedPolicyDto>('/api/unused/policy', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  testRecseeDb: (payload?: RecseeDbTestRequest) =>
+    requestJson<RecseeDbTestResponse>('/api/unused/recsee-db/test', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  getUnusedStatus: () => requestJson<UnusedSyncStatusResponse>('/api/unused/status'),
+  triggerUnusedSync: (payload?: { mode?: 'INCREMENTAL' | 'FULL_BACKFILL' | 'CENTER_AP'; customerName?: string }) =>
+    requestJson<UnusedSyncStatusResponse>('/api/unused/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload || { mode: 'INCREMENTAL' }),
+    }),
+  getUnusedPreview: (limit = 5) =>
+    requestJson<UnusedPreviewResponse>(`/api/unused/preview?limit=${limit}`),
+  getUnusedItems: (params?: {
+    resourceType?: string;
+    customer?: string;
+    stageId?: string;
+    minIdleDays?: number;
+    search?: string;
+    includeNew?: boolean;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.resourceType) qs.set('resourceType', params.resourceType);
+    if (params?.customer) qs.set('customer', params.customer);
+    if (params?.stageId) qs.set('stageId', params.stageId);
+    if (params?.minIdleDays !== undefined) qs.set('minIdleDays', String(params.minIdleDays));
+    if (params?.search) qs.set('search', params.search);
+    if (params?.includeNew) qs.set('includeNew', 'true');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return requestJson<UnusedItemsResponse>(`/api/unused/items${q ? `?${q}` : ''}`);
+  },
+  lookupUnusedMap: (payload: { customerName?: string; extNums?: string[]; agentKeys?: string[] }) =>
+    requestJson<UnusedLookupMapResponse>('/api/unused/lookup-map', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  purgeUnusedDeleted: (payload: {
+    customerName?: string;
+    extNums?: string[];
+    ctiLoginIds?: string[];
+    apAgentIds?: string[];
+    personEmpIds?: string[];
+    summaryIds?: number[];
+  }) =>
+    requestJson<{ removed: number }>('/api/unused/purge-deleted', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

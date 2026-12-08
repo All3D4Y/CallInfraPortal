@@ -34,8 +34,8 @@ public class AuthService {
     private static final String INITIAL_PASSWORD_MARKER = "__INITIAL_PASSWORD_PENDING__";
     private static final String USER_SELECT_COLS =
             "SELECT id, username, %s AS password_hash, display_name, role, affiliation_major_id, affiliation_sub_id, "
-            + "is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, permission_overrides::text, "
-            + "must_change_password, deleted_at, delete_scheduled_at, deleted_by, "
+            + "is_active, assigned_customers::text, restrict_to_assigned, allow_agent_group, allow_ap_info, allow_unused_read, permission_overrides::text, "
+            + "must_change_password, failed_login_attempts, deleted_at, delete_scheduled_at, deleted_by, "
             + "CASE WHEN deleted_at IS NOT NULL AND delete_scheduled_at IS NOT NULL "
             + "THEN GREATEST(0, EXTRACT(EPOCH FROM (delete_scheduled_at - NOW()))::BIGINT) ELSE 0 END AS remaining_delete_seconds, "
             + "last_login_at, created_at FROM users ";
@@ -53,6 +53,8 @@ public class AuthService {
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
         public boolean allowAgentGroup;
+        public boolean allowApInfo;
+        public boolean allowUnusedRead;
 
         public boolean isStaff() {
             return "STAFF".equalsIgnoreCase(role);
@@ -117,7 +119,10 @@ public class AuthService {
             throw new IllegalStateException("삭제 대기 중인 계정입니다. 관리자에게 복구를 요청하세요.");
         }
         if (!user.isActive) {
-            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
+            if (user.failedLoginAttempts >= 5) {
+                throw new IllegalStateException("비밀번호 5회 이상 오류로 비활성화된 계정입니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
+            }
+            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
         }
         CheckUsernameResponse resp = new CheckUsernameResponse();
         resp.username = user.username;
@@ -152,7 +157,10 @@ public class AuthService {
         }
         if (!user.isActive) {
             auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "", "비활성화된 계정", null);
-            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
+            if (user.failedLoginAttempts >= 5) {
+                throw new IllegalStateException("비밀번호 5회 이상 오류로 비활성화된 계정입니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
+            }
+            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
         }
 
         if (INITIAL_PASSWORD_MARKER.equals(user.passwordHash)) {
@@ -167,11 +175,27 @@ public class AuthService {
             throw new IllegalArgumentException("비밀번호를 입력하세요.");
         }
         if (!passwordEncoder.matches(req.password, user.passwordHash)) {
-            auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "", "비밀번호 불일치", null);
-            throw new IllegalArgumentException("아이디 또는 비밀번호가 올바르지 않습니다.");
+            int nextFails = user.failedLoginAttempts + 1;
+            boolean isSuperAdmin = "admin".equalsIgnoreCase(user.username);
+            if (!isSuperAdmin && nextFails >= 5) {
+                jdbc.update("UPDATE users SET failed_login_attempts = ?, is_active = FALSE, updated_at = NOW() WHERE id = ?",
+                        nextFails, user.id);
+                auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "",
+                        "비밀번호 오류 " + nextFails + "회로 계정 자동 비활성화", null);
+                throw new IllegalStateException("비밀번호 오류 " + nextFails + "회로 계정이 비활성화되었습니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
+            }
+            jdbc.update("UPDATE users SET failed_login_attempts = ?, updated_at = NOW() WHERE id = ?",
+                    nextFails, user.id);
+            auditService.recordWithOperator(uname, "LOGIN_FAIL", "Auth", "User", uname, "", "",
+                    "비밀번호 오류 " + nextFails + "회", null);
+            throw new IllegalArgumentException(!isSuperAdmin
+                    ? ("비밀번호 오류 " + nextFails + "회 (5회 오류 시 계정 비활성화)")
+                    : ("비밀번호 오류 " + nextFails + "회"));
         }
 
         if (user.mustChangePassword) {
+            jdbc.update("UPDATE users SET failed_login_attempts = 0, updated_at = NOW() WHERE id = ?", user.id);
+            user.failedLoginAttempts = 0;
             LoginResponse resp = new LoginResponse();
             resp.requirePasswordSetup = true;
             resp.setupToken = jwtProvider.generatePasswordSetupToken(user.username, user.role, user.displayName);
@@ -179,7 +203,8 @@ public class AuthService {
             return resp;
         }
 
-        jdbc.update("UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE id = ?", user.id);
+        jdbc.update("UPDATE users SET failed_login_attempts = 0, last_login_at = NOW(), updated_at = NOW() WHERE id = ?", user.id);
+        user.failedLoginAttempts = 0;
         user.lastLoginAt = new Timestamp(System.currentTimeMillis());
 
         String token = jwtProvider.generateToken(user.username, user.role, user.displayName);
@@ -209,7 +234,10 @@ public class AuthService {
         }
         UserRow user = found.get(0);
         if (!user.isActive) {
-            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 문의하세요.");
+            if (user.failedLoginAttempts >= 5) {
+                throw new IllegalStateException("비밀번호 5회 이상 오류로 비활성화된 계정입니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
+            }
+            throw new IllegalStateException("비활성화된 계정입니다. 관리자에게 활성화 및 비밀번호 초기화를 요청하세요.");
         }
         if (!user.mustChangePassword && !INITIAL_PASSWORD_MARKER.equals(user.passwordHash)) {
             throw new IllegalStateException("이미 초기 비밀번호 설정이 완료된 계정입니다. 일반 로그인을 이용해 주세요.");
@@ -217,9 +245,10 @@ public class AuthService {
 
         String nextHash = passwordEncoder.encode(req.newPassword.trim());
         jdbc.update(
-                "UPDATE users SET password_hash = ?, must_change_password = FALSE, last_login_at = NOW(), updated_at = NOW() WHERE id = ?",
+                "UPDATE users SET password_hash = ?, must_change_password = FALSE, failed_login_attempts = 0, last_login_at = NOW(), updated_at = NOW() WHERE id = ?",
                 nextHash, user.id);
         user.mustChangePassword = false;
+        user.failedLoginAttempts = 0;
         user.lastLoginAt = new Timestamp(System.currentTimeMillis());
 
         auditService.recordWithOperator(user.username, "UPDATE", "Auth", "User", user.username, "", "", "최초 로그인 비밀번호 설정 완료", null);
@@ -261,6 +290,8 @@ public class AuthService {
             sc.assignedCustomers = Collections.emptyList();
             sc.restrictToAssigned = true;
             sc.allowAgentGroup = false;
+            sc.allowApInfo = false;
+            sc.allowUnusedRead = false;
             return sc;
         }
         ResolvedAffiliation aff = rbacService.resolveAffiliationForUser(
@@ -269,6 +300,8 @@ public class AuthService {
             sc.role = "ADMIN";
             sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
             sc.allowAgentGroup = true;
+            sc.allowApInfo = true;
+            sc.allowUnusedRead = true;
             sc.restrictToAssigned = false;
             return sc;
         }
@@ -276,6 +309,8 @@ public class AuthService {
         sc.role = RbacAndPrefsService.deriveCompatRole(aff.sub);
         sc.assignedCustomers = row.assignedCustomers != null ? row.assignedCustomers : new ArrayList<>();
         sc.allowAgentGroup = row.allowAgentGroup;
+        sc.allowApInfo = row.allowApInfo;
+        sc.allowUnusedRead = row.allowUnusedRead;
         sc.restrictToAssigned = centerScoped;
         return sc;
     }
@@ -341,19 +376,25 @@ public class AuthService {
         boolean allowAg = centerScoped && (overrides.containsKey("agentgroup.manage")
                 ? Boolean.TRUE.equals(overrides.get("agentgroup.manage"))
                 : Boolean.TRUE.equals(req.allowAgentGroup));
+        boolean allowAp = centerScoped && (overrides.containsKey("ap.read")
+                ? Boolean.TRUE.equals(overrides.get("ap.read"))
+                : Boolean.TRUE.equals(req.allowApInfo));
+        boolean allowUnused = centerScoped && (overrides.containsKey("unused.read")
+                ? Boolean.TRUE.equals(overrides.get("unused.read"))
+                : Boolean.TRUE.equals(req.allowUnusedRead));
 
         String hash = isBlank(req.password)
                 ? INITIAL_PASSWORD_MARKER
                 : passwordEncoder.encode(req.password.trim());
 
         jdbc.update(
-                "INSERT INTO users (username, password_hash, display_name, role, affiliation_major_id, affiliation_sub_id, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, permission_overrides, must_change_password) "
-                + "VALUES (?, ?, ?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, ?::jsonb, TRUE)",
-                uname, hash, dname, role, aff.majorId, aff.sub != null ? aff.sub.id : "", assignedJson, centerScoped, allowAg, toJsonOverrides(overrides));
+                "INSERT INTO users (username, password_hash, display_name, role, affiliation_major_id, affiliation_sub_id, is_active, assigned_customers, restrict_to_assigned, allow_agent_group, allow_ap_info, allow_unused_read, permission_overrides, must_change_password) "
+                + "VALUES (?, ?, ?, ?, ?, ?, TRUE, ?::jsonb, ?, ?, ?, ?, ?::jsonb, TRUE)",
+                uname, hash, dname, role, aff.majorId, aff.sub != null ? aff.sub.id : "", assignedJson, centerScoped, allowAg, allowAp, allowUnused, toJsonOverrides(overrides));
         auditService.recordSimple("CREATE", "Auth", "User", uname, "", "",
                 "계정 생성 소속=" + aff.majorName + "/" + (aff.sub != null ? aff.sub.name : "")
                         + (centerScoped && req.assignedCustomers != null && !req.assignedCustomers.isEmpty() ? " 담당센터=" + req.assignedCustomers.size() : "")
-                        + (centerScoped ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") : "")
+                        + (centerScoped ? " AgentGroup배정=" + (allowAg ? "ON" : "OFF") + " AP정보=" + (allowAp ? "ON" : "OFF") + " 미사용조회=" + (allowUnused ? "ON" : "OFF") : "")
                         + (!overrides.isEmpty() ? " 개별권한=" + overrides.size() + "건" : ""));
         return getUserInfo(uname);
     }
@@ -418,7 +459,7 @@ public class AuthService {
                     nextAff.majorId, nextAff.sub.id, effectiveRole, nextAff.sub.centerScoped, id);
             if (!nextAff.sub.centerScoped) {
                 jdbc.update(
-                        "UPDATE users SET assigned_customers = '[]'::jsonb, allow_agent_group = FALSE WHERE id = ?",
+                        "UPDATE users SET assigned_customers = '[]'::jsonb, allow_agent_group = FALSE, allow_ap_info = FALSE, allow_unused_read = FALSE WHERE id = ?",
                         id);
             }
             if (nextAff.sub.centerScoped && existing.permissionOverrides.containsKey("person.temp_grant")) {
@@ -443,15 +484,19 @@ public class AuthService {
             if ("admin".equalsIgnoreCase(uname) && !req.isActive) {
                 throw new IllegalArgumentException("기본 admin 계정은 비활성화할 수 없습니다.");
             }
-            jdbc.update("UPDATE users SET is_active = ?, updated_at = NOW() WHERE id = ?", req.isActive, id);
+            if (Boolean.TRUE.equals(req.isActive)) {
+                jdbc.update("UPDATE users SET is_active = TRUE, failed_login_attempts = 0, updated_at = NOW() WHERE id = ?", id);
+            } else {
+                jdbc.update("UPDATE users SET is_active = FALSE, updated_at = NOW() WHERE id = ?", id);
+            }
         }
         if (Boolean.TRUE.equals(req.resetToInitial)) {
             jdbc.update(
-                    "UPDATE users SET password_hash = ?, must_change_password = TRUE, updated_at = NOW() WHERE id = ?",
+                    "UPDATE users SET password_hash = ?, must_change_password = TRUE, failed_login_attempts = 0, updated_at = NOW() WHERE id = ?",
                     INITIAL_PASSWORD_MARKER, id);
         } else if (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) {
             jdbc.update(
-                    "UPDATE users SET password_hash = ?, must_change_password = TRUE, updated_at = NOW() WHERE id = ?",
+                    "UPDATE users SET password_hash = ?, must_change_password = TRUE, failed_login_attempts = 0, updated_at = NOW() WHERE id = ?",
                     passwordEncoder.encode(req.resetPassword.trim()), id);
         }
 
@@ -470,6 +515,26 @@ public class AuthService {
                 existing.permissionOverrides = cleaned;
             }
         }
+        if (req.allowApInfo != null && isCenterScoped) {
+            boolean allowAp = Boolean.TRUE.equals(req.allowApInfo);
+            jdbc.update("UPDATE users SET allow_ap_info = ?, updated_at = NOW() WHERE id = ?", allowAp, id);
+            if (existing.permissionOverrides.containsKey("ap.read")) {
+                Map<String, Boolean> cleaned = new LinkedHashMap<>(existing.permissionOverrides);
+                cleaned.remove("ap.read");
+                jdbc.update("UPDATE users SET permission_overrides = ?::jsonb WHERE id = ?", toJsonOverrides(cleaned), id);
+                existing.permissionOverrides = cleaned;
+            }
+        }
+        if (req.allowUnusedRead != null && isCenterScoped) {
+            boolean allowUnused = Boolean.TRUE.equals(req.allowUnusedRead);
+            jdbc.update("UPDATE users SET allow_unused_read = ?, updated_at = NOW() WHERE id = ?", allowUnused, id);
+            if (existing.permissionOverrides.containsKey("unused.read")) {
+                Map<String, Boolean> cleaned = new LinkedHashMap<>(existing.permissionOverrides);
+                cleaned.remove("unused.read");
+                jdbc.update("UPDATE users SET permission_overrides = ?::jsonb WHERE id = ?", toJsonOverrides(cleaned), id);
+                existing.permissionOverrides = cleaned;
+            }
+        }
         if (req.permissionOverrides != null) {
             if ("admin".equalsIgnoreCase(uname)) {
                 throw new IllegalArgumentException("기본 admin 계정의 권한은 제한할 수 없습니다.");
@@ -477,17 +542,19 @@ public class AuthService {
             Map<String, Boolean> cleanOverrides = sanitizeOverrides(req.permissionOverrides, uname, effectiveRole, isCenterScoped);
             jdbc.update("UPDATE users SET permission_overrides = ?::jsonb, updated_at = NOW() WHERE id = ?",
                     toJsonOverrides(cleanOverrides), id);
-            if (isCenterScoped && cleanOverrides.containsKey("agentgroup.manage")) {
-                boolean allowAg = Boolean.TRUE.equals(cleanOverrides.get("agentgroup.manage"));
-                jdbc.update("UPDATE users SET allow_agent_group = ?, updated_at = NOW() WHERE id = ?", allowAg, id);
-            } else if (isCenterScoped) {
-                jdbc.update("UPDATE users SET allow_agent_group = FALSE WHERE id = ?", id);
+            if (isCenterScoped) {
+                boolean allowAg = cleanOverrides.containsKey("agentgroup.manage") && Boolean.TRUE.equals(cleanOverrides.get("agentgroup.manage"));
+                boolean allowAp = cleanOverrides.containsKey("ap.read") && Boolean.TRUE.equals(cleanOverrides.get("ap.read"));
+                boolean allowUnused = cleanOverrides.containsKey("unused.read") && Boolean.TRUE.equals(cleanOverrides.get("unused.read"));
+                jdbc.update("UPDATE users SET allow_agent_group = ?, allow_ap_info = ?, allow_unused_read = ? WHERE id = ?", allowAg, allowAp, allowUnused, id);
             }
         }
         auditService.recordSimple("UPDATE", "Auth", "User", uname, "", "",
                 "계정 정보 수정"
                         + (!isBlank(req.affiliationSubId) ? " (소속=" + effectiveAff.majorName + "/" + effectiveAff.sub.name + ")" : "")
                         + (req.allowAgentGroup != null ? " (AgentGroup배정=" + (Boolean.TRUE.equals(req.allowAgentGroup) ? "ON" : "OFF") + ")" : "")
+                        + (req.allowApInfo != null ? " (AP정보=" + (Boolean.TRUE.equals(req.allowApInfo) ? "ON" : "OFF") + ")" : "")
+                        + (req.allowUnusedRead != null ? " (미사용조회=" + (Boolean.TRUE.equals(req.allowUnusedRead) ? "ON" : "OFF") + ")" : "")
                         + (req.permissionOverrides != null ? " (개별 세부권한=" + req.permissionOverrides.size() + "건)" : "")
                         + (Boolean.TRUE.equals(req.resetToInitial) || (req.resetPassword != null && !req.resetPassword.trim().isEmpty()) ? " (비밀번호 초기화)" : ""));
         return getUserInfo(uname);
@@ -588,8 +655,11 @@ public class AuthService {
         u.assignedCustomers = parseJsonList(rs.getString("assigned_customers"));
         u.restrictToAssigned = rs.getBoolean("restrict_to_assigned");
         u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+        u.allowApInfo = rs.getBoolean("allow_ap_info");
+        u.allowUnusedRead = rs.getBoolean("allow_unused_read");
         u.permissionOverrides = parseJsonOverrides(rs.getString("permission_overrides"));
         u.mustChangePassword = rs.getBoolean("must_change_password");
+        u.failedLoginAttempts = rs.getInt("failed_login_attempts");
         u.deletedAt = rs.getTimestamp("deleted_at");
         u.deleteScheduledAt = rs.getTimestamp("delete_scheduled_at");
         u.deletedBy = rs.getString("deleted_by");
@@ -682,8 +752,11 @@ public class AuthService {
         d.assignedCustomers = u.assignedCustomers != null ? new ArrayList<>(u.assignedCustomers) : Collections.emptyList();
         d.restrictToAssigned = d.centerScoped;
         d.allowAgentGroup = u.allowAgentGroup;
+        d.allowApInfo = u.allowApInfo;
+        d.allowUnusedRead = u.allowUnusedRead;
         d.permissionOverrides = u.permissionOverrides != null ? new LinkedHashMap<>(u.permissionOverrides) : new LinkedHashMap<>();
         d.mustChangePassword = u.mustChangePassword;
+        d.failedLoginAttempts = u.failedLoginAttempts;
         d.deletedAt = u.deletedAt != null ? sdf.format(u.deletedAt) : "";
         d.deleteScheduledAt = u.deleteScheduledAt != null ? sdf.format(u.deleteScheduledAt) : "";
         d.deletedBy = u.deletedBy != null ? u.deletedBy : "";
@@ -707,8 +780,11 @@ public class AuthService {
         List<String> assignedCustomers = new ArrayList<>();
         boolean restrictToAssigned;
         boolean allowAgentGroup;
+        boolean allowApInfo;
+        boolean allowUnusedRead;
         Map<String, Boolean> permissionOverrides = new LinkedHashMap<>();
         boolean mustChangePassword;
+        int failedLoginAttempts;
         Timestamp deletedAt;
         Timestamp deleteScheduledAt;
         String deletedBy;

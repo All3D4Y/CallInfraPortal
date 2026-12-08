@@ -5,6 +5,7 @@ import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
 import { PortalShell } from './components/PortalShell';
 import { CcpStandaloneWidgetPage } from './pages/CcpStandaloneWidgetPage';
+import { attachDraggableModalHandlers } from './utils/modalDrag';
 
 const Gate: React.FC = () => {
   const { user, loading } = useAuth();
@@ -84,7 +85,9 @@ const Gate: React.FC = () => {
     window.addEventListener('click', onGlobalClickCapture, true);
     window.addEventListener('blur', resetDragFlag);
     window.addEventListener('keydown', onGlobalKeyDown);
+    const detachModalDrag = attachDraggableModalHandlers(window);
     return () => {
+      detachModalDrag();
       resetDragFlag();
       window.removeEventListener('mousedown', onGlobalMouseDownCapture, true);
       window.removeEventListener('mouseup', onGlobalMouseUpCapture, true);
@@ -106,7 +109,7 @@ const Gate: React.FC = () => {
           background: 'var(--app-bg)',
         }}
       >
-        Call Infra Portal 인증 확인 중...
+        TelOps 인증 확인 중...
       </div>
     );
   }

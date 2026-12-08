@@ -453,9 +453,6 @@ export const CcpBlockDetailModal: React.FC<Props> = ({
 
           {/* Table / Card Visual Preview with Inline Header Checkboxes */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-              열 이름 옆 체크를 해제하면 회색으로 비활성화되며 실제 위젯에서 제외됩니다.
-            </div>
             {renderPreviewBody()}
           </div>
         </div>

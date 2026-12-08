@@ -90,6 +90,17 @@ public class SettingsService {
         }
         resp.recsee = recsee;
 
+        Map<String, Object> recseeDb = readSetting("recsee.db.config");
+        if (recseeDb.isEmpty()) {
+            recseeDb.put("enabled", true);
+            recseeDb.put("host", "10.62.130.219");
+            recseeDb.put("port", 5432);
+            recseeDb.put("database", "recsee3p");
+            recseeDb.put("username", "postgres");
+            recseeDb.put("statementTimeoutMs", 15000);
+        }
+        resp.recseeDb = recseeDb;
+
         Map<String, Object> stt = readSetting("stt.config");
         if (stt.isEmpty()) {
             stt.put("enabled", true);
@@ -104,6 +115,16 @@ public class SettingsService {
             stt.put("trustSelfSigned", true);
         }
         resp.stt = stt;
+
+        Map<String, Object> ap = readSetting("ap.config");
+        if (ap.isEmpty()) {
+            ap.put("enabled", true);
+            ap.put("defaultUsername", "UP001");
+            ap.put("autoRotatePassword", true);
+            ap.put("trustSelfSigned", true);
+            ap.put("defaultDnFallback", "00000");
+        }
+        resp.ap = ap;
 
         Map<String, Object> ui = readSetting("ui.defaults");
         if (ui.isEmpty()) {
@@ -136,8 +157,14 @@ public class SettingsService {
         if (req != null && req.recsee != null && !req.recsee.isEmpty()) {
             upsertSetting("recsee.config", req.recsee, user);
         }
+        if (req != null && req.recseeDb != null && !req.recseeDb.isEmpty()) {
+            upsertSetting("recsee.db.config", req.recseeDb, user);
+        }
         if (req != null && req.stt != null && !req.stt.isEmpty()) {
             upsertSetting("stt.config", req.stt, user);
+        }
+        if (req != null && req.ap != null && !req.ap.isEmpty()) {
+            upsertSetting("ap.config", req.ap, user);
         }
         if (req != null && req.ui != null && !req.ui.isEmpty()) {
             upsertSetting("ui.defaults", req.ui, user);

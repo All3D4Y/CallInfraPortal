@@ -59,18 +59,21 @@ public class PersonProvisionService {
     private final CustomerCatalogService customerCatalog;
     private final AuthService authService;
     private final AuditService auditService;
+    private final SnapshotService snapshotService;
 
     public PersonProvisionService(
             GenesysSessionManager sessionManager,
             CmFolderResolver folderResolver,
             CustomerCatalogService customerCatalog,
             AuthService authService,
-            AuditService auditService) {
+            AuditService auditService,
+            SnapshotService snapshotService) {
         this.sessionManager = sessionManager;
         this.folderResolver = folderResolver;
         this.customerCatalog = customerCatalog;
         this.authService = authService;
         this.auditService = auditService;
+        this.snapshotService = snapshotService;
     }
 
     public PersonLoginPoolResponse fetchAvailableLogins(String customerName) throws Exception {
@@ -267,6 +270,8 @@ public class PersonProvisionService {
                 }
             }
         }
+
+        snapshotService.captureCheckpointIfConnected("Person 일괄 생성 전 (" + cust.name + ")");
 
         int tenantDbid = sessionManager.getTenantDbid();
 
@@ -524,6 +529,8 @@ public class PersonProvisionService {
         Map<String, CfgAgentLogin> customerLoginsByCode = loadCustomerAgentLoginsByCode(service, folderIdx, cust);
         List<CfgPerson> folderPersons = loadPersonsInFolder(service, pResolved.folder.getDBID());
 
+        snapshotService.captureCheckpointIfConnected("Person 정보 수정 전 (" + cust.name + ")");
+
         try {
             for (PersonManagePayloadItem row : rows) {
                 String origUn = safeTrim(row.originalUserName);
@@ -735,6 +742,17 @@ public class PersonProvisionService {
 
         Map<Integer, String> loginCodeByDbid = loadAllAgentLoginCodesByDbid(service);
         List<CfgPerson> folderPersons = loadPersonsInFolder(service, pResolved.folder.getDBID());
+
+        boolean hasMatchedDeleteTarget = rows.stream().anyMatch(row -> {
+            String origUn = safeTrim(row.originalUserName);
+            if (origUn.isEmpty()) origUn = safeTrim(row.userName);
+            String origEid = safeTrim(row.originalEmployeeId);
+            if (origEid.isEmpty()) origEid = safeTrim(row.employeeId);
+            return findPersonInList(folderPersons, origUn, origEid) != null;
+        });
+        if (hasMatchedDeleteTarget) {
+            snapshotService.captureCheckpointIfConnected("Person 삭제 전 (" + cust.name + ")");
+        }
 
         // Phase 1: Resolve targets & unlink Agent Logins FIRST before deleting any Person objects
         List<PendingDeleteTarget> readyToDelete = new ArrayList<>();

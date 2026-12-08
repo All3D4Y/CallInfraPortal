@@ -37,8 +37,11 @@ public class AuthDtos {
         public List<String> assignedCustomers = new ArrayList<>();
         public boolean restrictToAssigned;
         public boolean allowAgentGroup;
+        public boolean allowApInfo;
+        public boolean allowUnusedRead;
         public Map<String, Boolean> permissionOverrides = new LinkedHashMap<>();
         public boolean mustChangePassword;
+        public int failedLoginAttempts;
         public String deletedAt;
         public String deleteScheduledAt;
         public String deletedBy;
@@ -73,6 +76,8 @@ public class AuthDtos {
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
         public Boolean allowAgentGroup;
+        public Boolean allowApInfo;
+        public Boolean allowUnusedRead;
         public Map<String, Boolean> permissionOverrides;
     }
 
@@ -88,6 +93,8 @@ public class AuthDtos {
         public List<String> assignedCustomers;
         public Boolean restrictToAssigned;
         public Boolean allowAgentGroup;
+        public Boolean allowApInfo;
+        public Boolean allowUnusedRead;
         public Map<String, Boolean> permissionOverrides;
     }
 }

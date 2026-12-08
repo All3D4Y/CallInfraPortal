@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   ChevronRight,
   Database,
   Edit3,
@@ -8,6 +9,7 @@ import {
   Lock,
   Mic,
   PlugZap,
+  Plus,
   PowerOff,
   Radio,
   RefreshCw,
@@ -15,21 +17,28 @@ import {
   Search,
   Server,
   Terminal,
+  Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import {
+  ApOverrideDto,
   CenterMappingDto,
   ExternalResourceConnectorDto,
   HealthResponse,
   PortalSettingsResponse,
 } from '../types/portal';
 
-type InfraModalType = 'genesys' | 'statserver' | 'topology' | 'oxe' | 'recsee' | 'stt' | 'connector' | null;
+type InfraModalType = 'genesys' | 'statserver' | 'topology' | 'oxe' | 'recsee' | 'recseeDb' | 'stt' | 'ap' | 'connector' | null;
 
-export const AdminInfraPage: React.FC = () => {
+interface AdminInfraProps {
+  onBack?: () => void;
+}
+
+export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack }) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -104,6 +113,18 @@ export const AdminInfraPage: React.FC = () => {
   const [recseeTestBusy, setRecseeTestBusy] = useState(false);
   const [recseeTestMsg, setRecseeTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Recsee PostgreSQL Read-Only DB connector
+  const [recseeDbEnabled, setRecseeDbEnabled] = useState(true);
+  const [recseeDbHost, setRecseeDbHost] = useState('10.62.130.219');
+  const [recseeDbPort, setRecseeDbPort] = useState('5432');
+  const [recseeDbName, setRecseeDbName] = useState('recsee3p');
+  const [recseeDbUsername, setRecseeDbUsername] = useState('postgres');
+  const [recseeDbPassword, setRecseeDbPassword] = useState('');
+  const [hasRecseeDbPassword, setHasRecseeDbPassword] = useState(false);
+  const [recseeDbTimeoutMs, setRecseeDbTimeoutMs] = useState('15000');
+  const [recseeDbTestBusy, setRecseeDbTestBusy] = useState(false);
+  const [recseeDbTestMsg, setRecseeDbTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   // Voistore STT web connector
   const [sttEnabled, setSttEnabled] = useState(true);
   const [sttBaseUrl, setSttBaseUrl] = useState('https://voistore.lbucess.com:8443');
@@ -119,6 +140,23 @@ export const AdminInfraPage: React.FC = () => {
   const [sttTrustSsl, setSttTrustSsl] = useState(true);
   const [sttTestBusy, setSttTestBusy] = useState(false);
   const [sttTestMsg, setSttTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // LBUcess Omni AP global + per-center override settings
+  const [apEnabled, setApEnabled] = useState(true);
+  const [apDefaultUsername, setApDefaultUsername] = useState('UP001');
+  const [apDefaultPassword, setApDefaultPassword] = useState('');
+  const [apSecondaryPassword, setApSecondaryPassword] = useState('');
+  const [hasApDefaultPw, setHasApDefaultPw] = useState(false);
+  const [hasApSecondaryPw, setHasApSecondaryPw] = useState(false);
+  const [apAutoRotate, setApAutoRotate] = useState(true);
+  const [apTrustSsl, setApTrustSsl] = useState(true);
+  const [apDnFallback, setApDnFallback] = useState('00000');
+  const [apRotatedCount, setApRotatedCount] = useState(0);
+  const [apOverrides, setApOverrides] = useState<ApOverrideDto[]>([]);
+  const [apTestUrl, setApTestUrl] = useState('https://gsnws-ap.lbucess.com');
+  const [apTestCustomer, setApTestCustomer] = useState('');
+  const [apTestBusy, setApTestBusy] = useState(false);
+  const [apTestMsg, setApTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadAll = async () => {
     setLoading(true);
@@ -184,6 +222,15 @@ export const AdminInfraPage: React.FC = () => {
         setHasRecseePassword(Boolean(s.recsee.hasPassword));
         setRecseeTrustSsl(s.recsee.trustSelfSigned !== false);
       }
+      if (s.recseeDb) {
+        setRecseeDbEnabled(s.recseeDb.enabled !== false);
+        setRecseeDbHost(s.recseeDb.host || '10.62.130.219');
+        setRecseeDbPort(String(s.recseeDb.port || 5432));
+        setRecseeDbName(s.recseeDb.database || 'recsee3p');
+        setRecseeDbUsername(s.recseeDb.username || 'postgres');
+        setHasRecseeDbPassword(Boolean(s.recseeDb.hasPassword));
+        setRecseeDbTimeoutMs(String(s.recseeDb.statementTimeoutMs || 15000));
+      }
       if (s.stt) {
         setSttEnabled(s.stt.enabled !== false);
         setSttBaseUrl(s.stt.baseUrl || 'https://voistore.lbucess.com:8443');
@@ -197,6 +244,17 @@ export const AdminInfraPage: React.FC = () => {
         setSttForceDup(s.stt.forceDuplicateLogin !== false);
         setSttTrustSsl(s.stt.trustSelfSigned !== false);
       }
+      if (s.ap) {
+        setApEnabled(s.ap.enabled !== false);
+        setApDefaultUsername(s.ap.defaultUsername || 'UP001');
+        setHasApDefaultPw(Boolean(s.ap.hasDefaultPassword));
+        setHasApSecondaryPw(Boolean(s.ap.hasSecondaryPassword));
+        setApAutoRotate(s.ap.autoRotatePassword !== false);
+        setApTrustSsl(s.ap.trustSelfSigned !== false);
+        setApDnFallback(s.ap.defaultDnFallback || '00000');
+        setApRotatedCount(s.ap.rotatedCount || 0);
+        setApOverrides(Array.isArray(s.ap.overrides) ? s.ap.overrides : []);
+      }
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -209,12 +267,14 @@ export const AdminInfraPage: React.FC = () => {
   }, [user]);
 
   const closeModal = () => {
-    if (busy || sshTestBusy || recseeTestBusy || sttTestBusy) return;
+    if (busy || sshTestBusy || recseeTestBusy || recseeDbTestBusy || sttTestBusy || apTestBusy) return;
     setActiveModal(null);
     setSelectedConnector(null);
     setSshTestMsg(null);
     setRecseeTestMsg(null);
+    setRecseeDbTestMsg(null);
     setSttTestMsg(null);
+    setApTestMsg(null);
   };
 
   const genesysPayload = () => {
@@ -376,6 +436,56 @@ export const AdminInfraPage: React.FC = () => {
     }
   };
 
+  const handleSaveRecseeDb = async () => {
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        enabled: recseeDbEnabled,
+        host: recseeDbHost.trim(),
+        port: parseInt(recseeDbPort, 10) || 5432,
+        database: recseeDbName.trim() || 'recsee3p',
+        username: recseeDbUsername.trim() || 'postgres',
+        statementTimeoutMs: parseInt(recseeDbTimeoutMs, 10) || 15000,
+      };
+      if (recseeDbPassword) payload.password = recseeDbPassword;
+      const saved = await api.updateSettings({ recseeDb: payload as any });
+      setRecseeDbPassword('');
+      if (saved.recseeDb) {
+        setHasRecseeDbPassword(Boolean(saved.recseeDb.hasPassword));
+      }
+      await loadAll();
+      notify('Recsee 녹취 DB 설정이 저장되었습니다.', 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTestRecseeDb = async () => {
+    setRecseeDbTestBusy(true);
+    setRecseeDbTestMsg(null);
+    try {
+      const res = await api.testRecseeDb({
+        host: recseeDbHost.trim(),
+        port: parseInt(recseeDbPort, 10) || 5432,
+        database: recseeDbName.trim() || 'recsee3p',
+        username: recseeDbUsername.trim() || 'postgres',
+        password: recseeDbPassword || undefined,
+        statementTimeoutMs: parseInt(recseeDbTimeoutMs, 10) || 15000,
+      });
+      if (res.ok) {
+        setRecseeDbTestMsg({ ok: true, text: `${res.summary} (${res.elapsedSeconds}s)` });
+      } else {
+        setRecseeDbTestMsg({ ok: false, text: res.error || 'Recsee DB 연결 실패' });
+      }
+    } catch (e: any) {
+      setRecseeDbTestMsg({ ok: false, text: e.message });
+    } finally {
+      setRecseeDbTestBusy(false);
+    }
+  };
+
   const handleSaveStt = async () => {
     setBusy(true);
     try {
@@ -399,6 +509,45 @@ export const AdminInfraPage: React.FC = () => {
       }
       await loadAll();
       notify('Voistore STT 서버 설정이 저장되었습니다.', 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveAp = async () => {
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        enabled: apEnabled,
+        defaultUsername: apDefaultUsername.trim() || 'UP001',
+        autoRotatePassword: apAutoRotate,
+        trustSelfSigned: apTrustSsl,
+        defaultDnFallback: apDnFallback.trim() || '00000',
+        overrides: apOverrides.map((ov) => ({
+          customerName: ov.customerName.trim(),
+          enabled: ov.enabled !== false,
+          overrideApUrl: ov.overrideApUrl.trim(),
+          username: ov.username.trim(),
+          ...(ov.password ? { password: ov.password } : {}),
+          ...(ov.clearPassword ? { clearPassword: true } : {}),
+          notes: ov.notes.trim(),
+        })),
+      };
+      if (apDefaultPassword) payload.defaultPassword = apDefaultPassword;
+      if (apSecondaryPassword) payload.secondaryPassword = apSecondaryPassword;
+      const saved = await api.updateSettings({ ap: payload as any });
+      setApDefaultPassword('');
+      setApSecondaryPassword('');
+      if (saved.ap) {
+        setHasApDefaultPw(Boolean(saved.ap.hasDefaultPassword));
+        setHasApSecondaryPw(Boolean(saved.ap.hasSecondaryPassword));
+        setApRotatedCount(saved.ap.rotatedCount || 0);
+        setApOverrides(Array.isArray(saved.ap.overrides) ? saved.ap.overrides : []);
+      }
+      await loadAll();
+      notify('AP (LBUcess Omni) 연동 설정이 저장되었습니다.', 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -492,6 +641,11 @@ export const AdminInfraPage: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
         <div className="block-title-group">
+          {onBack && (
+            <button type="button" className="btn xs" onClick={onBack}>
+              <ArrowLeft size={12} /> 포탈 관리
+            </button>
+          )}
           <span className="block-title">연결 관리</span>
           <span className="chip">ADMIN 전용</span>
         </div>
@@ -760,6 +914,54 @@ export const AdminInfraPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Card 5B: Recsee DB (PostgreSQL 읽기 전용) */}
+          <div
+            role="button"
+            tabIndex={0}
+            className="infra-entity-card"
+            onClick={() => setActiveModal('recseeDb')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveModal('recseeDb');
+              }
+            }}
+          >
+            <div className="infra-card-head">
+              <div className="infra-card-icon is-ok">
+                <Database size={18} />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="infra-card-title">녹취 DB · Recsee PostgreSQL</div>
+                <div className="infra-card-sub mono">{recseeDbHost}:{recseeDbPort}/{recseeDbName}</div>
+              </div>
+              <span className={`pill ${recseeDbEnabled && recseeDbUsername && (hasRecseeDbPassword || recseeDbPassword) ? 'ok' : 'warn'}`}>
+                <span className="dot" />
+                {recseeDbEnabled && recseeDbUsername && (hasRecseeDbPassword || recseeDbPassword) ? '연결 구성됨' : 'PW 미설정'}
+              </span>
+            </div>
+
+            <div className="infra-card-specs">
+              <div className="infra-spec-row">
+                <span className="k">읽기 계정</span>
+                <span className="v mono">
+                  {recseeDbUsername || '(미설정)'} · {hasRecseeDbPassword ? 'PW 저장됨' : 'PW 없음'}
+                </span>
+              </div>
+              <div className="infra-spec-row">
+                <span className="k">용도 · 안전장치</span>
+                <span className="v mono">미사용 일수 집계 (READ ONLY)</span>
+              </div>
+            </div>
+
+            <div className="infra-card-foot">
+              <span>{recseeDbEnabled ? '수집 활성' : '비활성'}</span>
+              <span className="infra-card-action is-ok">
+                설정 · 연결 테스트 <ChevronRight size={13} />
+              </span>
+            </div>
+          </div>
+
           {/* Card 6: Voistore STT 서버 연동 */}
           <div
             role="button"
@@ -810,7 +1012,58 @@ export const AdminInfraPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 7+: Other Resource Connectors */}
+          {/* Card 7: LBUcess Omni AP 연동 */}
+          <div
+            role="button"
+            tabIndex={0}
+            className="infra-entity-card"
+            onClick={() => setActiveModal('ap')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveModal('ap');
+              }
+            }}
+          >
+            <div className="infra-card-head">
+              <div className="infra-card-icon is-ok">
+                <Users size={18} />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="infra-card-title">업무 AP · LBUcess Omni</div>
+                <div className="infra-card-sub mono">선번장 apUrl 자동 매핑</div>
+              </div>
+              <span className={`pill ${apEnabled && apDefaultUsername && (hasApDefaultPw || apDefaultPassword) ? 'ok' : 'warn'}`}>
+                <span className="dot" />
+                {apEnabled && apDefaultUsername && (hasApDefaultPw || apDefaultPassword) ? '연결 구성됨' : '계정 미설정'}
+              </span>
+            </div>
+
+            <div className="infra-card-specs">
+              <div className="infra-spec-row">
+                <span className="k">기본 계정</span>
+                <span className="v mono">
+                  {apDefaultUsername || 'UP001'} · {hasApDefaultPw ? 'PW 저장됨' : 'PW 없음'}
+                  {apAutoRotate ? ' (만료 자동회전)' : ''}
+                </span>
+              </div>
+              <div className="infra-spec-row">
+                <span className="k">예외/회전 현황</span>
+                <span className="v mono">
+                  예외 센터 {apOverrides.length}건 · 캐시 비번 {apRotatedCount}개 AP
+                </span>
+              </div>
+            </div>
+
+            <div className="infra-card-foot">
+              <span>{apEnabled ? '연동 활성' : '비활성'}</span>
+              <span className="infra-card-action is-ok">
+                설정 · 연결 테스트 <ChevronRight size={13} />
+              </span>
+            </div>
+          </div>
+
+          {/* Card 8+: Other Resource Connectors */}
           {connectors
             .filter((c) => c.id !== 'rec-db')
             .map((c) => (
@@ -1541,7 +1794,7 @@ export const AdminInfraPage: React.FC = () => {
               </div>
               <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
                 <div>
-                  <label className="field-label">계정 기본 권한그룹 (authType)</label>
+                  <label className="field-label">계정 기본 권한그룹</label>
                   <input className="input mono" value={sttDefaultAuthType} onChange={(e) => setSttDefaultAuthType(e.target.value)} />
                 </div>
                 <div>
@@ -1619,6 +1872,299 @@ export const AdminInfraPage: React.FC = () => {
         </div>
       )}
 
+      {/* Modal 6B: LBUcess Omni AP Connector Settings */}
+      {activeModal === 'ap' && (
+        <div className="modal-backdrop" onClick={closeModal}>
+          <div className="modal-card" style={{ width: 760, maxWidth: 'calc(100vw - 32px)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Users size={16} style={{ color: 'var(--ok-fg)' }} />
+                <span style={{ fontWeight: 700, fontSize: 14 }}>업무 AP (LBUcess Omni) 공통 연동 설정</span>
+              </div>
+              <button type="button" className="btn xs" disabled={busy || apTestBusy} onClick={closeModal}>
+                <X size={12} /> 닫기
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12 }}>
+                <input type="checkbox" checked={apEnabled} onChange={(e) => setApEnabled(e.target.checked)} />
+                <span>선번장 AP URL 기반 업무 AP 자동 연동 활성화</span>
+              </label>
+
+              <div className="infra-fields-3">
+                <div>
+                  <label className="field-label">기본 관리자 ID</label>
+                  <input
+                    className="input mono"
+                    value={apDefaultUsername}
+                    onChange={(e) => setApDefaultUsername(e.target.value)}
+                    placeholder="UP001"
+                  />
+                </div>
+                <div>
+                  <label className="field-label">
+                    기본 비밀번호 {hasApDefaultPw && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                  </label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={apDefaultPassword}
+                    onChange={(e) => setApDefaultPassword(e.target.value)}
+                    placeholder={hasApDefaultPw ? '저장된 비밀번호 유지 (변경 시 입력)' : '예: Gdt3U7HY!'}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">
+                    순환 보조 비밀번호 {hasApSecondaryPw && <span className="pill ok" style={{ marginLeft: 4 }}>저장됨</span>}
+                  </label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={apSecondaryPassword}
+                    onChange={(e) => setApSecondaryPassword(e.target.value)}
+                    placeholder={hasApSecondaryPw ? '저장됨 (미입력 시 !↔!! 자동 스왑)' : '예: Gdt3U7HY!!'}
+                  />
+                </div>
+              </div>
+
+              <div className="infra-summary-grid-2" style={{ marginBottom: 0 }}>
+                <div>
+                  <label className="field-label">내선번호 미입력 시 기본 Fallback DN</label>
+                  <input
+                    className="input mono"
+                    value={apDnFallback}
+                    onChange={(e) => setApDnFallback(e.target.value)}
+                    placeholder="00000"
+                  />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 6, fontSize: 12 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={apAutoRotate} onChange={(e) => setApAutoRotate(e.target.checked)} />
+                    <span>비밀번호 만료 시 자동 회전 (! ↔ !! / 보조비번 저장)</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={apTrustSsl} onChange={(e) => setApTrustSsl(e.target.checked)} />
+                    <span>내부 자체서명 HTTPS 인증서 허용 (Trust Self-Signed TLS)</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Per-center Overrides / Exclusions */}
+              <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+                    센터별 예외 · 계정 오버라이드 ({apOverrides.length}건)
+                  </span>
+                  <button
+                    type="button"
+                    className="btn xs"
+                    onClick={() =>
+                      setApOverrides((prev) => [
+                        ...prev,
+                        { customerName: '', enabled: true, overrideApUrl: '', username: '', password: '', notes: '' },
+                      ])
+                    }
+                  >
+                    <Plus size={12} /> 예외 행 추가
+                  </button>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  예: <strong>이랜드e몰</strong> 계정 <code>UP004</code> 지정, <strong>메가박스·삼정·하이프라자</strong> 비활성 제외, 또는 테스트용 <code>__TEST__</code> AP URL 매핑
+                </div>
+                {apOverrides.length > 0 && (
+                  <div className="table-wrap" style={{ maxHeight: 200, overflowY: 'auto' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 44, textAlign: 'center' }}>사용</th>
+                          <th>포털 센터명</th>
+                          <th>오버라이드 AP URL</th>
+                          <th style={{ width: 92 }}>계정 ID</th>
+                          <th style={{ width: 110 }}>비밀번호</th>
+                          <th>비고/제외 사유</th>
+                          <th style={{ width: 42 }}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {apOverrides.map((ov, idx) => (
+                          <tr key={idx}>
+                            <td style={{ textAlign: 'center' }}>
+                              <input
+                                type="checkbox"
+                                checked={ov.enabled !== false}
+                                onChange={(e) =>
+                                  setApOverrides((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, enabled: e.target.checked } : x))
+                                  )
+                                }
+                              />
+                            </td>
+                            <td>
+                              <input
+                                className="input sm"
+                                value={ov.customerName}
+                                onChange={(e) =>
+                                  setApOverrides((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, customerName: e.target.value } : x))
+                                  )
+                                }
+                                placeholder="예: 이랜드e몰"
+                              />
+                            </td>
+                            <td>
+                              <input
+                                className="input sm mono"
+                                value={ov.overrideApUrl}
+                                onChange={(e) =>
+                                  setApOverrides((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, overrideApUrl: e.target.value } : x))
+                                  )
+                                }
+                                placeholder="미입력 시 선번장 사용"
+                              />
+                            </td>
+                            <td>
+                              <input
+                                className="input sm mono"
+                                value={ov.username}
+                                onChange={(e) =>
+                                  setApOverrides((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, username: e.target.value } : x))
+                                  )
+                                }
+                                placeholder="UP001"
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="password"
+                                className="input sm"
+                                value={ov.password || ''}
+                                onChange={(e) =>
+                                  setApOverrides((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, password: e.target.value } : x))
+                                  )
+                                }
+                                placeholder={ov.hasPassword ? '저장됨' : '기본 사용'}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                className="input sm"
+                                value={ov.notes}
+                                onChange={(e) =>
+                                  setApOverrides((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, notes: e.target.value } : x))
+                                  )
+                                }
+                                placeholder="예외 사유"
+                              />
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn xs danger"
+                                onClick={() => setApOverrides((prev) => prev.filter((_, i) => i !== idx))}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Connection test */}
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                  <div style={{ flex: 1 }}>
+                    <label className="field-label">연결 테스트 AP Web URL (또는 센터명 지정)</label>
+                    <input
+                      className="input sm mono"
+                      value={apTestUrl}
+                      onChange={(e) => setApTestUrl(e.target.value)}
+                      placeholder="https://gsnws-ap.lbucess.com 또는 http://10.62.130.220:12311"
+                    />
+                  </div>
+                  <div style={{ width: 160 }}>
+                    <label className="field-label">센터명 (선택)</label>
+                    <input
+                      className="input sm"
+                      value={apTestCustomer}
+                      onChange={(e) => setApTestCustomer(e.target.value)}
+                      placeholder="선번장 센터명"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={apTestBusy || (!apTestUrl.trim() && !apTestCustomer.trim())}
+                    onClick={async () => {
+                      setApTestBusy(true);
+                      setApTestMsg(null);
+                      try {
+                        const res = await api.testApConnection({
+                          customerName: apTestCustomer.trim() || undefined,
+                          webUrl: apTestUrl.trim() || undefined,
+                          username: apDefaultUsername.trim() || undefined,
+                          password: apDefaultPassword || undefined,
+                          secondaryPassword: apSecondaryPassword || undefined,
+                          autoRotatePassword: apAutoRotate,
+                          trustSelfSigned: apTrustSsl,
+                        });
+                        if (res.ok) {
+                          setApTestMsg({
+                            ok: true,
+                            text: `[${res.elapsedSeconds}s] API=${res.apiBase} · ${res.summary}`,
+                          });
+                          notify('AP 연결 테스트 성공', 'ok');
+                        } else {
+                          setApTestMsg({ ok: false, text: res.error || '연결 실패' });
+                          notify('AP 연결 테스트 실패', 'err');
+                        }
+                      } catch (e: any) {
+                        setApTestMsg({ ok: false, text: e.message });
+                      } finally {
+                        setApTestBusy(false);
+                      }
+                    }}
+                  >
+                    <PlugZap size={12} /> {apTestBusy ? '점검 중...' : 'AP 연결 테스트'}
+                  </button>
+                </div>
+                {apTestMsg && (
+                  <div
+                    className="card"
+                    style={{
+                      padding: '8px 12px',
+                      fontSize: 12,
+                      borderColor: apTestMsg.ok ? 'var(--ok)' : 'var(--err)',
+                      background: apTestMsg.ok ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)',
+                      color: apTestMsg.ok ? 'var(--ok-fg)' : 'var(--err-fg)',
+                    }}
+                  >
+                    <span>{apTestMsg.text}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="btn sm" disabled={busy || apTestBusy} onClick={closeModal}>
+                취소
+              </button>
+              <button type="button" className="btn sm primary" disabled={busy || apTestBusy} onClick={handleSaveAp}>
+                <Save size={12} /> AP 설정 저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal 7: External DB / Resource Connector Detail */}
       {activeModal === 'connector' && selectedConnector && (
         <div className="modal-backdrop" onClick={closeModal}>
@@ -1660,6 +2206,102 @@ export const AdminInfraPage: React.FC = () => {
               <button type="button" className="btn sm primary" onClick={closeModal}>
                 확인
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Recsee DB (PostgreSQL Read-Only) */}
+      {activeModal === 'recseeDb' && (
+        <div className="modal-backdrop" onClick={closeModal}>
+          <div className="modal-card" style={{ width: 580, maxWidth: 'calc(100vw - 32px)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Database size={15} /> Recsee 녹취 DB 연동 설정 (읽기 전용)
+              </span>
+              <button type="button" className="btn xs" disabled={busy || recseeDbTestBusy} onClick={closeModal}>
+                <X size={12} /> 닫기
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={recseeDbEnabled}
+                  onChange={(e) => setRecseeDbEnabled(e.target.checked)}
+                />
+                Recsee DB 읽기 연동 활성화 (내선별 미사용 일수 집계용 · READ ONLY 강제)
+              </label>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">호스트 IP</label>
+                  <input className="input sm mono" value={recseeDbHost} onChange={(e) => setRecseeDbHost(e.target.value)} placeholder="10.62.130.219" />
+                </div>
+                <div>
+                  <label className="field-label">포트</label>
+                  <input className="input sm mono" value={recseeDbPort} onChange={(e) => setRecseeDbPort(e.target.value)} placeholder="5432" />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">데이터베이스명</label>
+                  <input className="input sm mono" value={recseeDbName} onChange={(e) => setRecseeDbName(e.target.value)} placeholder="recsee3p" />
+                </div>
+                <div>
+                  <label className="field-label">쿼리 타임아웃 (ms)</label>
+                  <input className="input sm mono" value={recseeDbTimeoutMs} onChange={(e) => setRecseeDbTimeoutMs(e.target.value)} placeholder="15000" />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">DB 사용자</label>
+                  <input className="input sm mono" value={recseeDbUsername} onChange={(e) => setRecseeDbUsername(e.target.value)} placeholder="postgres" />
+                </div>
+                <div>
+                  <label className="field-label">
+                    비밀번호 {hasRecseeDbPassword ? '(저장됨 — 변경 시에만 입력)' : '(미저장)'}
+                  </label>
+                  <input
+                    type="password"
+                    className="input sm mono"
+                    value={recseeDbPassword}
+                    onChange={(e) => setRecseeDbPassword(e.target.value)}
+                    placeholder={hasRecseeDbPassword ? '••••••••' : '비밀번호 입력'}
+                  />
+                </div>
+              </div>
+
+              {recseeDbTestMsg && (
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    border: `1px solid ${recseeDbTestMsg.ok ? 'var(--ok-bd, #10b981)' : 'var(--err-bd, #ef4444)'}`,
+                    background: recseeDbTestMsg.ok ? 'var(--ok-bg, rgba(16,185,129,0.1))' : 'var(--err-bg, rgba(239,68,68,0.1))',
+                  }}
+                >
+                  {recseeDbTestMsg.text}
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+              <button type="button" className="btn sm" disabled={busy || recseeDbTestBusy} onClick={handleTestRecseeDb}>
+                <PlugZap size={12} /> {recseeDbTestBusy ? '연결 테스트 중...' : '읽기 전용 연결 테스트'}
+              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn sm" disabled={busy || recseeDbTestBusy} onClick={closeModal}>
+                  취소
+                </button>
+                <button type="button" className="btn sm primary" disabled={busy || recseeDbTestBusy} onClick={handleSaveRecseeDb}>
+                  <Save size={12} /> 저장
+                </button>
+              </div>
             </div>
           </div>
         </div>

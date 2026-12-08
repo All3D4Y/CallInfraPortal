@@ -56,6 +56,10 @@ portal:
   jwt-expiration-hours: 24
   seed-dir: ../seed
   max-backups: 20
+  snapshot:
+    auto-cron: "0 0 3 * * MON"
+    auto-max-keep: 60
+    ckpt-max-keep: 10
 
 ccp:
   verify:

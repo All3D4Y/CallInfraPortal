@@ -140,6 +140,59 @@ function summarizeNumericField(
   return { text: cleanVals[0], tooltip };
 }
 
+function extractSmallestCenterNumber(raw: string, preferredPrefix: string): string {
+  if (!raw) return '';
+  let s = raw.replace(/\([^)]*\)/g, ' ').replace(/[A-Za-z_#]+\d+/g, ' ');
+  const tokens: string[] = [];
+  const rangeRe = /(\d{4,5})\s*[~～-]+\s*(\d{4,5})/g;
+  let rm: RegExpExecArray | null;
+  while ((rm = rangeRe.exec(s)) !== null) {
+    tokens.push(Number(rm[1]) <= Number(rm[2]) ? rm[1] : rm[2]);
+  }
+  const numRe = /\d{4,5}/g;
+  let nm: RegExpExecArray | null;
+  while ((nm = numRe.exec(s)) !== null) {
+    tokens.push(nm[0]);
+  }
+  if (tokens.length === 0) return '';
+  const pickSmaller = (cur: string, cand: string) => (!cur || Number(cand) < Number(cur) ? cand : cur);
+  let best5Pref = '';
+  let best5Any = '';
+  let best4Pref = '';
+  let best4Any = '';
+  for (const tok of tokens) {
+    if (tok.length === 5) {
+      if (preferredPrefix && tok.startsWith(preferredPrefix)) best5Pref = pickSmaller(best5Pref, tok);
+      best5Any = pickSmaller(best5Any, tok);
+    } else {
+      if (preferredPrefix && tok.startsWith(preferredPrefix)) best4Pref = pickSmaller(best4Pref, tok);
+      best4Any = pickSmaller(best4Any, tok);
+    }
+  }
+  return best5Pref || best5Any || best4Pref || best4Any;
+}
+
+function pickSmallerPreferred(cur: string, cand: string, preferredPrefix: string): string {
+  if (!cand) return cur;
+  if (!cur) return cand;
+  if (preferredPrefix) {
+    const curPref = cur.length === 5 && cur.startsWith(preferredPrefix);
+    const candPref = cand.length === 5 && cand.startsWith(preferredPrefix);
+    if (curPref !== candPref) return candPref ? cand : cur;
+  }
+  return Number(cand) < Number(cur) ? cand : cur;
+}
+
+function resolveAutoCenterProfile(lines: DialPlanLineDto[]): { ext: string; login: string } {
+  let ext = '';
+  let login = '';
+  for (const ln of lines || []) {
+    ext = pickSmallerPreferred(ext, extractSmallestCenterNumber(ln.phoneExt || '', '3'), '3');
+    login = pickSmallerPreferred(login, extractSmallestCenterNumber(ln.loginId || '', '7'), '7');
+  }
+  return { ext, login };
+}
+
 function rowMatchesQuery(row: object, q: string): boolean {
   if (!q) return true;
   return Object.values(row).some((v) =>
@@ -182,6 +235,10 @@ export const DialPlanPage: React.FC<Props> = ({
     dialplan: '',
     prompts: '',
     priPlus: '',
+  });
+  const [oxeDefaults, setOxeDefaults] = useState<{ profExt: string; profLogin: string }>({
+    profExt: '31090',
+    profLogin: '71090',
   });
 
   // Dial-Plan filters (Default: ALL visible; status filtered via column header popover)
@@ -233,6 +290,15 @@ export const DialPlanPage: React.FC<Props> = ({
 
   useEffect(() => {
     fetchDb();
+    api
+      .getOxeSshStatus()
+      .then((s) =>
+        setOxeDefaults({
+          profExt: (s.profExt || '').trim() || '31090',
+          profLogin: (s.profLogin || '').trim() || '71090',
+        })
+      )
+      .catch(() => {});
   }, [fetchDb, reloadNonce]);
 
   useEffect(() => {
@@ -495,6 +561,8 @@ export const DialPlanPage: React.FC<Props> = ({
         c.location.toLowerCase().includes(q) ||
         c.cmCustomerName.toLowerCase().includes(q) ||
         c.apUrl.toLowerCase().includes(q) ||
+        (c.profileExt || '').toLowerCase().includes(q) ||
+        (c.profileLogin || '').toLowerCase().includes(q) ||
         c.notes.toLowerCase().includes(q)
       ) {
         return true;
@@ -973,7 +1041,7 @@ export const DialPlanPage: React.FC<Props> = ({
                       </button>
                     </div>
                   </th>
-                  <th>
+                  <th className="dp-col-location">
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <span>위치</span>
                       <button
@@ -994,6 +1062,12 @@ export const DialPlanPage: React.FC<Props> = ({
                   <th>Agent PG</th>
                   <th>Phone 내선</th>
                   <th>Login-ID</th>
+                  <th
+                    className="dp-col-profile"
+                    title={`비워두면 센터 최소 내선/CTI 자동 적용 (미존재 시 연결관리 기본값 ${oxeDefaults.profExt}/${oxeDefaults.profLogin})`}
+                  >
+                    Profile 내선/CTI
+                  </th>
                   <th>라인</th>
                   <th className="dp-col-config">Config 연동</th>
                   <th>
@@ -1015,7 +1089,7 @@ export const DialPlanPage: React.FC<Props> = ({
               <tbody>
                 {filteredCenters.length === 0 ? (
                   <tr>
-                    <td colSpan={13} style={{ padding: 30, color: 'var(--muted)' }}>
+                    <td colSpan={14} style={{ padding: 30, color: 'var(--muted)' }}>
                       조건에 해당하는 센터가 없습니다.
                     </td>
                   </tr>
@@ -1032,6 +1106,16 @@ export const DialPlanPage: React.FC<Props> = ({
                     const agentPgNum = summarizeNumericField(lines, 'agentPg');
                     const phoneExtNum = summarizeNumericField(lines, 'phoneExt');
                     const loginIdNum = summarizeNumericField(lines, 'loginId');
+                    const autoProf = resolveAutoCenterProfile(lines);
+                    const manualExt = (c.profileExt || '').trim();
+                    const manualLogin = (c.profileLogin || '').trim();
+                    const dispExt = manualExt || autoProf.ext;
+                    const dispLogin = manualLogin || autoProf.login;
+                    const hasManualProf = Boolean(manualExt || manualLogin);
+                    const profTooltip = [
+                      `Profile 내선: ${manualExt ? `${manualExt} (수동 지정)` : autoProf.ext ? `${autoProf.ext} (센터 최소값 자동)` : `${oxeDefaults.profExt} (연결관리 기본값)`}`,
+                      `Profile CTI: ${manualLogin ? `${manualLogin} (수동 지정)` : autoProf.login ? `${autoProf.login} (센터 최소값 자동)` : `${oxeDefaults.profLogin} (연결관리 기본값)`}`,
+                    ].join('\n');
                     return (
                       <React.Fragment key={c.id}>
                         <tr
@@ -1045,7 +1129,9 @@ export const DialPlanPage: React.FC<Props> = ({
                         >
                           <td>{isExp ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
                           <td>{statusBadge(c.status)}</td>
-                          <td>{c.location || '-'}</td>
+                          <td className="dp-col-location" title={c.location || undefined}>
+                            <div className="dp-cell-truncate">{c.location || '-'}</div>
+                          </td>
                           <td className="dp-col-project" style={{ fontWeight: 700, textAlign: 'left' }} title={c.project}>
                             <div className="dp-cell-truncate">{c.project}</div>
                           </td>
@@ -1057,6 +1143,71 @@ export const DialPlanPage: React.FC<Props> = ({
                           <td className="mono" title={agentPgNum.tooltip}>{agentPgNum.text}</td>
                           <td className="mono" title={phoneExtNum.tooltip}>{phoneExtNum.text}</td>
                           <td className="mono" title={loginIdNum.tooltip}>{loginIdNum.text}</td>
+                          <td
+                            className="dp-col-profile mono"
+                            title={profTooltip}
+                            onClick={editMode ? (e) => e.stopPropagation() : undefined}
+                          >
+                            {editMode ? (
+                              <div className="dp-profile-pair">
+                                <input
+                                  className="input sm mono dp-profile-input"
+                                  value={c.profileExt || ''}
+                                  placeholder={autoProf.ext || oxeDefaults.profExt}
+                                  title="수동 Profile 내선 (비워두면 자동)"
+                                  onChange={(e) =>
+                                    commitChange((draft) => {
+                                      const hit = draft.centers.find((x) => x.id === c.id);
+                                      if (hit) hit.profileExt = e.target.value;
+                                    })
+                                  }
+                                />
+                                <span style={{ color: 'var(--muted)', fontSize: 11 }}>/</span>
+                                <input
+                                  className="input sm mono dp-profile-input"
+                                  value={c.profileLogin || ''}
+                                  placeholder={autoProf.login || oxeDefaults.profLogin}
+                                  title="수동 Profile CTI (비워두면 자동)"
+                                  onChange={(e) =>
+                                    commitChange((draft) => {
+                                      const hit = draft.centers.find((x) => x.id === c.id);
+                                      if (hit) hit.profileLogin = e.target.value;
+                                    })
+                                  }
+                                />
+                                {hasManualProf && (
+                                  <button
+                                    type="button"
+                                    className="btn xs"
+                                    style={{ height: 22, padding: '0 4px' }}
+                                    title="수동 지정 초기화 (자동 계산 복귀)"
+                                    onClick={() =>
+                                      commitChange((draft) => {
+                                        const hit = draft.centers.find((x) => x.id === c.id);
+                                        if (hit) {
+                                          hit.profileExt = '';
+                                          hit.profileLogin = '';
+                                        }
+                                      })
+                                    }
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            ) : dispExt || dispLogin ? (
+                              <span>
+                                <span>{dispExt || oxeDefaults.profExt}</span>
+                                <span style={{ color: 'var(--muted)', margin: '0 2px' }}>/</span>
+                                <span>{dispLogin || oxeDefaults.profLogin}</span>
+                                {hasManualProf && <span className="dp-profile-tag">수동</span>}
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--muted)', fontSize: 11 }}>
+                                기본({oxeDefaults.profExt}/{oxeDefaults.profLogin})
+                              </span>
+                            )}
+                          </td>
                           <td className="mono">{lines.length}</td>
                           <td className="dp-col-config" title={c.cmCustomerName || '미연결'}>
                             {c.cmCustomerName ? (
@@ -1093,7 +1244,7 @@ export const DialPlanPage: React.FC<Props> = ({
 
                         {isExp && (
                           <tr>
-                            <td colSpan={13} style={{ padding: 0, background: 'var(--app-bg)', textAlign: 'left' }}>
+                            <td colSpan={14} style={{ padding: 0, background: 'var(--app-bg)', textAlign: 'left' }}>
                               <div
                                 style={{
                                   position: 'sticky',
@@ -1166,6 +1317,36 @@ export const DialPlanPage: React.FC<Props> = ({
                                               })
                                             }
                                           />
+                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>Profile:</span>
+                                            <input
+                                              className="input sm mono"
+                                              style={{ width: 76 }}
+                                              value={c.profileExt || ''}
+                                              placeholder={autoProf.ext || oxeDefaults.profExt}
+                                              title="수동 Profile 내선 (비워두면 자동)"
+                                              onChange={(e) =>
+                                                commitChange((draft) => {
+                                                  const hit = draft.centers.find((x) => x.id === c.id);
+                                                  if (hit) hit.profileExt = e.target.value;
+                                                })
+                                              }
+                                            />
+                                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>/</span>
+                                            <input
+                                              className="input sm mono"
+                                              style={{ width: 76 }}
+                                              value={c.profileLogin || ''}
+                                              placeholder={autoProf.login || oxeDefaults.profLogin}
+                                              title="수동 Profile CTI (비워두면 자동)"
+                                              onChange={(e) =>
+                                                commitChange((draft) => {
+                                                  const hit = draft.centers.find((x) => x.id === c.id);
+                                                  if (hit) hit.profileLogin = e.target.value;
+                                                })
+                                              }
+                                            />
+                                          </div>
                                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
                                             <input
                                               type="checkbox"
@@ -1416,13 +1597,13 @@ export const DialPlanPage: React.FC<Props> = ({
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {(
                 [
-                  ['all', `전체 보기`],
-                  ['pri', `PRI 현황 (${filteredPri.length})`],
-                  ['entity', `Entity (${filteredEntities.length})`],
-                  ['ipivr', `IP IVR (${filteredIpIvr.length})`],
-                  ['gpa', `GPA 보드 (${filteredGpa.length})`],
-                  ['pbx', `PBX 보드/IP (${filteredPbx.length})`],
-                  ['mdf', `MDF 110 Block (${filteredMdf.length})`],
+                  ['all', '전체 보기'],
+                  ['pri', 'PRI 현황'],
+                  ['entity', 'Entity'],
+                  ['ipivr', 'IP IVR'],
+                  ['gpa', 'GPA 보드'],
+                  ['pbx', 'PBX 보드/IP'],
+                  ['mdf', 'MDF 110 Block'],
                 ] as [PriSectionFilter, string][]
               ).map(([secKey, secLabel]) => (
                 <button

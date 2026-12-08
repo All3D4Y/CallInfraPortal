@@ -308,6 +308,8 @@ export const ProvisionPage: React.FC<Props> = ({
   const [profExt, setProfExt] = useState('31090');
   const [profLogin, setProfLogin] = useState('71090');
   const [nodeNumber, setNodeNumber] = useState('1');
+  const curSampleRef = useRef<{ ext: string; login: string }>({ ext: '', login: '' });
+  const prevSshDefaultsRef = useRef<{ ext: string; login: string }>({ ext: '31090', login: '71090' });
 
   // Step 3: Workflow State
   const [flow, setFlow] = useState<FlowMode>('input');
@@ -393,8 +395,17 @@ export const ProvisionPage: React.FC<Props> = ({
       .then((s) => {
         setSshStatus(s);
         if (s.defaultNode > 0) setNodeNumber((prev) => (prev === '1' ? String(s.defaultNode) : prev));
-        if (s.profExt) setProfExt((prev) => (prev === '31090' ? s.profExt : prev));
-        if (s.profLogin) setProfLogin((prev) => (prev === '71090' ? s.profLogin : prev));
+        const nextExt = (s.profExt || '').trim() || '31090';
+        const nextLogin = (s.profLogin || '').trim() || '71090';
+        const oldExt = prevSshDefaultsRef.current.ext;
+        const oldLogin = prevSshDefaultsRef.current.login;
+        if (!curSampleRef.current.ext) {
+          setProfExt((prev) => (prev === '31090' || prev === oldExt ? nextExt : prev));
+        }
+        if (!curSampleRef.current.login) {
+          setProfLogin((prev) => (prev === '71090' || prev === oldLogin ? nextLogin : prev));
+        }
+        prevSshDefaultsRef.current = { ext: nextExt, login: nextLogin };
       })
       .catch(() => {});
   };
@@ -476,18 +487,26 @@ export const ProvisionPage: React.FC<Props> = ({
 
     const pf = pendingPrefillRef.current;
     pendingPrefillRef.current = null;
+    const defExt = (sshStatus?.profExt || '').trim() || '31090';
+    const defLogin = (sshStatus?.profLogin || '').trim() || '71090';
 
     if (selectedCustomer.oxePresets && selectedCustomer.oxePresets.length > 0) {
       setPresetIdx('0');
       const p = selectedCustomer.oxePresets[0];
+      const sExt = (p.sampleExt || '').trim();
+      const sLogin = (p.sampleLoginId || '').trim();
+      curSampleRef.current = { ext: sExt, login: sLogin };
       setEntityNo(pf?.entityNo !== undefined ? pf.entityNo : p.entityNo || '');
       setAgentPg(pf?.agentPg !== undefined ? pf.agentPg : p.agentPg || '');
-      if (p.sampleExt) setProfExt(p.sampleExt);
-      if (p.sampleLoginId) setProfLogin(p.sampleLoginId);
+      setProfExt(sExt || defExt);
+      setProfLogin(sLogin || defLogin);
     } else {
+      curSampleRef.current = { ext: '', login: '' };
       setPresetIdx('');
       setEntityNo(pf?.entityNo !== undefined ? pf.entityNo : '');
       setAgentPg(pf?.agentPg !== undefined ? pf.agentPg : '');
+      setProfExt(defExt);
+      setProfLogin(defLogin);
     }
   }, [selectedCustomer]);
 
@@ -504,10 +523,15 @@ export const ProvisionPage: React.FC<Props> = ({
     const idx = parseInt(idxStr, 10);
     const p = selectedCustomer?.oxePresets?.[idx];
     if (!p) return;
+    const defExt = (sshStatus?.profExt || '').trim() || '31090';
+    const defLogin = (sshStatus?.profLogin || '').trim() || '71090';
+    const sExt = (p.sampleExt || '').trim();
+    const sLogin = (p.sampleLoginId || '').trim();
+    curSampleRef.current = { ext: sExt, login: sLogin };
     setEntityNo(p.entityNo || '');
     setAgentPg(p.agentPg || '');
-    if (p.sampleExt) setProfExt(p.sampleExt);
-    if (p.sampleLoginId) setProfLogin(p.sampleLoginId);
+    setProfExt(sExt || defExt);
+    setProfLogin(sLogin || defLogin);
   };
 
   // Run simultaneous PBX + Config check
@@ -1709,7 +1733,7 @@ export const ProvisionPage: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      {scopedCreatePlan ? (
+                      {scopedCreatePlan && (
                         <div className="prov-param-strip mono" style={{ borderColor: 'var(--primary)', background: 'var(--chip-bg)', color: 'var(--chip-fg)' }}>
                           <span>
                             <strong>신규 생성 대상 (기존 제외):</strong>{' '}
@@ -1717,10 +1741,6 @@ export const ProvisionPage: React.FC<Props> = ({
                             {scopedCreatePlan.pbxDnList.length > 0 && scopedCreatePlan.pbxCtiList.length > 0 ? ' · ' : ''}
                             {scopedCreatePlan.pbxCtiList.length > 0 ? `CTI ${summarizeNumbers(scopedCreatePlan.pbxCtiList, 6)}` : ''}
                           </span>
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                          아래 버튼을 누르면 PBX 생성 후 다음 단계(Genesys Config)로 넘어갑니다.
                         </div>
                       )}
 
@@ -1818,7 +1838,6 @@ export const ProvisionPage: React.FC<Props> = ({
                             <span className="prov-step-badge is-active">Step 3</span>
                             <span className="block-title">Genesys Config 생성</span>
                           </div>
-                          <span className="block-subtitle">클릭 또는 드래그로 생성할 항목을 토글하세요</span>
                         </div>
 
                         <ConfigObjectGallery

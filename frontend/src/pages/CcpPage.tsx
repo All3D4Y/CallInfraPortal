@@ -10,6 +10,8 @@ import { UserPreferences } from '../utils/userPrefs';
 import { CcpWidgetCanvas } from '../components/ccp/CcpWidgetCanvas';
 import { CcpDetachedWidgetView } from '../components/ccp/CcpDetachedWidgetView';
 import { CcpChartsPanel, CcpTrendPoint } from '../components/ccp/CcpChartsPanel';
+import { CcpBlockExpandModal, ExpandableCcpBlockId } from '../components/modals/CcpBlockExpandModal';
+import { attachDraggableModalHandlers } from '../utils/modalDrag';
 
 // Completely detachable lazy load: only requested when /api/health reports ccpVerifyEnabled=true
 const LazyVerifyPanel = React.lazy(() => import('../features/ccp-verify/CcpVerifyPanel'));
@@ -97,6 +99,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
   const [verifyEnabled, setVerifyEnabled] = useState(false);
   const [showVerify, setShowVerify] = useState(false);
   const [trendPoints, setTrendPoints] = useState<CcpTrendPoint[]>([]);
+  const [expandedBlock, setExpandedBlock] = useState<ExpandableCcpBlockId | null>(null);
 
   // Always-on-Top Document Picture-in-Picture React Portal state
   const [pipTarget, setPipTarget] = useState<PipTarget | null>(null);
@@ -107,11 +110,26 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
   const assignedCustomersRef = useRef(user?.assignedCustomers);
   assignedCustomersRef.current = user?.assignedCustomers;
 
+  useEffect(() => {
+    if (!pipTarget || pipTarget.win.closed) return;
+    return attachDraggableModalHandlers(pipTarget.win);
+  }, [pipTarget]);
+
+  useEffect(() => {
+    if (!expandedBlock) return;
+    if (!selectedCenter && expandedBlock !== 'centers') {
+      setExpandedBlock(null);
+    } else if (selectedCenter && expandedBlock === 'centers') {
+      setExpandedBlock(null);
+    }
+  }, [selectedCenter, expandedBlock]);
+
   const portalWorkspace = useMemo(() => createPortalFixedWorkspace(), []);
 
   useEffect(() => {
     setViewMode('landing');
     setShowVerify(false);
+    setExpandedBlock(null);
     const activePip = pipTargetRef.current;
     if (!activePip || activePip.win.closed) {
       setSelectedCenter(
@@ -353,7 +371,22 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
           <div className="sub-header">
             <div className="block-title-group">
               <span className="block-title">실시간 모니터링</span>
-              {pipTarget && !pipTarget.win.closed && (
+              <CcpBlockExpandModal
+        open={expandedBlock !== null}
+        blockId={expandedBlock}
+        selectedCenter={selectedCenter}
+        summary={summary}
+        centerDetail={centerDetail}
+        nowSec={nowSec}
+        favoriteCustomers={prefs.favoriteCustomers}
+        warnWaitCount={warnWaitCount}
+        warnWaitSec={warnWaitSec}
+        warnSla={warnSla}
+        onSelectCenter={!selectedCenter ? handleSelectCenter : undefined}
+        onClose={() => setExpandedBlock(null)}
+      />
+
+      {pipTarget && !pipTarget.win.closed && (
                 <span className={`pill ${streamConnected ? 'ok' : 'warn'}`}>
                   <span className="dot" />
                   위젯 {streamConnected ? 'LIVE' : '연결중'}
@@ -559,6 +592,7 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
                     blockIdsOverride={pageBlocks}
                     onSelectCenter={handleSelectCenter}
                     onUpdateWorkspace={() => {}}
+                    onExpandBlock={(bid) => setExpandedBlock(bid)}
                   />
                 </div>
               </>
@@ -566,6 +600,21 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
           </div>
         </>
       )}
+
+      <CcpBlockExpandModal
+        open={expandedBlock !== null}
+        blockId={expandedBlock}
+        selectedCenter={selectedCenter}
+        summary={summary}
+        centerDetail={centerDetail}
+        nowSec={nowSec}
+        favoriteCustomers={prefs.favoriteCustomers}
+        warnWaitCount={warnWaitCount}
+        warnWaitSec={warnWaitSec}
+        warnSla={warnSla}
+        onSelectCenter={!selectedCenter ? handleSelectCenter : undefined}
+        onClose={() => setExpandedBlock(null)}
+      />
 
       {pipTarget &&
         !pipTarget.win.closed &&

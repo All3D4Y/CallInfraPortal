@@ -41,16 +41,19 @@ public class BatchProvisionService {
     private final CmFolderResolver folderResolver;
     private final CustomerCatalogService customerCatalog;
     private final AuditService auditService;
+    private final SnapshotService snapshotService;
 
     public BatchProvisionService(
             GenesysSessionManager sessionManager,
             CmFolderResolver folderResolver,
             CustomerCatalogService customerCatalog,
-            AuditService auditService) {
+            AuditService auditService,
+            SnapshotService snapshotService) {
         this.sessionManager = sessionManager;
         this.folderResolver = folderResolver;
         this.customerCatalog = customerCatalog;
         this.auditService = auditService;
+        this.snapshotService = snapshotService;
     }
 
     public BatchCheckResponse check(BatchRequest req) throws Exception {
@@ -211,6 +214,8 @@ public class BatchProvisionService {
                 throw new IllegalStateException("중복 객체가 발견되어 생성을 중단했습니다: " + String.join(", ", dups));
             }
         }
+
+        snapshotService.captureCheckpointIfConnected("Config 일괄 생성 전 (" + cust.name + ")");
 
         int tenantDbid = sessionManager.getTenantDbid();
         int switchDbid = sessionManager.getSwitchDbid();
@@ -396,6 +401,16 @@ public class BatchProvisionService {
 
         resp.logs.add("[삭제 대상 탐색] 센터 무관 Config 전역 검색 중...");
         LookupIndex lookup = loadGlobalLookup(service, dnList, ctiList, needDnObj, needPlace, needLogin, needAcd);
+
+        boolean hasDeleteTarget =
+                (needPlace && dnList.stream().anyMatch(d -> !lookup.placesByName.getOrDefault(("P" + d).toLowerCase(Locale.ROOT), Collections.emptyList()).isEmpty()))
+                || (needDnObj && dnList.stream().anyMatch(d -> !lookup.extByNum.getOrDefault(d, Collections.emptyList()).isEmpty()))
+                || (needAcd && ctiList.stream().anyMatch(c -> !lookup.acdByNum.getOrDefault(c, Collections.emptyList()).isEmpty()))
+                || (needLogin && ctiList.stream().anyMatch(c -> !lookup.loginsByCode.getOrDefault(c, Collections.emptyList()).isEmpty()));
+        if (hasDeleteTarget) {
+            snapshotService.captureCheckpointIfConnected(
+                    "Config 일괄 삭제 전" + (resp.customer.isEmpty() ? "" : " (" + resp.customer + ")"));
+        }
 
         try {
             if (needPlace) {

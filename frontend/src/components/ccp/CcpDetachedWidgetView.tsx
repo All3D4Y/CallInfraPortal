@@ -380,10 +380,10 @@ export const CcpDetachedWidgetView: React.FC<Props> = ({
       </div>
 
       {/* UNLOCKED EDIT MODE ONLY: Ultra-slim Bottom Indicator Add Tray */}
-      {!isLocked && (
+      {!isLocked && unplacedIds.length > 0 && (
         <div ref={trayRef} className="ccp-block-tray">
           <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-            {unplacedIds.length > 0 ? '추가 (클릭/드래그):' : '테두리 크기조절 · 타이틀바 이동 · 클릭 세부설정'}
+            추가:
           </span>
           {unplacedIds.map((id) => (
             <div

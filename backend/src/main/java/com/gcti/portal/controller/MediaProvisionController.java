@@ -1,6 +1,7 @@
 package com.gcti.portal.controller;
 
 import com.gcti.portal.dto.MediaDtos.MediaBatchActionResponse;
+import com.gcti.portal.dto.MediaDtos.MediaLinksResponse;
 import com.gcti.portal.dto.MediaDtos.MediaTestResponse;
 import com.gcti.portal.dto.MediaDtos.RecseeCreateRequest;
 import com.gcti.portal.dto.MediaDtos.RecseeDeleteRequest;
@@ -52,6 +53,17 @@ public class MediaProvisionController {
         this.sttService = sttService;
         this.unifiedService = unifiedService;
         this.rbac = rbac;
+    }
+
+    // ==================== Media Quick Links ====================
+
+    @GetMapping("/media/links")
+    public MediaLinksResponse mediaLinks() {
+        rbac.requirePermission("media.read");
+        MediaLinksResponse resp = new MediaLinksResponse();
+        resp.recseeUrl = recseeService.loadConfig().baseUrl;
+        resp.tovPlusUrl = sttService.loadConfig().baseUrl;
+        return resp;
     }
 
     // ==================== Recsee ====================
@@ -146,11 +158,7 @@ public class MediaProvisionController {
 
     @PostMapping("/unified/delete-scan")
     public UnifiedDeleteScanResponse scanUnifiedDelete(@RequestBody UnifiedDeleteScanRequest req) {
-        if (!rbac.hasPermission("provision.read")
-                && !rbac.hasPermission("person.read")
-                && !rbac.hasPermission("media.read")) {
-            throw new AccessDeniedException("통합 삭제 대상 조회 권한이 없습니다.");
-        }
+        rbac.requirePermission("unified");
         return unifiedService.scanUnifiedDelete(req);
     }
 
@@ -159,8 +167,11 @@ public class MediaProvisionController {
         if (req != null && (req.doRecsee || req.doSttChannel || req.doSttAccount)) {
             rbac.requirePermission("media.write");
         }
-        if (req != null && req.doPerson) {
+        if (req != null && (req.doPerson || req.doApAgents || req.doApCtis)) {
             rbac.requirePermission("person.manage");
+        }
+        if (req != null && (req.doApAgents || req.doApCtis)) {
+            rbac.requirePermission("ap.read");
         }
         if (req != null && (req.doGenesysConfig || req.doOxe)) {
             rbac.requirePermission("provision.write");

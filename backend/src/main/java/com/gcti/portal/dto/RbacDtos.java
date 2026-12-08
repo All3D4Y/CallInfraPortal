@@ -46,6 +46,8 @@ public final class RbacDtos {
         public String affiliationSubName = "";
         public boolean centerScoped;
         public boolean allowAgentGroup;
+        public boolean allowApInfo;
+        public boolean allowUnusedRead;
         public Map<String, Boolean> permissions = new LinkedHashMap<>();
     }
 

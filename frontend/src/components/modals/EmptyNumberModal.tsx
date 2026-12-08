@@ -66,7 +66,7 @@ export const EmptyNumberModal: React.FC<Props> = ({ open, onClose, prefs }) => {
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="chip">RESOURCE SCAN</span>
-            <span style={{ fontWeight: 700 }}>미할당 번호 · 미사용 자원 스캔 (개인 범위 &amp; 외부 DB 연동 틀)</span>
+            <span style={{ fontWeight: 700 }}>미할당 번호 · 미사용 자원 스캔</span>
           </div>
           <button className="btn xs" onClick={onClose}><X size={14} /></button>
         </div>
@@ -79,9 +79,6 @@ export const EmptyNumberModal: React.FC<Props> = ({ open, onClose, prefs }) => {
                 <Database size={14} style={{ color: 'var(--primary)' }} />
                 <span className="block-title">스캔 연동 소스 상태</span>
               </div>
-              <span className="block-subtitle">
-                개인 스캔 기준은 [개인 설정 &gt; 내 정합성 · 스캔 기준]에서 계정별로 변경 가능
-              </span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               {connectors.map((c) => {
@@ -203,7 +200,7 @@ export const EmptyNumberModal: React.FC<Props> = ({ open, onClose, prefs }) => {
         </div>
 
         <div className="modal-footer">
-          <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>번호를 클릭하면 클립보드에 복사됩니다.</span>
+          <span />
           <button className="btn" onClick={onClose}>닫기</button>
         </div>
       </div>

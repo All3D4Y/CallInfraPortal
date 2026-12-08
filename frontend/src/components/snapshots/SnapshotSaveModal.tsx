@@ -94,9 +94,6 @@ export const SnapshotSaveModal: React.FC<Props> = ({
                 maxLength={160}
                 disabled={busy}
               />
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-                현재 날짜·시각이 기본 입력되며, 뒤에 상세 내용을 덧붙이거나 전체 이름을 직접 수정할 수 있습니다.
-              </div>
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 7 }}>
                 {QUICK_TAGS.map((tag) => (
                   <button

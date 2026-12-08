@@ -131,7 +131,7 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
       setLeftId(res.meta.id);
       setSaveModalOpen(false);
       notify(
-        `스냅샷 저장 완료: '${res.meta.label}' (${res.meta.totalObjects.toLocaleString()}개, ${res.elapsedSeconds}초)`,
+        `스냅샷 저장 완료: '${res.meta.label}' (${res.meta.totalObjects.toLocaleString()}개)`,
         'ok'
       );
     } catch (e: any) {
@@ -199,7 +199,7 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
       setExpandedKeys({});
       setRestoreLogs([]);
       notify(
-        `비교 완료: 추가 ${resp.addedCount}, 삭제 ${resp.removedCount}, 수정 ${resp.modifiedCount} (${resp.elapsedSeconds}초)`,
+        `비교 완료: 추가 ${resp.addedCount}, 삭제 ${resp.removedCount}, 수정 ${resp.modifiedCount}`,
         'ok'
       );
     } catch (e: any) {
@@ -219,6 +219,7 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
         resp.failedCount === 0 ? 'ok' : 'warn'
       );
       if (!isDryRun) {
+        await loadList();
         setRestoreConfirmOpen(false);
         setRestoreConfirmText('');
       }
@@ -498,7 +499,19 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
               <Camera size={21} strokeWidth={2} />
             </div>
             <div className="snap-source-text">
-              <div className="snap-source-tag">기준 스냅샷 (Left · 복구 원본)</div>
+              <div className="snap-source-tag">
+                <span>기준 스냅샷 (Left · 복구 원본)</span>
+                {leftMeta?.snapshotKind === 'AUTO' && (
+                  <span className="pill ok" style={{ fontSize: 9.5, padding: '1px 5px', marginLeft: 5 }}>
+                    자동
+                  </span>
+                )}
+                {leftMeta?.snapshotKind === 'CKPT' && (
+                  <span className="pill warn" style={{ fontSize: 9.5, padding: '1px 5px', marginLeft: 5 }}>
+                    안전백업
+                  </span>
+                )}
+              </div>
               <div className="snap-source-name">
                 {leftMeta ? leftMeta.label || leftMeta.id : '기준 스냅샷을 선택하세요'}
               </div>
@@ -537,6 +550,16 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
               <div className="snap-source-tag">
                 {rightId === '__LIVE__' && <span className="snap-live-dot" />}
                 <span>비교 대상 (Right){rightId === '__LIVE__' ? ' · LIVE' : ''}</span>
+                {rightId !== '__LIVE__' && rightMeta?.snapshotKind === 'AUTO' && (
+                  <span className="pill ok" style={{ fontSize: 9.5, padding: '1px 5px', marginLeft: 5 }}>
+                    자동
+                  </span>
+                )}
+                {rightId !== '__LIVE__' && rightMeta?.snapshotKind === 'CKPT' && (
+                  <span className="pill warn" style={{ fontSize: 9.5, padding: '1px 5px', marginLeft: 5 }}>
+                    안전백업
+                  </span>
+                )}
               </div>
               <div className="snap-source-name">
                 {rightId === '__LIVE__'
@@ -621,9 +644,6 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
                     펼침 모두 접기 ({expandedCount})
                   </button>
                 )}
-                <span>
-                  행 클릭 시 상세 비교 · 소요 {diffResp.elapsedSeconds}초
-                </span>
                 <button
                   type="button"
                   className={`btn xs ${showDetailFilter || activeDetailFilterCount > 0 ? 'oxe' : ''}`}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, ChevronRight, Search, X } from 'lucide-react';
+import { Building2, ChevronRight, ExternalLink, Globe, Search, X } from 'lucide-react';
 import { CustomerDto } from '../types/portal';
+import { openExternalUrl } from '../utils/externalLinks';
 import { CenterPickerModal } from './CenterPickerModal';
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
   onSelect: (customerName: string) => void;
   title?: string;
   placeholder?: string;
+  showApShortcuts?: boolean;
 }
 
 export const CenterSpotlightPicker: React.FC<Props> = ({
@@ -15,11 +17,18 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
   onSelect,
   title = '센터를 선택하세요',
   placeholder = '센터명 또는 층/위치 검색 (예: GS네트웍스, LGEIT, 25층)...',
+  showApShortcuts = false,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalApOnly, setModalApOnly] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const apCustomersCount = useMemo(
+    () => customers.filter((c) => Boolean((c.apUrl || '').trim())).length,
+    [customers]
+  );
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -33,7 +42,8 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
     setActiveIdx(0);
   }, [query]);
 
-  const openModal = () => {
+  const openModal = (apOnly = false) => {
+    setModalApOnly(apOnly);
     setModalOpen(true);
   };
 
@@ -90,7 +100,7 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
             <button
               type="button"
               className="center-hero-list-btn"
-              onClick={openModal}
+              onClick={() => openModal(false)}
             >
               <Building2 size={14} />
               <span>목록에서 선택</span>
@@ -105,34 +115,55 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
                   <button
                     type="button"
                     className="btn xs"
-                    onClick={openModal}
+                    onClick={() => openModal(false)}
                   >
                     전체 목록 보기
                   </button>
                 </div>
               ) : (
                 <div className="center-hero-dropdown-list">
-                  {matches.slice(0, 12).map((c, idx) => (
-                    <button
-                      key={c.name}
-                      type="button"
-                      className={`center-hero-option${idx === activeIdx ? ' is-active' : ''}`}
-                      onMouseEnter={() => setActiveIdx(idx)}
-                      onClick={() => onSelect(c.name)}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <Building2 size={14} style={{ color: 'var(--primary)', flexShrink: 0 }} />
-                        <span className="center-hero-option-name">{c.name}</span>
-                        {c.floor && <span className="center-hero-option-floor">{c.floor}</span>}
-                      </div>
-                      <ChevronRight size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-                    </button>
-                  ))}
+                  {matches.slice(0, 12).map((c, idx) => {
+                    const apUrl = (c.apUrl || '').trim();
+                    const optionBtn = (
+                      <button
+                        type="button"
+                        className={`center-hero-option${idx === activeIdx ? ' is-active' : ''}`}
+                        onMouseEnter={() => setActiveIdx(idx)}
+                        onClick={() => onSelect(c.name)}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <Building2 size={14} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                          <span className="center-hero-option-name">{c.name}</span>
+                          {c.floor && <span className="center-hero-option-floor">{c.floor}</span>}
+                        </div>
+                        <ChevronRight size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                      </button>
+                    );
+
+                    if (showApShortcuts && apUrl) {
+                      return (
+                        <div key={c.name} className="center-hero-option-row">
+                          {optionBtn}
+                          <button
+                            type="button"
+                            className="center-picker-ap-btn"
+                            title={`${c.name} AP 페이지 열기 (${apUrl})`}
+                            onClick={() => openExternalUrl(apUrl)}
+                          >
+                            <span>AP 바로가기</span>
+                            <ExternalLink size={12} />
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return <React.Fragment key={c.name}>{optionBtn}</React.Fragment>;
+                  })}
                   {matches.length > 12 && (
                     <button
                       type="button"
                       className="center-hero-more-btn"
-                      onClick={openModal}
+                      onClick={() => openModal(false)}
                     >
                       나머지 {matches.length - 12}개 포함 목록 팝업에서 전체 보기
                     </button>
@@ -142,13 +173,30 @@ export const CenterSpotlightPicker: React.FC<Props> = ({
             </div>
           )}
         </div>
+
+        {showApShortcuts && apCustomersCount > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+            <button
+              type="button"
+              className="portal-link-cta is-ap"
+              onClick={() => openModal(true)}
+            >
+              <Globe size={14} />
+              <span>센터별 AP 바로가기</span>
+              <ExternalLink size={12} />
+            </button>
+          </div>
+        )}
       </div>
 
       <CenterPickerModal
         open={modalOpen}
         customers={customers}
         onClose={() => setModalOpen(false)}
+        title={modalApOnly ? '센터별 AP 바로가기' : '센터 목록에서 선택'}
+        subtitle={modalApOnly ? '클릭한 센터의 AP 페이지가 새 탭에서 열립니다.' : undefined}
         placeholder={placeholder}
+        apLinkMode={Boolean(showApShortcuts && modalApOnly)}
         onSelectSingle={onSelect}
       />
     </div>

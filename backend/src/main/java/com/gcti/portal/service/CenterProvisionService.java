@@ -52,16 +52,19 @@ public class CenterProvisionService {
     private final CmFolderResolver folderResolver;
     private final CustomerCatalogService customerCatalog;
     private final AuditService auditService;
+    private final SnapshotService snapshotService;
 
     public CenterProvisionService(
             GenesysSessionManager sessionManager,
             CmFolderResolver folderResolver,
             CustomerCatalogService customerCatalog,
-            AuditService auditService) {
+            AuditService auditService,
+            SnapshotService snapshotService) {
         this.sessionManager = sessionManager;
         this.folderResolver = folderResolver;
         this.customerCatalog = customerCatalog;
         this.auditService = auditService;
+        this.snapshotService = snapshotService;
     }
 
     private List<TargetSpec> getTargetSpecs() {
@@ -178,6 +181,8 @@ public class CenterProvisionService {
         resp.useIvr = req.useIvr;
         resp.logs.add(String.format(Locale.ROOT, "[센터 Config 생성 시작] 센터='%s' | 위치='%s' | VQueue=%s | IVR=%s",
                 cname, useLoc ? loc : "없음", req.useVQueue, req.useIvr));
+
+        snapshotService.captureCheckpointIfConnected("센터 Config 생성 전 (" + cname + ")");
 
         try {
             for (TargetSpec sp : getTargetSpecs()) {
@@ -313,6 +318,10 @@ public class CenterProvisionService {
         CmCenterApplyResponse resp = new CmCenterApplyResponse();
         resp.centerName = cname;
 
+        if (req.applyVQueue || req.applyIvr) {
+            snapshotService.captureCheckpointIfConnected("센터 Config 옵션 변경 전 (" + cname + ")");
+        }
+
         try {
             for (TargetSpec sp : Arrays.asList(getTargetSpecByKey("VQueue"), getTargetSpecByKey("PlaceGroups"))) {
                 boolean isVq = "VQueue".equals(sp.key);
@@ -433,6 +442,8 @@ public class CenterProvisionService {
         CmCenterDeleteResponse resp = new CmCenterDeleteResponse();
         resp.centerName = cname;
         resp.logs.add("[센터 Config 항목 삭제] '" + cname + "' 정리 시작...");
+
+        snapshotService.captureCheckpointIfConnected("센터 Config 삭제 전 (" + cname + ")");
 
         try {
             for (TargetSpec sp : getTargetSpecs()) {

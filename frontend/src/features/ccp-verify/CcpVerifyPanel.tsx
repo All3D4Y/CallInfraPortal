@@ -133,7 +133,7 @@ const CcpVerifyPanel: React.FC<Props> = ({ customerName, onClose }) => {
                 value: 'raw',
                 label: (
                   <>
-                    <FileCode2 size={11} /> 원시 EventInfo ({filteredRaw.length})
+                    <FileCode2 size={11} /> 원시 EventInfo
                   </>
                 ),
               },

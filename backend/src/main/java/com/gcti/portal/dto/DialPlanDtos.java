@@ -34,6 +34,8 @@ public class DialPlanDtos {
         public boolean useVQueue = false;
         public boolean useIvr = false;
         public String apUrl = "";
+        public String profileExt = "";
+        public String profileLogin = "";
         public String closedAt = "";
         public String notes = "";
         public String updatedBy = "";
@@ -206,7 +208,25 @@ public class DialPlanDtos {
         public Boolean useVQueue = false;
         public Boolean useIvr = false;
         public String note = "";
+        public String apUrl = "";
         public List<OxePresetDto> oxePresets = new ArrayList<>();
+
+        public CustomerDto copyWithApUrl(String resolvedApUrl) {
+            CustomerDto c = new CustomerDto();
+            c.name = this.name;
+            c.floor = this.floor;
+            c.agentLogin = this.agentLogin;
+            c.acdPosition = this.acdPosition;
+            c.agentDn = this.agentDn;
+            c.place = this.place;
+            c.rsi = this.rsi;
+            c.useVQueue = this.useVQueue;
+            c.useIvr = this.useIvr;
+            c.note = this.note;
+            c.apUrl = resolvedApUrl != null ? resolvedApUrl : "";
+            c.oxePresets = this.oxePresets;
+            return c;
+        }
     }
 
     public static class CreateCenterPopupRequest {

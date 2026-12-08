@@ -340,7 +340,7 @@ export const BackupRestoreModal: React.FC<Props> = ({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="pill ok">버전 v{preview.meta.id} 미리보기</span>
+                  <span className="pill ok">미리보기</span>
                   <span style={{ fontSize: 12, fontWeight: 700 }}>
                     {preview.meta.memo || preview.meta.backupName} ({preview.meta.createdAt})
                   </span>
@@ -359,7 +359,7 @@ export const BackupRestoreModal: React.FC<Props> = ({
                         value: 'diff',
                         label: (
                           <>
-                            <GitCompare size={11} /> 현재 대비 차이 ({diffCounts.added + diffCounts.removed + diffCounts.modified})
+                            <GitCompare size={11} /> 현재 대비 차이
                           </>
                         ),
                       },
@@ -367,7 +367,7 @@ export const BackupRestoreModal: React.FC<Props> = ({
                         value: 'centers',
                         label: (
                           <>
-                            <Table2 size={11} /> 센터 · 회선 ({preview.backupCenterCount})
+                            <Table2 size={11} /> 센터 · 회선
                           </>
                         ),
                       },

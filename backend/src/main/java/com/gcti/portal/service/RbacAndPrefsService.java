@@ -61,22 +61,25 @@ public class RbacAndPrefsService {
         return Arrays.asList(
             new RbacPermissionRowDto("dashboard", "대시보드", "홈", true, true, true, true),
             new RbacPermissionRowDto("ccp", "실시간 CCP · 미니 위젯", "홈", true, true, true, true),
+            new RbacPermissionRowDto("unified", "통합 생성 · 삭제 (일괄 프로비저닝)", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("provision.read", "내선 · CTI 조회 / OXE 스크립트 생성", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("provision.write", "내선 · CTI Config 생성 / 삭제 실행", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("person.read", "상담사 조회 (소속 센터 확인)", "프로비저닝", true, true, true, false),
             new RbacPermissionRowDto("person.manage", "상담사 등록 / 수정 / 삭제", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("agentgroup.manage", "Agent Group 상담사 배정", "프로비저닝", true, true, false, false),
+            new RbacPermissionRowDto("ap.read", "AP 정보 조회 (AP 연동 · 상세 정보)", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("media.read", "녹취(Recsee) · STT 채널/계정 조회", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("media.write", "녹취(Recsee) · STT 채널/계정 생성/수정/삭제", "프로비저닝", true, true, false, false),
             new RbacPermissionRowDto("dialplan.read", "선번장 조회 / 내보내기", "센터 관리", true, true, false, true),
             new RbacPermissionRowDto("dialplan.write", "선번장 편집 / 가져오기 / 복원", "센터 관리", true, true, false, false),
             new RbacPermissionRowDto("lookup", "통합 조회 (정합성 감사 포함)", "점검", true, true, false, true),
+            new RbacPermissionRowDto("unused.read", "미사용 일수 표시 (통합 조회 권한 시 미사용 자원 메뉴 포함)", "점검", true, true, false, false),
             new RbacPermissionRowDto("snapshots.read", "스냅샷 조회 · Diff 비교", "점검", true, true, false, false),
             new RbacPermissionRowDto("snapshots.restore", "스냅샷 캡처 · 삭제 · Config 실복원", "점검", true, false, false, false),
             new RbacPermissionRowDto("person.temp_grant", "임시 수정 권한 부여 · 요청 관리 (Person First/User Name)", "관리", true, false, false, false),
             new RbacPermissionRowDto("audit", "운영 감사 로그 열람", "관리", true, false, false, false),
             new RbacPermissionRowDto("admin.users", "계정 · 소속 관리 (슈퍼계정 전용)", "관리", true, false, false, false),
-            new RbacPermissionRowDto("admin.infra", "연결 관리 (슈퍼계정 전용)", "관리", true, false, false, false)
+            new RbacPermissionRowDto("admin.infra", "포탈 관리 · 연결 / 미사용 자원 설정 (슈퍼계정 전용)", "관리", true, false, false, false)
         );
     }
 
@@ -189,10 +192,16 @@ public class RbacAndPrefsService {
             boolean val;
             if (sub.permissions != null && sub.permissions.containsKey(row.key)) {
                 val = Boolean.TRUE.equals(sub.permissions.get(row.key));
+            } else if ("unified".equals(row.key) && sub.permissions != null) {
+                val = !sub.centerScoped && Boolean.TRUE.equals(sub.permissions.get("provision.read"));
+            } else if ("ap.read".equals(row.key) && sub.permissions != null) {
+                val = !sub.centerScoped && Boolean.TRUE.equals(sub.permissions.get("person.manage"));
             } else if ("media.read".equals(row.key) && sub.permissions != null) {
                 val = Boolean.TRUE.equals(sub.permissions.get("provision.read"));
             } else if ("media.write".equals(row.key) && sub.permissions != null) {
                 val = Boolean.TRUE.equals(sub.permissions.get("provision.write"));
+            } else if ("unused.read".equals(row.key) && sub.permissions != null) {
+                val = !sub.centerScoped && Boolean.TRUE.equals(sub.permissions.get("provision.read"));
             } else {
                 val = false;
             }
@@ -353,7 +362,7 @@ public class RbacAndPrefsService {
             res.superAdmin = true;
             res.majorId = "system";
             res.majorName = "시스템";
-            res.sub = new AffiliationSubDto("super_admin", "관리자 (슈퍼계정)", "", false, new LinkedHashMap<>());
+            res.sub = new AffiliationSubDto("super_admin", "관리자", "", false, new LinkedHashMap<>());
             return res;
         }
         ResolvedAffiliation hit = resolveSubById(subId);
@@ -472,6 +481,8 @@ public class RbacAndPrefsService {
         String affiliationMajorId = "";
         String affiliationSubId = "";
         boolean allowAgentGroup = false;
+        boolean allowApInfo = false;
+        boolean allowUnusedRead = false;
         Map<String, Boolean> overrides = new LinkedHashMap<>();
         ResolvedAffiliation resolved;
     }
@@ -500,7 +511,7 @@ public class RbacAndPrefsService {
         String uname = String.valueOf(auth.getPrincipal());
         if (!uname.isEmpty() && !"anonymousUser".equals(uname)) {
             List<UserAccessInfo> found = jdbc.query(
-                    "SELECT username, role, affiliation_major_id, affiliation_sub_id, allow_agent_group, permission_overrides::text, is_active, deleted_at FROM users WHERE username = ?",
+                    "SELECT username, role, affiliation_major_id, affiliation_sub_id, allow_agent_group, allow_ap_info, allow_unused_read, permission_overrides::text, is_active, deleted_at FROM users WHERE username = ?",
                     (rs, rn) -> {
                         UserAccessInfo u = new UserAccessInfo();
                         u.username = rs.getString("username");
@@ -509,12 +520,16 @@ public class RbacAndPrefsService {
                         if (!active || deletedAt != null) {
                             u.role = "DISABLED";
                             u.allowAgentGroup = false;
+                            u.allowApInfo = false;
+                            u.allowUnusedRead = false;
                         } else {
                             String r = rs.getString("role");
                             u.role = r != null ? r.trim().toUpperCase(Locale.ROOT) : "VIEWER";
                             u.affiliationMajorId = rs.getString("affiliation_major_id");
                             u.affiliationSubId = rs.getString("affiliation_sub_id");
                             u.allowAgentGroup = rs.getBoolean("allow_agent_group");
+                            u.allowApInfo = rs.getBoolean("allow_ap_info");
+                            u.allowUnusedRead = rs.getBoolean("allow_unused_read");
                             u.overrides = parseOverrides(rs.getString("permission_overrides"));
                             u.resolved = resolveAffiliationForUser(u.username, u.role, u.affiliationMajorId, u.affiliationSubId);
                         }
@@ -544,6 +559,8 @@ public class RbacAndPrefsService {
         resp.username = auditService.currentUsername();
         resp.role = access.role;
         resp.allowAgentGroup = access.allowAgentGroup;
+        resp.allowApInfo = access.allowApInfo;
+        resp.allowUnusedRead = access.allowUnusedRead;
         if (access.resolved != null) {
             resp.affiliationMajorId = access.resolved.majorId;
             resp.affiliationMajorName = access.resolved.majorName;
@@ -595,6 +612,13 @@ public class RbacAndPrefsService {
         }
     }
 
+    public boolean isCurrentUserCenterScoped() {
+        UserAccessInfo access = currentUserAccess();
+        if ("DISABLED".equalsIgnoreCase(access.role)) return true;
+        if ("admin".equalsIgnoreCase(access.username) || "ADMIN".equalsIgnoreCase(access.role)) return false;
+        return access.resolved != null && access.resolved.sub != null && access.resolved.sub.centerScoped;
+    }
+
     private static boolean evalAccess(String key, UserAccessInfo access) {
         if ("DISABLED".equalsIgnoreCase(access.role)) return false;
         if ("admin".equalsIgnoreCase(access.username) || "ADMIN".equalsIgnoreCase(access.role)) return true;
@@ -603,6 +627,11 @@ public class RbacAndPrefsService {
         if ("person.temp_grant".equals(key) && isCenterScoped) return false;
         if (access.overrides != null && access.overrides.containsKey(key)) {
             return Boolean.TRUE.equals(access.overrides.get(key));
+        }
+        if (isCenterScoped) {
+            if ("agentgroup.manage".equals(key) && access.allowAgentGroup) return true;
+            if ("ap.read".equals(key) && access.allowApInfo) return true;
+            if ("unused.read".equals(key) && access.allowUnusedRead) return true;
         }
         if (access.resolved != null && access.resolved.sub != null && access.resolved.sub.permissions != null) {
             if (access.resolved.sub.permissions.containsKey(key)) {
@@ -615,7 +644,7 @@ public class RbacAndPrefsService {
                 return true;
             }
         }
-        return "agentgroup.manage".equals(key) && isCenterScoped && access.allowAgentGroup;
+        return false;
     }
 
     public Map<String, Object> getUserPreferences(String username) {
@@ -662,26 +691,30 @@ public class RbacAndPrefsService {
         resp.connectors.add(dp);
 
         List<String> configuredKeys = jdbc.query(
-                "SELECT setting_key FROM portal_settings WHERE setting_key IN ('recsee.secret', 'stt.secret')",
+                "SELECT setting_key FROM portal_settings WHERE setting_key IN ('recsee.secret', 'recsee.db.secret', 'stt.secret', 'ap.secrets')",
                 (rs, rn) -> rs.getString(1));
         boolean hasRecsee = configuredKeys.contains("recsee.secret");
+        boolean hasRecseeDb = configuredKeys.contains("recsee.db.secret");
         boolean hasStt = configuredKeys.contains("stt.secret");
+        boolean hasAp = configuredKeys.contains("ap.secrets");
 
         ExternalResourceConnectorDto rec = new ExternalResourceConnectorDto();
         rec.id = "rec-db";
-        rec.label = "녹취 · STT 연동 (Recsee / Voistore)";
-        rec.status = (hasRecsee && hasStt) ? "CONNECTED" : (hasRecsee || hasStt) ? "PARTIAL" : "PLANNED";
-        rec.detail = (hasRecsee ? "Recsee 계정 설정됨" : "Recsee 미설정") + " · "
-                + (hasStt ? "Voistore STT 계정 설정됨" : "STT 미설정")
-                + " ([녹취 · STT] 메뉴에서 실시간 조회 가능)";
+        rec.label = "녹취 DB (Recsee PostgreSQL)";
+        rec.status = hasRecseeDb ? "CONNECTED" : (hasRecsee || hasStt) ? "PARTIAL" : "PLANNED";
+        rec.detail = (hasRecseeDb ? "Recsee DB 읽기 연동 활성 (180일+ 내선/사용자 녹취 집계)" : "Recsee DB 미설정")
+                + " · " + (hasRecsee ? "Recsee 웹 설정됨" : "Recsee 웹 미설정")
+                + " · " + (hasStt ? "Voistore STT 설정됨" : "STT 미설정");
         rec.configurable = true;
         resp.connectors.add(rec);
 
         ExternalResourceConnectorDto ap = new ExternalResourceConnectorDto();
         ap.id = "ap-db";
-        ap.label = "AP DB (업무 AP · 내선/Login 매핑)";
-        ap.status = "PLANNED";
-        ap.detail = "AP DB 접속 연동 후 미할당 AP 계정/내선 교차 검증 예정 (계정별 설정 틀 준비됨)";
+        ap.label = "AP 로그인 이력 (Omni AP API)";
+        ap.status = hasAp ? "CONNECTED" : "PLANNED";
+        ap.detail = hasAp
+                ? "센터별 AP /api/agent-history 기반 로그인 이력 및 미사용 일수 연동 활성"
+                : "AP 연동 계정 설정 후 센터별 로그인 이력 수집 가능";
         ap.configurable = true;
         resp.connectors.add(ap);
 

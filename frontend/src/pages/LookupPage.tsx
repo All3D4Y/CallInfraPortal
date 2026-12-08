@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  Clock,
   Download,
   Loader2,
   RefreshCw,
@@ -13,11 +15,15 @@ import {
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
 import { SegmentedTabs } from '../components/SegmentedTabs';
+import { UnusedIdleBadge } from '../components/UnusedIdleBadge';
+import { UnusedResourcesTab } from '../components/UnusedResourcesTab';
 import {
   CenterAuditResponse,
   CustomerDto,
   LookupItemDto,
   LookupSearchResponse,
+  UnusedPreviewResponse,
+  UnusedResourceItemDto,
 } from '../types/portal';
 import { LookupSearchBridge } from './DashboardPage';
 import { UserPreferences } from '../utils/userPrefs';
@@ -26,6 +32,13 @@ interface Props {
   customers: CustomerDto[];
   externalSearch?: LookupSearchBridge | null;
   prefs?: UserPreferences;
+  canLookup?: boolean;
+  canUnusedRead?: boolean;
+  canUnifiedDelete?: boolean;
+  canProvisionWrite?: boolean;
+  canPersonManage?: boolean;
+  canApRead?: boolean;
+  canMediaWrite?: boolean;
 }
 
 const isTestCustomerOrPath = (customer?: string, path?: string) => {
@@ -33,9 +46,24 @@ const isTestCustomerOrPath = (customer?: string, path?: string) => {
   return s.includes('__TEST__') || s.includes('FTEST');
 };
 
-export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }) => {
+export const LookupPage: React.FC<Props> = ({
+  customers,
+  externalSearch,
+  prefs,
+  canLookup = true,
+  canUnusedRead = false,
+  canUnifiedDelete = false,
+  canProvisionWrite = false,
+  canPersonManage = false,
+  canApRead = false,
+  canMediaWrite = false,
+}) => {
   const { notify } = useToast();
-  const [mode, setMode] = useState<'search' | 'audit'>('search');
+  const [mode, setMode] = useState<'search' | 'audit' | 'unused'>(() => (canLookup ? 'search' : 'unused'));
+  const [unusedPreview, setUnusedPreview] = useState<UnusedPreviewResponse | null>(null);
+  const [unusedSyncing, setUnusedSyncing] = useState(false);
+  const [unusedInitialQuery, setUnusedInitialQuery] = useState('');
+  const [selectedActivity, setSelectedActivity] = useState<UnusedResourceItemDto | null>(null);
 
   // Search controls (simplified capsule + Progressive Disclosure filter drawer)
   const [sourceMode, setSourceMode] = useState<'ALL' | 'CONFIG' | 'DIALPLAN'>('ALL');
@@ -90,7 +118,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
       setSearchResp(resp);
       setSelectedItem(null);
       setRefresh(false);
-      notify(`조회 완료: ${resp.totalMatched}건 (${resp.elapsedSeconds}초)`, 'ok');
+      notify(`조회 완료: ${resp.totalMatched}건`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     } finally {
@@ -98,11 +126,99 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
     }
   };
 
+  const loadUnusedPreview = () => {
+    if (!canUnusedRead) return;
+    api
+      .getUnusedPreview(5)
+      .then((res) => {
+        setUnusedPreview(res);
+        setUnusedSyncing(Boolean(res.syncRunning));
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (canUnusedRead) {
+      loadUnusedPreview();
+    } else {
+      setUnusedPreview(null);
+    }
+  }, [canUnusedRead]);
+
+  useEffect(() => {
+    if (!unusedSyncing) return;
+    const id = window.setInterval(() => {
+      api
+        .getUnusedStatus()
+        .then((st) => {
+          if (!st.running) {
+            setUnusedSyncing(false);
+            loadUnusedPreview();
+          }
+        })
+        .catch(() => {});
+    }, 2200);
+    return () => window.clearInterval(id);
+  }, [unusedSyncing]);
+
+  useEffect(() => {
+    if (!selectedItem || !canUnusedRead) {
+      setSelectedActivity(null);
+      return;
+    }
+    const key = (selectedItem.key || '').trim();
+    if (!key) {
+      setSelectedActivity(null);
+      return;
+    }
+    const isExtCat = selectedItem.category === 'DN' || selectedItem.category === 'Place';
+    const payload = isExtCat
+      ? { customerName: selectedItem.customerInferred || '', extNums: [key] }
+      : { customerName: selectedItem.customerInferred || '', agentKeys: [key, selectedItem.name].filter(Boolean) };
+    api
+      .lookupUnusedMap(payload)
+      .then((res) => {
+        const hit = isExtCat
+          ? res.byExt[key]
+          : res.byAgent[key.toLowerCase()] || res.byAgent[(selectedItem.name || '').toLowerCase()];
+        setSelectedActivity(hit || null);
+      })
+      .catch(() => setSelectedActivity(null));
+  }, [selectedItem, canUnusedRead]);
+
+  const handleRefreshUnusedPreview = () => {
+    if (unusedSyncing) return;
+    setUnusedSyncing(true);
+    api
+      .triggerUnusedSync({ mode: 'INCREMENTAL' })
+      .then((st) => {
+        notify('미사용 자원 활동 이력 새로고침을 시작했습니다.', 'info');
+        if (!st.running) {
+          setUnusedSyncing(false);
+          loadUnusedPreview();
+        }
+      })
+      .catch((e: any) => {
+        setUnusedSyncing(false);
+        notify(e.message, 'err');
+      });
+  };
+
   useEffect(() => {
     if (!externalSearch) return;
-    setMode('search');
-    runSearch(externalSearch.query, externalSearch.customerName, externalSearch.sourceMode);
-  }, [externalSearch]);
+    if (externalSearch.targetMode === 'unused' && canUnusedRead) {
+      setUnusedInitialQuery(externalSearch.query || '');
+      setMode('unused');
+      return;
+    }
+    if (canLookup) {
+      setMode('search');
+      runSearch(externalSearch.query, externalSearch.customerName, externalSearch.sourceMode);
+    } else if (canUnusedRead) {
+      setUnusedInitialQuery(externalSearch.query || '');
+      setMode('unused');
+    }
+  }, [externalSearch, canUnusedRead, canLookup]);
 
   const runAudit = async () => {
     setBusy(true);
@@ -216,27 +332,59 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
           onChange={setMode}
           ariaLabel="통합 조회 모드 전환"
           items={[
-            {
-              value: 'search',
-              label: (
-                <>
-                  <Search size={12} /> 통합 교차 검색
-                </>
-              ),
-            },
-            {
-              value: 'audit',
-              label: (
-                <>
-                  <ShieldCheck size={12} /> 센터 정합성 감사
-                </>
-              ),
-            },
+            ...(canLookup
+              ? [
+                  {
+                    value: 'search' as const,
+                    label: (
+                      <>
+                        <Search size={12} /> 통합 교차 검색
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'audit' as const,
+                    label: (
+                      <>
+                        <ShieldCheck size={12} /> 센터 정합성 감사
+                      </>
+                    ),
+                  },
+                ]
+              : []),
+            ...(canUnusedRead
+              ? [
+                  {
+                    value: 'unused' as const,
+                    label: (
+                      <>
+                        <Clock size={12} /> 미사용 자원
+                      </>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
 
-      {mode === 'search' ? (
+      {mode === 'unused' && canUnusedRead ? (
+        <UnusedResourcesTab
+          key="unused"
+          canLookup={canLookup}
+          initialSearch={unusedInitialQuery}
+          canUnifiedDelete={canUnifiedDelete}
+          canProvisionWrite={canProvisionWrite}
+          canPersonManage={canPersonManage}
+          canApRead={canApRead}
+          canMediaWrite={canMediaWrite}
+          onSearchResource={(q, cust) => {
+            if (!canLookup) return;
+            setMode('search');
+            void runSearch(q, cust, 'ALL');
+          }}
+        />
+      ) : mode === 'search' && canLookup ? (
         <div key="search" className={`lookup-workspace tab-panel-enter ${searchResp ? 'is-searched' : ''}`}>
           <div className="lookup-top-spacer" />
 
@@ -353,6 +501,83 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                 </div>
               )}
             </form>
+
+            {!searchResp && canUnusedRead && (
+              <div
+                className="card"
+                style={{
+                  width: '100%',
+                  marginTop: 18,
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <Clock size={14} style={{ color: 'var(--primary)' }} />
+                    장기 미사용 자원
+                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn xs"
+                      disabled={unusedSyncing}
+                      onClick={handleRefreshUnusedPreview}
+                      title={unusedPreview?.lastSyncAt ? `마지막 동기화: ${unusedPreview.lastSyncAt}` : '미사용 자원 새로고침'}
+                    >
+                      <RefreshCw size={11} className={unusedSyncing ? 'spin' : undefined} />
+                      {unusedSyncing ? '갱신 중' : '새로고침'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn xs primary"
+                      onClick={() => setMode('unused')}
+                    >
+                      장기 미사용 자원 전체보기 <ChevronRight size={12} />
+                    </button>
+                  </div>
+                </div>
+
+                {(unusedPreview?.items || []).length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--muted)', padding: '6px 2px' }}>
+                    {unusedSyncing
+                      ? '활동 이력을 수집하고 있습니다...'
+                      : '표시할 장기 미사용 자원이 없습니다.'}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {(unusedPreview?.items || []).slice(0, 5).map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        className="dash-shortcut-pill"
+                        onClick={() => void runSearch(it.resourceKey, it.customerName || '전체', 'ALL')}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0, overflow: 'hidden' }}>
+                          <span className="chip" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                            {it.resourceType === 'EXT' ? '내선' : '상담사'}
+                          </span>
+                          <span className="mono" style={{ fontWeight: 700 }}>{it.resourceKey}</span>
+                          {it.displayName && it.displayName !== it.resourceKey && (
+                            <span style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {it.displayName}
+                            </span>
+                          )}
+                          {it.customerName && (
+                            <span style={{ fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                              · {it.customerName}
+                            </span>
+                          )}
+                        </span>
+                        <UnusedIdleBadge item={it} showStage compact />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {searchResp && (
@@ -360,7 +585,7 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   <span className="chip">
-                    스캔 {searchResp.totalLoaded.toLocaleString()}건 · 매칭 {searchResp.totalMatched.toLocaleString()}건 ({searchResp.elapsedSeconds}초)
+                    스캔 {searchResp.totalLoaded.toLocaleString()}건 · 매칭 {searchResp.totalMatched.toLocaleString()}건
                   </span>
                   {Object.entries(searchResp.categoryCounts).map(([k, v]) => (
                     <span key={k} className="pill">{k}: {v}</span>
@@ -444,7 +669,6 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                     <div className="block-header" style={{ marginBottom: 0 }}>
                       <span className="block-title">상세 속성 · 연관 관계</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                        {selectedItem.dbid && <span className="chip mono">DBID #{selectedItem.dbid}</span>}
                         <button type="button" className="btn xs" onClick={() => setSelectedItem(null)}>
                           <X size={11} /> 닫기
                         </button>
@@ -458,9 +682,34 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
                       {selectedItem.folderPath}
                     </div>
 
+                    {canUnusedRead && selectedActivity && (
+                      <div
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          background: 'var(--surface-alt)',
+                          border: '1px solid var(--border)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 5,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontWeight: 700 }}>미사용 일수</span>
+                          <UnusedIdleBadge item={selectedActivity} showStage compact />
+                        </div>
+                        <div className="mono" style={{ color: 'var(--muted)', fontSize: 11 }}>
+                          최종 활동: {selectedActivity.lastActiveAt || `기록 없음 (${selectedActivity.capDays}일+)`}
+                          {selectedActivity.lastRecAt ? ` · 녹취 ${selectedActivity.lastRecAt}` : ''}
+                          {selectedActivity.lastApLoginAt ? ` · AP ${selectedActivity.lastApLoginAt}` : ''}
+                        </div>
+                      </div>
+                    )}
+
                     {selectedItem.relations && selectedItem.relations.length > 0 && (
                       <div>
-                        <div className="field-label">연관 객체 (클릭 시 재검색)</div>
+                        <div className="field-label">연관 객체</div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                           {selectedItem.relations.map((r, i) => (
                             <button
@@ -558,9 +807,9 @@ export const LookupPage: React.FC<Props> = ({ customers, externalSearch, prefs }
             style={{ alignSelf: 'flex-start' }}
             ariaLabel="정합성 감사 결과 탭"
             items={[
-              { value: 'issues', label: `이상 · 누락 내역 (${filteredIssues.length})` },
-              { value: 'pairs', label: `DN↔Place · Login↔ACD 페어 (${filteredPairs.length})` },
-              { value: 'summary', label: `고객사별 현황 (${filteredSummaries.length})` },
+              { value: 'issues', label: '이상 · 누락 내역' },
+              { value: 'pairs', label: 'DN↔Place · Login↔ACD 페어' },
+              { value: 'summary', label: '고객사별 현황' },
             ]}
           />
 

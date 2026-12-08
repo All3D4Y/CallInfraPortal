@@ -38,6 +38,30 @@ function formatCategoryBrief(counts?: Record<string, number>): string {
   return parts.join(' · ');
 }
 
+function getKindSearchText(kind?: string): string {
+  if (kind === 'AUTO') return '자동 auto';
+  if (kind === 'CKPT') return '안전백업 ckpt';
+  return '수동 manual';
+}
+
+function renderKindBadge(kind?: string) {
+  if (kind === 'AUTO') {
+    return (
+      <span className="pill ok" style={{ fontSize: 10, padding: '1px 6px' }}>
+        자동
+      </span>
+    );
+  }
+  if (kind === 'CKPT') {
+    return (
+      <span className="pill warn" style={{ fontSize: 10, padding: '1px 6px' }}>
+        안전백업
+      </span>
+    );
+  }
+  return null;
+}
+
 export const SnapshotPickerModal: React.FC<Props> = ({
   open,
   mode,
@@ -87,7 +111,8 @@ export const SnapshotPickerModal: React.FC<Props> = ({
         s.id.toLowerCase().includes(q) ||
         (s.customerScope || '').toLowerCase().includes(q) ||
         (s.createdBy || '').toLowerCase().includes(q) ||
-        (s.createdAt || '').toLowerCase().includes(q)
+        (s.createdAt || '').toLowerCase().includes(q) ||
+        getKindSearchText(s.snapshotKind).includes(q)
     );
   }, [snapshots, query]);
 
@@ -267,6 +292,7 @@ export const SnapshotPickerModal: React.FC<Props> = ({
                         <Camera size={17} />
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {renderKindBadge(s.snapshotKind)}
                         {isOther && <span className="chip" style={{ fontSize: 10 }}>반대편 선택</span>}
                         {canRestore && !isEditing && (
                           <>
@@ -439,6 +465,7 @@ export const SnapshotPickerModal: React.FC<Props> = ({
                           ) : (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <span style={{ fontWeight: 700 }}>{s.label || s.id}</span>
+                              {renderKindBadge(s.snapshotKind)}
                               {isOther && <span className="chip" style={{ fontSize: 10 }}>반대편 선택</span>}
                             </div>
                           )}

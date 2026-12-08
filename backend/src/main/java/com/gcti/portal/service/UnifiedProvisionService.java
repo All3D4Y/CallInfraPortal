@@ -1,5 +1,10 @@
 package com.gcti.portal.service;
 
+import com.gcti.portal.dto.ApDtos.ApAgentDto;
+import com.gcti.portal.dto.ApDtos.ApBatchDeleteRequest;
+import com.gcti.portal.dto.ApDtos.ApBatchDeleteResponse;
+import com.gcti.portal.dto.ApDtos.ApContextResponse;
+import com.gcti.portal.dto.ApDtos.ApCtiDto;
 import com.gcti.portal.dto.BatchDtos.BatchActionResponse;
 import com.gcti.portal.dto.BatchDtos.BatchCheckResponse;
 import com.gcti.portal.dto.BatchDtos.BatchRequest;
@@ -47,23 +52,32 @@ public class UnifiedProvisionService {
     private final RecseeService recseeService;
     private final VoistoreSttService sttService;
     private final PersonProvisionService personProvisionService;
+    private final ApProvisionService apService;
     private final BatchProvisionService batchProvisionService;
     private final OxeSshService oxeSshService;
     private final AuditService auditService;
+    private final RbacAndPrefsService rbac;
+    private final SnapshotService snapshotService;
 
     public UnifiedProvisionService(
             RecseeService recseeService,
             VoistoreSttService sttService,
             PersonProvisionService personProvisionService,
+            ApProvisionService apService,
             BatchProvisionService batchProvisionService,
             OxeSshService oxeSshService,
-            AuditService auditService) {
+            AuditService auditService,
+            RbacAndPrefsService rbac,
+            SnapshotService snapshotService) {
         this.recseeService = recseeService;
         this.sttService = sttService;
         this.personProvisionService = personProvisionService;
+        this.apService = apService;
         this.batchProvisionService = batchProvisionService;
         this.oxeSshService = oxeSshService;
         this.auditService = auditService;
+        this.rbac = rbac;
+        this.snapshotService = snapshotService;
     }
 
     public UnifiedDeleteScanResponse scanUnifiedDelete(UnifiedDeleteScanRequest req) {
@@ -172,6 +186,61 @@ public class UnifiedProvisionService {
         }
         resp.sttAccounts = new ArrayList<>(sttAccountByNum.values());
 
+        // Layer 2B: LBUcess Omni AP Scan (Agents + CTI Management)
+        if (!customer.isEmpty()) {
+            if (!rbac.hasPermission("ap.read")) {
+                resp.apSupported = false;
+                resp.apNote = "AP 정보 접근 권한(ap.read)이 없습니다.";
+            } else {
+            boolean centerScopedManager = rbac.isCurrentUserCenterScoped();
+            try {
+                ApContextResponse apCtx = apService.loadContext(customer, "");
+                if (apCtx.supported && apCtx.ok) {
+                    resp.apSupported = true;
+                    resp.apNote = apCtx.webUrl + " 연동 확인";
+                    Set<String> allEmpUserLower = new LinkedHashSet<>(empMatchLower);
+                    allEmpUserLower.addAll(userMatchLower);
+                    for (PersonManageItemDto p : resp.persons) {
+                        if (!str(p.employeeId).isEmpty()) allEmpUserLower.add(str(p.employeeId).toLowerCase(Locale.ROOT));
+                        if (!str(p.userName).isEmpty()) allEmpUserLower.add(str(p.userName).toLowerCase(Locale.ROOT));
+                    }
+                    Set<String> dnMatchSet = new LinkedHashSet<>(dnList);
+                    Set<String> apCtiSearchSet = new LinkedHashSet<>(ctiMatchSet);
+                    for (PersonManageItemDto p : resp.persons) {
+                        if (p.agentLogins != null) apCtiSearchSet.addAll(p.agentLogins);
+                    }
+
+                    for (ApAgentDto ag : apCtx.existingAgents) {
+                        if (centerScopedManager && ApProvisionService.isSystemAdminApAccount(ag)) {
+                            continue;
+                        }
+                        String aidLower = str(ag.agentId).toLowerCase(Locale.ROOT);
+                        boolean idMatch = !aidLower.isEmpty() && allEmpUserLower.contains(aidLower);
+                        boolean ctiMatch = !str(ag.agentCtiId).isEmpty() && apCtiSearchSet.contains(str(ag.agentCtiId));
+                        String dn = str(ag.agentDN);
+                        boolean dnMatch = !dn.isEmpty() && !"00000".equals(dn) && !"000000".equals(dn) && dnMatchSet.contains(dn);
+                        if (idMatch || ctiMatch || dnMatch) {
+                            resp.apAgents.add(ag);
+                            if (!str(ag.agentCtiId).isEmpty()) apCtiSearchSet.add(str(ag.agentCtiId));
+                        }
+                    }
+                    for (ApCtiDto c : apCtx.existingCtis) {
+                        if (!str(c.ctiId).isEmpty() && apCtiSearchSet.contains(str(c.ctiId))) {
+                            resp.apCtis.add(c);
+                        }
+                    }
+                } else {
+                    resp.apSupported = false;
+                    resp.apNote = !str(apCtx.skipReason).isEmpty() ? apCtx.skipReason : "AP 연동 제외 또는 미설정 센터";
+                }
+            } catch (Exception ex) {
+                resp.apSupported = false;
+                resp.apNote = "AP 조회 오류: " + ex.getMessage();
+                resp.warnings.add("AP 조회 오류: " + ex.getMessage());
+            }
+            }
+        }
+
         // Layer 1A: Genesys Config Scan
         if (!dnList.isEmpty() || !ctiList.isEmpty()) {
             try {
@@ -244,8 +313,9 @@ public class UnifiedProvisionService {
             throw new IllegalArgumentException("삭제 실행 요청이 비어 있습니다.");
         }
 
-        UnifiedDeleteExecuteResponse resp = new UnifiedDeleteExecuteResponse();
-        resp.customer = str(req.customerName);
+        try (SnapshotService.AutoCheckpointScope ckptScope = snapshotService.beginMutationBatch()) {
+            UnifiedDeleteExecuteResponse resp = new UnifiedDeleteExecuteResponse();
+            resp.customer = str(req.customerName);
         boolean continueOnErr = req.continueOnLayerError;
         resp.logs.add("[통합 역순 삭제 시작] 3단계(녹취·STT) -> 2단계(Person·AP[추후]) -> 1단계(Config·OXE)");
 
@@ -326,34 +396,76 @@ public class UnifiedProvisionService {
             return finishAuditAndReturn(resp, startNs);
         }
 
-        // ==================== LAYER 2: Genesys Person (+ AP Future) ====================
+        // ==================== LAYER 2: AP Accounts + Genesys Person + AP CTI ====================
         UnifiedLayerResult layer2 = new UnifiedLayerResult();
         layer2.layer = 2;
-        layer2.stepName = "2단계 · Genesys Person (AP 연동은 추후 연결 예정)";
-        if (!req.doPerson || req.personTargets == null || req.personTargets.isEmpty()) {
+        layer2.stepName = "2단계 · AP 계정 · Genesys Person";
+        boolean hasApAgents = req.doApAgents && req.apAgentIds != null && !req.apAgentIds.isEmpty();
+        boolean hasApCtis = req.doApCtis && req.apCtiTargets != null && !req.apCtiTargets.isEmpty();
+        boolean hasPersons = req.doPerson && req.personTargets != null && !req.personTargets.isEmpty();
+
+        if (!hasApAgents && !hasPersons && !hasApCtis) {
             layer2.status = "SKIPPED";
-            layer2.logs.add("선택된 Person 삭제 대상 없음 / AP 연동 추후 예정");
+            layer2.logs.add("선택된 AP 계정 · Genesys Person 삭제 대상 없음");
         } else {
-            try {
-                PersonManageActionRequest pReq = new PersonManageActionRequest();
-                pReq.customerName = req.customerName;
-                pReq.manageItems = req.personTargets;
-                PersonDeleteSummary pRes = personProvisionService.deletePersons(pReq);
-                layer2.deletedCount = pRes.deletedItems.size();
-                layer2.skippedCount = pRes.skipped.size();
-                layer2.failedCount = pRes.failed.size();
-                layer2.logs.addAll(pRes.logs);
-                layer2.logs.add("[안내] 업무 AP 계정 삭제는 추후 AP 연동 구현 시 이 단계에 포함됩니다.");
-                boolean l2Err = !pRes.failed.isEmpty();
-                layer2.status = l2Err ? (layer2.deletedCount > 0 ? "PARTIAL" : "FAILED") : "SUCCESS";
-                if (l2Err) resp.ok = false;
-            } catch (Exception ex) {
-                layer2.status = "FAILED";
-                layer2.failedCount = req.personTargets.size();
-                layer2.error = ex.getMessage();
-                layer2.logs.add("[Person 삭제 오류] " + ex.getMessage());
-                resp.ok = false;
+            boolean l2Err = false;
+            // 2-B-1: Delete AP accounts BEFORE deleting Person / AP CTIs
+            if (hasApAgents) {
+                try {
+                    ApBatchDeleteRequest apDel = new ApBatchDeleteRequest();
+                    apDel.customerName = req.customerName;
+                    apDel.agentIds = req.apAgentIds;
+                    ApBatchDeleteResponse apRes = apService.batchDelete(apDel);
+                    layer2.deletedCount += apRes.deletedCount;
+                    layer2.failedCount += apRes.failedCount;
+                    layer2.logs.addAll(apRes.logs);
+                    if (!apRes.ok || apRes.failedCount > 0) l2Err = true;
+                } catch (Exception ex) {
+                    l2Err = true;
+                    layer2.failedCount += req.apAgentIds.size();
+                    layer2.error = appendErr(layer2.error, "AP 계정: " + ex.getMessage());
+                    layer2.logs.add("[AP 계정 삭제 오류] " + ex.getMessage());
+                }
             }
+            // 2-A: Delete Genesys Persons
+            if (hasPersons) {
+                try {
+                    PersonManageActionRequest pReq = new PersonManageActionRequest();
+                    pReq.customerName = req.customerName;
+                    pReq.manageItems = req.personTargets;
+                    PersonDeleteSummary pRes = personProvisionService.deletePersons(pReq);
+                    layer2.deletedCount += pRes.deletedItems.size();
+                    layer2.skippedCount += pRes.skipped.size();
+                    layer2.failedCount += pRes.failed.size();
+                    layer2.logs.addAll(pRes.logs);
+                    if (!pRes.failed.isEmpty()) l2Err = true;
+                } catch (Exception ex) {
+                    l2Err = true;
+                    layer2.failedCount += req.personTargets.size();
+                    layer2.error = appendErr(layer2.error, "Person: " + ex.getMessage());
+                    layer2.logs.add("[Person 삭제 오류] " + ex.getMessage());
+                }
+            }
+            // 2-B-2: Delete AP CTI management entries
+            if (hasApCtis) {
+                try {
+                    ApBatchDeleteRequest apCtiDel = new ApBatchDeleteRequest();
+                    apCtiDel.customerName = req.customerName;
+                    apCtiDel.ctiTargets = req.apCtiTargets;
+                    ApBatchDeleteResponse apRes = apService.batchDelete(apCtiDel);
+                    layer2.deletedCount += apRes.ctiDeletedCount;
+                    layer2.failedCount += apRes.failedCount;
+                    layer2.logs.addAll(apRes.logs);
+                    if (!apRes.ok || apRes.failedCount > 0) l2Err = true;
+                } catch (Exception ex) {
+                    l2Err = true;
+                    layer2.failedCount += req.apCtiTargets.size();
+                    layer2.error = appendErr(layer2.error, "AP CTI: " + ex.getMessage());
+                    layer2.logs.add("[AP CTI 삭제 오류] " + ex.getMessage());
+                }
+            }
+            layer2.status = l2Err ? (layer2.deletedCount > 0 ? "PARTIAL" : "FAILED") : "SUCCESS";
+            if (l2Err) resp.ok = false;
         }
         resp.layers.add(layer2);
         resp.logs.addAll(layer2.logs);
@@ -428,10 +540,11 @@ public class UnifiedProvisionService {
             layer1.status = l1Err ? (layer1.deletedCount > 0 ? "PARTIAL" : "FAILED") : "SUCCESS";
             if (l1Err) resp.ok = false;
         }
-        resp.layers.add(layer1);
-        resp.logs.addAll(layer1.logs);
+            resp.layers.add(layer1);
+            resp.logs.addAll(layer1.logs);
 
-        return finishAuditAndReturn(resp, startNs);
+            return finishAuditAndReturn(resp, startNs);
+        }
     }
 
     private UnifiedDeleteExecuteResponse finishAuditAndReturn(UnifiedDeleteExecuteResponse resp, long startNs) {

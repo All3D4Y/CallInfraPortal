@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { GripHorizontal, X } from 'lucide-react';
+import { GripHorizontal, Maximize2, X } from 'lucide-react';
 import {
   CcpBlockConfig,
   CcpBlockId,
@@ -64,6 +64,7 @@ interface Props {
   onSelectCenter?: (customerName: string) => void;
   onUpdateWorkspace: (next: CcpWorkspaceConfig) => void;
   onBlockActivate?: (blockId: CcpBlockId) => void;
+  onExpandBlock?: (blockId: 'centers' | 'queues' | 'agents') => void;
 }
 
 interface InteractionState {
@@ -115,6 +116,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
   onSelectCenter,
   onUpdateWorkspace,
   onBlockActivate,
+  onExpandBlock,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const setStageRef = (el: HTMLDivElement | null) => {
@@ -620,7 +622,10 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
                         style={{ cursor: allowCenterRowClick ? 'pointer' : undefined }}
                         onClick={
                           allowCenterRowClick && onSelectCenter
-                            ? () => onSelectCenter(c.customerName)
+                            ? (e) => {
+                                e.stopPropagation();
+                                onSelectCenter(c.customerName);
+                              }
                             : undefined
                         }
                       >
@@ -924,8 +929,15 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
     );
   };
 
+  const isExpandablePortalBlock = (id: CcpBlockId): id is 'centers' | 'queues' | 'agents' => {
+    if (!onExpandBlock) return false;
+    if (!selectedCenter) return id === 'centers';
+    return id === 'queues' || id === 'agents';
+  };
+
   const renderPortalHeader = (id: CcpBlockId) => {
     const title = CCP_BLOCK_META[id].title;
+    const expandable = isExpandablePortalBlock(id);
     let rightMeta = '';
     if (id === 'centers') {
       rightMeta = `${filteredCenters.length}개 센터`;
@@ -939,9 +951,36 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       rightMeta = `목표 ${warnSla}%`;
     }
     return (
-      <div className="ccp-portal-card-head">
+      <div
+        className="ccp-portal-card-head"
+        onClick={
+          expandable
+            ? (e) => {
+                e.stopPropagation();
+                onExpandBlock?.(id);
+              }
+            : undefined
+        }
+        title={expandable ? '클릭하여 팝업창에서 크게 보기' : undefined}
+      >
         <span className="ccp-portal-card-title">{title}</span>
-        {rightMeta && <span className="ccp-portal-card-meta">{rightMeta}</span>}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {rightMeta && <span className="ccp-portal-card-meta">{rightMeta}</span>}
+          {expandable && (
+            <button
+              type="button"
+              className="ccp-portal-expand-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onExpandBlock?.(id);
+              }}
+              title="팝업창에서 크게 보기"
+            >
+              <Maximize2 size={11} />
+              <span>크게 보기</span>
+            </button>
+          )}
+        </div>
       </div>
     );
   };
@@ -957,6 +996,31 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
       sla: { col: '7 / span 6', row: '3' },
     };
 
+    const handlePortalCardClick = (e: React.MouseEvent, id: 'centers' | 'queues' | 'agents') => {
+      // Ignore clicks while selecting text
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) return;
+
+      const tgt = e.target as HTMLElement | null;
+      if (!tgt) return;
+      if (tgt.closest('button, a, input, select, textarea')) return;
+
+      // Ignore clicks directly on a native scrollbar track inside .table-wrap
+      if (tgt.classList.contains('table-wrap')) {
+        const rect = tgt.getBoundingClientRect();
+        if (e.clientX >= rect.left + tgt.clientWidth || e.clientY >= rect.top + tgt.clientHeight) {
+          return;
+        }
+      }
+
+      // On 'centers', clicking a customer row navigates to that center; only non-row clicks expand
+      if (id === 'centers' && allowCenterRowClick && tgt.closest('tbody tr')) {
+        return;
+      }
+
+      onExpandBlock?.(id);
+    };
+
     return (
       <div
         className="ccp-portal-grid"
@@ -970,15 +1034,21 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
           const b = workspace.blocks[id];
           const pos = portalGridMap[id];
           const isKpiStrip = id === 'kpi';
+          const expandable = isExpandablePortalBlock(id);
+          const isBodyClickable = expandable && id !== 'centers';
           return (
             <div
               key={id}
-              className={`ccp-widget-card ccp-portal-card ${isKpiStrip ? 'ccp-portal-kpi-strip' : ''}`}
+              className={`ccp-widget-card ccp-portal-card ${isKpiStrip ? 'ccp-portal-kpi-strip' : ''} ${
+                expandable ? 'is-expandable' : ''
+              } ${isBodyClickable ? 'is-expandable-body' : ''}`}
               style={{
                 position: 'relative',
                 gridColumn: pos.col,
                 gridRow: pos.row,
               }}
+              onClick={expandable ? (e) => handlePortalCardClick(e, id) : undefined}
+              title={isBodyClickable ? '클릭하여 팝업창에서 크게 보기' : undefined}
             >
               {!isKpiStrip && renderPortalHeader(id)}
               {renderBlockBody(b)}
@@ -1005,7 +1075,7 @@ export const CcpWidgetCanvas: React.FC<Props> = ({
         {externalDropPreview ? (
           <div style={{ color: 'var(--primary)', fontWeight: 700 }}>여기에 놓아 지표를 배치하세요</div>
         ) : (
-          <div>{isLocked ? '배치된 지표가 없습니다. 잠금 해제 후 지표를 추가하세요.' : '아래 목록에서 추가할 지표를 클릭하거나 여기로 드래그하세요.'}</div>
+          <div>배치된 지표가 없습니다.</div>
         )}
       </div>
     );

@@ -5,7 +5,6 @@ import {
   Cpu,
   History,
   KeyRound,
-  Layers,
   LayoutDashboard,
   LogOut,
   LucideIcon,
@@ -26,6 +25,7 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { TelOpsMark } from './TelOpsMark';
 import { useToast } from './Toast';
 import { CustomerDto, DialPlanDatabaseDto, NavTabId } from '../types/portal';
 import { loadUserPrefs, mergeUserPrefs, saveUserPrefs, UserPreferences } from '../utils/userPrefs';
@@ -41,7 +41,7 @@ import { SnapshotsPage } from '../pages/SnapshotsPage';
 import { AuditLogPage } from '../pages/AuditLogPage';
 import { AdminRequestsPage } from '../pages/AdminRequestsPage';
 import { AdminUsersPage } from '../pages/AdminUsersPage';
-import { AdminInfraPage } from '../pages/AdminInfraPage';
+import { PortalAdminHubPage, PortalAdminSection } from '../pages/PortalAdminHubPage';
 import { SettingsModal } from './modals/SettingsModal';
 import { CenterAddModal } from './modals/CenterAddModal';
 import { EmptyNumberModal } from './modals/EmptyNumberModal';
@@ -72,7 +72,7 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     title: '인프라 프로비저닝',
     items: [
-      { id: 'unified', label: '통합 생성 · 삭제', icon: Workflow, permKey: 'provision.read' },
+      { id: 'unified', label: '통합 생성 · 삭제', icon: Workflow, permKey: 'unified' },
       { id: 'provision', label: '내선 · CTI', icon: Cpu, permKey: 'provision.read' },
       { id: 'person', label: '상담사 관리/배정', icon: Users, permKey: 'person.read' },
       { id: 'media', label: '녹취 · STT', icon: Mic, permKey: 'media.read' },
@@ -95,12 +95,17 @@ const NAV_GROUPS: NavGroupDef[] = [
       { id: 'admin-requests', label: '임시 권한 요청', icon: KeyRound, permKey: 'person.temp_grant' },
       { id: 'audit', label: '감사 로그', icon: ScrollText, permKey: 'audit' },
       { id: 'admin-users', label: '계정 · 소속 관리', icon: ShieldCheck, permKey: 'admin.users', adminOnly: true },
-      { id: 'admin-infra', label: '연결 관리', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
+      { id: 'admin-infra', label: '포탈 관리', icon: ServerCog, permKey: 'admin.infra', adminOnly: true },
     ],
   },
 ];
 
-function fallbackPermsForRole(role?: string, allowAgentGroup?: boolean): Record<string, boolean> {
+function fallbackPermsForRole(
+  role?: string,
+  allowAgentGroup?: boolean,
+  allowApInfo?: boolean,
+  allowUnusedRead?: boolean
+): Record<string, boolean> {
   const r = (role || 'VIEWER').toUpperCase();
   const isAdmin = r === 'ADMIN';
   const isOp = r === 'OPERATOR' || isAdmin;
@@ -108,16 +113,19 @@ function fallbackPermsForRole(role?: string, allowAgentGroup?: boolean): Record<
   return {
     dashboard: true,
     ccp: true,
+    unified: isOp,
     'provision.read': isOp,
     'provision.write': isOp,
     'person.read': isOp || isStaff,
     'person.manage': isOp,
     'agentgroup.manage': isOp || (isStaff && Boolean(allowAgentGroup)),
+    'ap.read': isOp || (isStaff && Boolean(allowApInfo)),
     'media.read': isOp,
     'media.write': isOp,
     'dialplan.read': !isStaff,
     'dialplan.write': isOp,
     lookup: !isStaff,
+    'unused.read': isOp || (isStaff && Boolean(allowUnusedRead)),
     'snapshots.read': isOp,
     'snapshots.restore': isAdmin,
     'person.temp_grant': isAdmin,
@@ -135,10 +143,13 @@ export const PortalShell: React.FC = () => {
 
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPrefs(user?.username));
   const [permissions, setPermissions] = useState<Record<string, boolean>>(() =>
-    fallbackPermsForRole(user?.role, user?.allowAgentGroup)
+    fallbackPermsForRole(user?.role, user?.allowAgentGroup, user?.allowApInfo, user?.allowUnusedRead)
   );
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
   const [pendingTempCount, setPendingTempCount] = useState(0);
   const [ccpEntryNonce, setCcpEntryNonce] = useState(0);
+  const [portalAdminEntryNonce, setPortalAdminEntryNonce] = useState(0);
+  const [portalAdminSection, setPortalAdminSection] = useState<PortalAdminSection>('hub');
   const [tabResetKeys, setTabResetKeys] = useState<Partial<Record<NavTabId, number>>>({});
   const userNavigatedRef = useRef(false);
 
@@ -155,9 +166,6 @@ export const PortalShell: React.FC = () => {
           if (it.adminOnly && !isAdmin) return false;
           if (it.id === 'person') {
             return hasPerm('person.read') || hasPerm('person.manage') || hasPerm('agentgroup.manage');
-          }
-          if (it.id === 'unified') {
-            return hasPerm('provision.read') || hasPerm('person.read') || hasPerm('media.read');
           }
           return hasPerm(it.permKey);
         }),
@@ -217,8 +225,11 @@ export const PortalShell: React.FC = () => {
       .getMyPermissions()
       .then((res) => {
         if (res && res.permissions) setPermissions(res.permissions);
+        setPermissionsLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        setPermissionsLoaded(true);
+      });
   }, []);
 
   const refreshPendingTempCount = useCallback(() => {
@@ -310,18 +321,38 @@ export const PortalShell: React.FC = () => {
       setCcpEntryNonce((n) => n + 1);
       return;
     }
+    if (tab === 'admin-infra') {
+      setPortalAdminSection('hub');
+      setPortalAdminEntryNonce((n) => n + 1);
+      return;
+    }
     if (tab === 'provision') setProvisionPrefill(null);
     if (tab === 'lookup') setLookupBridge(null);
     if (tab === 'dialplan') setRestoredDb(null);
     setTabResetKeys((prev) => ({ ...prev, [tab]: (prev[tab] || 0) + 1 }));
   };
 
+  const openPortalAdminSection = (section: PortalAdminSection) => {
+    setPortalAdminSection(section);
+    setPortalAdminEntryNonce((n) => n + 1);
+    userNavigatedRef.current = true;
+    setVisitedTabs((prev) => (prev['admin-infra'] ? prev : { ...prev, 'admin-infra': true }));
+    setActiveTab('admin-infra');
+  };
+
   const switchTab = (tab: NavTabId) => {
     userNavigatedRef.current = true;
     setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
     setActiveTab(tab);
+    if (tab === 'person') {
+      loadCustomers();
+    }
     if (tab === 'ccp') {
       setCcpEntryNonce((n) => n + 1);
+    }
+    if (tab === 'admin-infra') {
+      setPortalAdminSection('hub');
+      setPortalAdminEntryNonce((n) => n + 1);
     }
   };
 
@@ -369,15 +400,16 @@ export const PortalShell: React.FC = () => {
             type="button"
             className="portal-brand-btn"
             onClick={() => switchTab('dashboard')}
-            title="Call Infra Portal 대시보드로 이동"
+            title="TelOps 대시보드로 이동"
           >
             <span className="portal-brand-mark">
-              <Layers size={18} strokeWidth={2.3} />
+              <TelOpsMark />
             </span>
             {!sidebarCollapsed && (
               <span className="portal-brand-text">
-                <span className="portal-brand-name">Call Infra Portal</span>
-                <span className="portal-brand-sub">Genesys · OXE Unified</span>
+                <span className="portal-brand-name" style={{ fontSize: 17, letterSpacing: '-0.03em' }}>
+                  TelOps
+                </span>
               </span>
             )}
           </button>
@@ -478,7 +510,7 @@ export const PortalShell: React.FC = () => {
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
                     {user?.username === 'admin' || user?.role === 'ADMIN'
-                      ? '시스템 관리자 (슈퍼계정)'
+                      ? '시스템 관리자'
                       : `소속: ${
                           user?.affiliationMajorName && user?.affiliationSubName
                             ? `${user.affiliationMajorName} · ${user.affiliationSubName}`
@@ -554,6 +586,7 @@ export const PortalShell: React.FC = () => {
                 customers={customers}
                 prefs={prefs}
                 permissions={permissions}
+                permissionsLoaded={permissionsLoaded}
                 onSavePrefs={handleSavePrefs}
                 onNavigate={switchTab}
                 onGlobalSearch={(req) => {
@@ -570,18 +603,18 @@ export const PortalShell: React.FC = () => {
             </div>
           )}
 
-          {visitedTabs.unified &&
-            (hasPerm('provision.read') || hasPerm('person.read') || hasPerm('media.read')) && (
+          {visitedTabs.unified && hasPerm('unified') && (
               <div style={{ display: activeTab === 'unified' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
                 <UnifiedProvisionPage
                   key={tabResetKeys.unified || 0}
                   customers={customers}
                   canProvisionWrite={hasPerm('provision.write')}
                   canPersonManage={hasPerm('person.manage')}
+                  canApRead={hasPerm('ap.read')}
                   canMediaRead={hasPerm('media.read')}
                   canMediaWrite={hasPerm('media.write')}
                   isVisible={activeTab === 'unified'}
-                  onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
+                  onOpenInfraSettings={isAdmin ? () => openPortalAdminSection('infra') : undefined}
                 />
               </div>
             )}
@@ -594,7 +627,7 @@ export const PortalShell: React.FC = () => {
                 prefill={provisionPrefill}
                 canWrite={hasPerm('provision.write')}
                 isVisible={activeTab === 'provision'}
-                onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
+                onOpenInfraSettings={isAdmin ? () => openPortalAdminSection('infra') : undefined}
               />
             </div>
           )}
@@ -605,8 +638,9 @@ export const PortalShell: React.FC = () => {
                 key={tabResetKeys.media || 0}
                 customers={customers}
                 canWrite={hasPerm('media.write')}
+                canUnusedRead={hasPerm('unused.read')}
                 isVisible={activeTab === 'media'}
-                onOpenInfraSettings={isAdmin ? () => switchTab('admin-infra') : undefined}
+                onOpenInfraSettings={isAdmin ? () => openPortalAdminSection('infra') : undefined}
               />
             </div>
           )}
@@ -620,6 +654,8 @@ export const PortalShell: React.FC = () => {
                   canReadPerson={hasPerm('person.read')}
                   canManagePerson={hasPerm('person.manage')}
                   canManageAgentGroup={hasPerm('agentgroup.manage')}
+                  canReadAp={hasPerm('ap.read')}
+                  canUnusedRead={hasPerm('unused.read')}
                   initialSubTab={personDefaultSubTab}
                 />
               </div>
@@ -652,6 +688,16 @@ export const PortalShell: React.FC = () => {
                 customers={customers}
                 externalSearch={lookupBridge}
                 prefs={prefs}
+                canLookup={hasPerm('lookup')}
+                canUnusedRead={hasPerm('unused.read')}
+                canUnifiedDelete={
+                  hasPerm('unified') &&
+                  (hasPerm('provision.write') || hasPerm('person.manage') || hasPerm('media.write'))
+                }
+                canProvisionWrite={hasPerm('provision.write')}
+                canPersonManage={hasPerm('person.manage')}
+                canApRead={hasPerm('ap.read')}
+                canMediaWrite={hasPerm('media.write')}
               />
             </div>
           )}
@@ -692,7 +738,10 @@ export const PortalShell: React.FC = () => {
 
           {isAdmin && visitedTabs['admin-infra'] && (
             <div style={{ display: activeTab === 'admin-infra' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <AdminInfraPage key={tabResetKeys['admin-infra'] || 0} />
+              <PortalAdminHubPage
+                entryNonce={portalAdminEntryNonce}
+                initialSection={portalAdminSection}
+              />
             </div>
           )}
         </main>

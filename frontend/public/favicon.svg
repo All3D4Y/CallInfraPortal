@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="telops-bg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4338CA" />
+      <stop offset="50%" stop-color="#5B4EF5" />
+      <stop offset="100%" stop-color="#8364FF" />
+    </linearGradient>
+  </defs>
+  <rect width="36" height="36" rx="10" fill="url(#telops-bg)" />
+  <rect x="8.5" y="10" width="14" height="4.4" rx="2.2" fill="#FFFFFF" />
+  <rect x="13.3" y="12.5" width="4.4" height="14" rx="2.2" fill="#FFFFFF" opacity="0.92" />
+  <circle cx="26" cy="12.2" r="2.6" fill="#5EEAD4" />
+  <path d="M22.5 22.8A4.8 4.8 0 0 0 26.8 18.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" opacity="0.82" />
+</svg>

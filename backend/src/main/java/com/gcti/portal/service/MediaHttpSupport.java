@@ -129,7 +129,11 @@ public final class MediaHttpSupport {
         }
 
         public HttpResult get(String path) {
-            return execute("GET", path, null, null);
+            return execute("GET", path, null, null, null);
+        }
+
+        public HttpResult get(String path, Map<String, String> headers) {
+            return execute("GET", path, null, null, headers);
         }
 
         public HttpResult postForm(String path, Map<String, String> params) {
@@ -149,20 +153,38 @@ public final class MediaHttpSupport {
                 }
             }
             return execute("POST", path, "application/x-www-form-urlencoded; charset=UTF-8",
-                    sb.toString().getBytes(StandardCharsets.UTF_8));
+                    sb.toString().getBytes(StandardCharsets.UTF_8), null);
         }
 
         public HttpResult postJson(String path, Object payload) {
+            return postJson(path, payload, null);
+        }
+
+        public HttpResult postJson(String path, Object payload, Map<String, String> headers) {
             try {
                 byte[] bytes = MAPPER.writeValueAsString(payload != null ? payload : new LinkedHashMap<>())
                         .getBytes(StandardCharsets.UTF_8);
-                return execute("POST", path, "application/json; charset=UTF-8", bytes);
+                return execute("POST", path, "application/json; charset=UTF-8", bytes, headers);
             } catch (Exception ex) {
                 throw new IllegalStateException("JSON 요청 직렬화 실패: " + ex.getMessage(), ex);
             }
         }
 
-        private HttpResult execute(String method, String path, String contentType, byte[] bodyBytes) {
+        public HttpResult delete(String path, Map<String, String> headers) {
+            return execute("DELETE", path, null, null, headers);
+        }
+
+        public HttpResult patchJson(String path, Object payload, Map<String, String> headers) {
+            try {
+                byte[] bytes = MAPPER.writeValueAsString(payload != null ? payload : new LinkedHashMap<>())
+                        .getBytes(StandardCharsets.UTF_8);
+                return execute("PATCH", path, "application/json; charset=UTF-8", bytes, headers);
+            } catch (Exception ex) {
+                throw new IllegalStateException("JSON 요청 직렬화 실패: " + ex.getMessage(), ex);
+            }
+        }
+
+        private HttpResult execute(String method, String path, String contentType, byte[] bodyBytes, Map<String, String> extraHeaders) {
             HttpURLConnection conn = null;
             try {
                 String cleanPath = (path != null && path.startsWith("/")) ? path : ("/" + (path == null ? "" : path));
@@ -176,12 +198,19 @@ public final class MediaHttpSupport {
                 conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(connectTimeoutMs);
                 conn.setReadTimeout(readTimeoutMs);
-                conn.setRequestMethod(method);
+                setHttpMethod(conn, method);
                 conn.setRequestProperty("Accept", "application/json, text/xml, application/xml, text/html, */*");
 
                 String cookieHeader = buildCookieHeader();
                 if (!cookieHeader.isEmpty()) {
                     conn.setRequestProperty("Cookie", cookieHeader);
+                }
+                if (extraHeaders != null) {
+                    for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {
+                        if (entry.getKey() != null && entry.getValue() != null) {
+                            conn.setRequestProperty(entry.getKey(), entry.getValue());
+                        }
+                    }
                 }
                 if (bodyBytes != null) {
                     conn.setDoOutput(true);
@@ -207,6 +236,41 @@ public final class MediaHttpSupport {
                 throw new IllegalStateException("외부 연동 HTTP 호출 실패 (" + path + "): " + ex.getMessage(), ex);
             } finally {
                 if (conn != null) conn.disconnect();
+            }
+        }
+
+        private static void setHttpMethod(HttpURLConnection conn, String method) throws Exception {
+            if (!"PATCH".equalsIgnoreCase(method)) {
+                conn.setRequestMethod(method);
+                return;
+            }
+            try {
+                conn.setRequestMethod("PATCH");
+            } catch (java.net.ProtocolException ex) {
+                // Java 8 HttpURLConnection rejects PATCH in setRequestMethod; override internal method field.
+                Object target = conn;
+                Class<?> cls = conn.getClass();
+                try {
+                    java.lang.reflect.Field del = cls.getDeclaredField("delegate");
+                    del.setAccessible(true);
+                    Object inner = del.get(conn);
+                    if (inner != null) {
+                        target = inner;
+                    }
+                } catch (NoSuchFieldException ignored) {
+                }
+                Class<?> cur = target.getClass();
+                while (cur != null) {
+                    try {
+                        java.lang.reflect.Field f = cur.getDeclaredField("method");
+                        f.setAccessible(true);
+                        f.set(target, "PATCH");
+                        return;
+                    } catch (NoSuchFieldException ignored) {
+                        cur = cur.getSuperclass();
+                    }
+                }
+                throw ex;
             }
         }
 

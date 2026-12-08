@@ -32,6 +32,11 @@ public class MediaDtos {
         public String error = "";
     }
 
+    public static class MediaLinksResponse {
+        public String recseeUrl = "";
+        public String tovPlusUrl = "";
+    }
+
     // ==================== Recsee ====================
 
     public static class RecseeSystemPairDto {
@@ -345,7 +350,10 @@ public class MediaDtos {
         public boolean oxeSshEnabled;
         public List<OxeCheckItemDto> oxeItems = new ArrayList<>();
         public List<String> warnings = new ArrayList<>();
-        public String apNote = "AP 계정 연동은 추후 연결 예정(현재 자동 삭제 대상 아님)";
+        public boolean apSupported;
+        public String apNote = "";
+        public List<ApDtos.ApAgentDto> apAgents = new ArrayList<>();
+        public List<ApDtos.ApCtiDto> apCtis = new ArrayList<>();
     }
 
     public static class UnifiedDeleteExecuteRequest {
@@ -361,7 +369,11 @@ public class MediaDtos {
         public boolean doSttAccount;
         public List<String> sttAccountUserNums = new ArrayList<>();
 
-        // Layer 2: Genesys Person (+ AP future)
+        // Layer 2: AP Agents + Genesys Person + AP CTI
+        public boolean doApAgents;
+        public List<String> apAgentIds = new ArrayList<>();
+        public boolean doApCtis;
+        public List<ApDtos.ApCtiDto> apCtiTargets = new ArrayList<>();
         public boolean doPerson;
         public List<PersonManagePayloadItem> personTargets = new ArrayList<>();
 

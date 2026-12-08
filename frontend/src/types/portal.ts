@@ -27,8 +27,11 @@ export interface UserInfo {
   assignedCustomers?: string[];
   restrictToAssigned?: boolean;
   allowAgentGroup?: boolean;
+  allowApInfo?: boolean;
+  allowUnusedRead?: boolean;
   permissionOverrides?: Record<string, boolean>;
   mustChangePassword?: boolean;
+  failedLoginAttempts?: number;
   deletedAt?: string;
   deleteScheduledAt?: string;
   deletedBy?: string;
@@ -125,6 +128,7 @@ export interface CustomerDto {
   useVQueue: boolean;
   useIvr: boolean;
   note: string;
+  apUrl?: string;
   oxePresets: OxePresetDto[];
 }
 
@@ -593,6 +597,8 @@ export interface DialPlanCenterDto {
   useVQueue: boolean;
   useIvr: boolean;
   apUrl: string;
+  profileExt?: string;
+  profileLogin?: string;
   closedAt: string;
   notes: string;
   updatedBy: string;
@@ -804,6 +810,7 @@ export interface SnapshotMetaDto {
   id: string;
   fileName: string;
   label: string;
+  snapshotKind?: 'MANUAL' | 'AUTO' | 'CKPT' | string;
   createdAt: string;
   endpoint: string;
   customerScope: string;
@@ -952,6 +959,18 @@ export interface PortalSettingsResponse {
     password?: string;
     clearPassword?: boolean;
   };
+  recseeDb?: {
+    enabled?: boolean;
+    host?: string;
+    port?: number;
+    database?: string;
+    username?: string;
+    statementTimeoutMs?: number;
+    hasPassword?: boolean;
+    configured?: boolean;
+    password?: string;
+    clearPassword?: boolean;
+  };
   stt?: {
     enabled?: boolean;
     baseUrl?: string;
@@ -968,10 +987,187 @@ export interface PortalSettingsResponse {
     password?: string;
     clearPassword?: boolean;
   };
+  ap?: {
+    enabled?: boolean;
+    defaultUsername?: string;
+    defaultPassword?: string;
+    secondaryPassword?: string;
+    clearDefaultPassword?: boolean;
+    clearSecondaryPassword?: boolean;
+    hasDefaultPassword?: boolean;
+    hasSecondaryPassword?: boolean;
+    autoRotatePassword?: boolean;
+    trustSelfSigned?: boolean;
+    defaultDnFallback?: string;
+    configured?: boolean;
+    rotatedCount?: number;
+    overrides?: ApOverrideDto[];
+  };
   ui: {
     defaultTheme: string;
     bulkWarnThreshold: number;
   };
+}
+
+export interface ApOverrideDto {
+  customerName: string;
+  enabled: boolean;
+  overrideApUrl: string;
+  username: string;
+  password?: string;
+  clearPassword?: boolean;
+  hasPassword?: boolean;
+  notes: string;
+}
+
+export interface ApCapabilitiesDto {
+  clientIpArray: boolean;
+  clientIpRequired: boolean;
+  dnRequired: boolean;
+  dnDuplicateCheckUi: boolean;
+  supportsWallboard: boolean;
+  supportsDynamicOut: boolean;
+  supportsCallNumber: boolean;
+  supportsTenantList: boolean;
+  supportsBrandList: boolean;
+  supportsCreatorId: boolean;
+  hasCtiPersonCheck: boolean;
+  requiresIsActive: boolean;
+  twoFaEnabled: boolean;
+}
+
+export interface ApTestResponse {
+  ok: boolean;
+  webUrl: string;
+  apiBase: string;
+  username: string;
+  twoFaEnabled: boolean;
+  passwordRotated: boolean;
+  capabilities: ApCapabilitiesDto;
+  centerCount: number;
+  orgCount: number;
+  ctiCount: number;
+  agentCount: number;
+  summary: string;
+  error: string;
+  elapsedSeconds: number;
+}
+
+export interface ApOptionDto {
+  id: string;
+  name: string;
+  extra: string;
+  useYn: string;
+}
+
+export interface ApCtiDto {
+  id?: string;
+  centerId: string;
+  ctiId: string;
+}
+
+export interface ApAgentDto {
+  id?: string;
+  agentId: string;
+  agentNm: string;
+  roleId: string;
+  role: string;
+  centerId: string;
+  orgId: string;
+  agentCtiId: string;
+  agentDN: string;
+  agentPg: string;
+  clientIpList: string[];
+  clientIpRaw: string;
+  agentSkill: string[];
+  miniDashboardViewList: string[];
+  isDynamicOut: string;
+  callNumber: string[];
+  tenantCdList: string[];
+  brandCdList: string[];
+  isActive?: boolean;
+}
+
+export interface ApContextResponse {
+  ok: boolean;
+  configured: boolean;
+  enabled: boolean;
+  supported: boolean;
+  skipReason: string;
+  customerName: string;
+  webUrl: string;
+  apiBase: string;
+  authUsername: string;
+  passwordRotated: boolean;
+  twoFaEnabled: boolean;
+  capabilities: ApCapabilitiesDto;
+  centers: ApOptionDto[];
+  orgs: ApOptionDto[];
+  roles: ApOptionDto[];
+  wallboards: ApOptionDto[];
+  callNumbers: ApOptionDto[];
+  tenants: ApOptionDto[];
+  brands: ApOptionDto[];
+  existingCtis: ApCtiDto[];
+  existingAgents: ApAgentDto[];
+  error: string;
+  elapsedSeconds: number;
+}
+
+export interface ApBatchResultItem {
+  agentId: string;
+  agentNm: string;
+  agentCtiId: string;
+  ok: boolean;
+  skipped: boolean;
+  message: string;
+}
+
+export interface ApResetPasswordResponse extends ApBatchResultItem {}
+
+export interface ApAgentUpdateItem {
+  agentId: string;
+  agentNm?: string;
+  roleId?: string;
+  role?: string;
+  centerId?: string;
+  orgId?: string;
+  agentCtiId?: string;
+  agentDN?: string;
+  agentPg?: string;
+  clientIps?: string[];
+  agentSkill?: string[];
+  miniDashboardViewList?: string[];
+  isDynamicOut?: string;
+  callNumber?: string[];
+  tenantCdList?: string[];
+  brandCdList?: string[];
+  registerMissingCti?: boolean;
+}
+
+export interface ApBatchCreateResponse {
+  ok: boolean;
+  customerName: string;
+  apiBase: string;
+  ctiCreatedCount: number;
+  ctiSkippedCount: number;
+  ctiFailedCount: number;
+  createdCount: number;
+  skippedCount: number;
+  failedCount: number;
+  logs: string[];
+  results: ApBatchResultItem[];
+  elapsedSeconds: number;
+}
+
+export interface ApBatchDeleteResponse {
+  ok: boolean;
+  deletedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  ctiDeletedCount: number;
+  logs: string[];
+  elapsedSeconds: number;
 }
 
 export interface CenterMappingDto {
@@ -1152,6 +1348,8 @@ export interface MyPermissionsResponse {
   affiliationSubName?: string;
   centerScoped?: boolean;
   allowAgentGroup?: boolean;
+  allowApInfo?: boolean;
+  allowUnusedRead?: boolean;
   permissions: Record<string, boolean>;
 }
 
@@ -1284,6 +1482,11 @@ export interface RecseeChannelDto {
   recKind: string;
   screenYn: string;
   isDual: boolean;
+}
+
+export interface MediaLinksResponse {
+  recseeUrl: string;
+  tovPlusUrl: string;
 }
 
 export interface RecseeChannelPairDto {
@@ -1441,7 +1644,10 @@ export interface UnifiedDeleteScanResponse {
   oxeSshEnabled: boolean;
   oxeItems: OxeCheckItemDto[];
   warnings: string[];
+  apSupported: boolean;
   apNote: string;
+  apAgents: ApAgentDto[];
+  apCtis: ApCtiDto[];
 }
 
 export interface UnifiedLayerResult {
@@ -1462,4 +1668,137 @@ export interface UnifiedDeleteExecuteResponse {
   haltedAtLayer?: number;
   layers: UnifiedLayerResult[];
   logs: string[];
+}
+
+export interface UnusedStageRuleDto {
+  id: string;
+  label: string;
+  minDays: number;
+  color: string;
+}
+
+export interface UnusedPolicyDto {
+  recseeBackfillDays: number;
+  apBackfillDays: number;
+  incrementalLookbackDays: number;
+  enableRecseeDb: boolean;
+  enableApApi: boolean;
+  enableStatAccumulate: boolean;
+  autoSyncEnabled: boolean;
+  autoSyncHour: number;
+  autoSyncMinute: number;
+  apBackfillSince: string;
+  stages: UnusedStageRuleDto[];
+}
+
+export interface RecseeDbTestRequest {
+  host?: string;
+  port?: number;
+  database?: string;
+  username?: string;
+  password?: string;
+  statementTimeoutMs?: number;
+}
+
+export interface RecseeDbTestResponse {
+  ok: boolean;
+  host: string;
+  port: number;
+  database: string;
+  latestRecDate: string;
+  activeExts3d: number;
+  registeredChannels: number;
+  summary: string;
+  error: string;
+  elapsedSeconds: number;
+}
+
+export interface UnusedSyncRunDto {
+  id: number;
+  syncMode: string;
+  triggeredBy: string;
+  startedAt: string;
+  finishedAt: string;
+  status: string;
+  recseeExtsCount: number;
+  apCentersOk: number;
+  apCentersSkip: number;
+  apCentersErr: number;
+  apAgentsCount: number;
+  statAgentsCount: number;
+  totalResources: number;
+  summary: string;
+  details: Record<string, unknown>;
+}
+
+export interface UnusedSyncStatusResponse {
+  running: boolean;
+  currentPhase: string;
+  progressPercent: number;
+  progressMessage: string;
+  recseeDbConfigured: boolean;
+  apConfigured: boolean;
+  lastSyncAt: string;
+  lastSyncMode: string;
+  lastSyncStatus: string;
+  lastSyncSummary: string;
+  recentRuns: UnusedSyncRunDto[];
+}
+
+export interface UnusedResourceItemDto {
+  id: number;
+  resourceType: 'EXT' | 'AGENT' | string;
+  customerName: string;
+  resourceKey: string;
+  displayName: string;
+  extNum: string;
+  ctiLoginId: string;
+  apAgentId: string;
+  personEmpId: string;
+  personUsername: string;
+  sources: string[];
+  lastRecAt: string;
+  recCountWindow: number;
+  lastApLoginAt: string;
+  apLoginWindow: number;
+  lastCtiSeenAt: string;
+  lastActiveAt: string;
+  idleDays: number;
+  capDays: number;
+  overCap: boolean;
+  recentlyCreated: boolean;
+  idleLabel: string;
+  stageId: string;
+  stageLabel: string;
+  stageColor: string;
+  updatedAt: string;
+}
+
+export interface UnusedPreviewResponse {
+  items: UnusedResourceItemDto[];
+  totalTracked: number;
+  longIdleCount: number;
+  reclaimCount: number;
+  lastSyncAt: string;
+  syncRunning: boolean;
+  syncProgressMessage: string;
+  policy: UnusedPolicyDto;
+}
+
+export interface UnusedItemsResponse {
+  items: UnusedResourceItemDto[];
+  totalCount: number;
+  stageCounts: Record<string, number>;
+  typeCounts: Record<string, number>;
+  customers: string[];
+  lastSyncAt: string;
+  syncRunning: boolean;
+  policy: UnusedPolicyDto;
+}
+
+export interface UnusedLookupMapResponse {
+  byExt: Record<string, UnusedResourceItemDto>;
+  byAgent: Record<string, UnusedResourceItemDto>;
+  lastSyncAt: string;
+  policy: UnusedPolicyDto;
 }

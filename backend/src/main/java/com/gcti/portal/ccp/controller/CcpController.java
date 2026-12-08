@@ -58,7 +58,7 @@ public class CcpController {
 
     @GetMapping("/summary")
     public CcpSummaryResponse summary() {
-        requireCcpOrDashboardRead();
+        rbac.requirePermission("ccp");
         UserScope scope = authService.getUserScope(auditService.currentUsername());
         return metricsCache.buildSummaryResponse(scope);
     }
@@ -79,7 +79,7 @@ public class CcpController {
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestParam(required = false, defaultValue = "") String customer) {
-        requireCcpOrDashboardRead();
+        rbac.requirePermission("ccp");
         UserScope scope = authService.getUserScope(auditService.currentUsername());
         String cf = customer != null ? customer.trim() : "";
         if (!cf.isEmpty() && !scope.canAccessCustomer(cf)) {
@@ -124,11 +124,5 @@ public class CcpController {
         statManager.disconnect();
         auditService.recordSimple("DISCONNECT", "CCP", "StatServer", "", "", "", "Stat Server 연결 해제");
         return statManager.getHealth();
-    }
-
-    private void requireCcpOrDashboardRead() {
-        if (!rbac.hasPermission("ccp") && !rbac.hasPermission("dashboard")) {
-            rbac.requirePermission("ccp");
-        }
     }
 }

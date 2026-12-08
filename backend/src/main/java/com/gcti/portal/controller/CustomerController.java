@@ -2,6 +2,7 @@ package com.gcti.portal.controller;
 
 import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
 import com.gcti.portal.psdk.CustomerCatalogService;
+import com.gcti.portal.service.ApProvisionService;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.AuthService;
 import com.gcti.portal.service.AuthService.UserScope;
@@ -9,6 +10,7 @@ import com.gcti.portal.service.RbacAndPrefsService;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,32 +28,37 @@ public class CustomerController {
     private final AuthService authService;
     private final AuditService auditService;
     private final RbacAndPrefsService rbac;
+    private final ApProvisionService apProvisionService;
 
     public CustomerController(
             CustomerCatalogService customerCatalog,
             AuthService authService,
             AuditService auditService,
-            RbacAndPrefsService rbac) {
+            RbacAndPrefsService rbac,
+            ApProvisionService apProvisionService) {
         this.customerCatalog = customerCatalog;
         this.authService = authService;
         this.auditService = auditService;
         this.rbac = rbac;
+        this.apProvisionService = apProvisionService;
     }
 
     @GetMapping
     public List<CustomerDto> list() {
         List<CustomerDto> all = customerCatalog.loadAllDtos();
         UserScope scope = authService.getUserScope(auditService.currentUsername());
-        if (scope.isUnrestricted()) {
-            return all;
-        }
-        List<CustomerDto> filtered = new ArrayList<>();
+        Map<String, String> apUrlMap = apProvisionService.resolveBrowserApUrlsByCustomer();
+        List<CustomerDto> out = new ArrayList<>();
         for (CustomerDto c : all) {
-            if (c != null && scope.canAccessCustomer(c.name)) {
-                filtered.add(c);
+            if (c == null) continue;
+            if (!scope.isUnrestricted() && !scope.canAccessCustomer(c.name)) {
+                continue;
             }
+            String key = c.name != null ? c.name.trim().toLowerCase(Locale.ROOT) : "";
+            String apUrl = apUrlMap.getOrDefault(key, "");
+            out.add(c.copyWithApUrl(apUrl));
         }
-        return filtered;
+        return out;
     }
 
     @PostMapping

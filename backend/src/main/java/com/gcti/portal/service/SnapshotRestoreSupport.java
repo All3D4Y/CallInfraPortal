@@ -205,6 +205,15 @@ public class SnapshotRestoreSupport {
             LoadedCatalog liveCat,
             SnapshotFileDto liveSnap,
             SnapshotRestoreRequest req) throws Exception {
+        return executeRestore(snap, liveCat, liveSnap, req, null);
+    }
+
+    public SnapshotRestoreResponse executeRestore(
+            SnapshotFileDto snap,
+            LoadedCatalog liveCat,
+            SnapshotFileDto liveSnap,
+            SnapshotRestoreRequest req,
+            Runnable preApplyCheckpointHook) throws Exception {
         long startNs = System.nanoTime();
         IConfService service = sessionManager.ensureConnected();
 
@@ -277,6 +286,11 @@ public class SnapshotRestoreSupport {
                 "[스냅샷 복구%s] 기준='%s' (%s) | 선택 %d건 | 신규삭제포함=%s",
                 req.dryRun ? " 미리보기" : " 시작",
                 safe(snap.meta.label), safe(snap.meta.id), selectedKeys.size(), req.deleteAddedObjects));
+
+        boolean hasWork = plan.stream().anyMatch(item -> item.op != OpKind.SKIP);
+        if (!req.dryRun && hasWork && preApplyCheckpointHook != null) {
+            preApplyCheckpointHook.run();
+        }
 
         LiveState state = req.dryRun ? null : new LiveState(
                 service, liveCat, sessionManager.getTenantDbid(), sessionManager.getSwitchDbid());

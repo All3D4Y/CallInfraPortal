@@ -50,6 +50,16 @@ public class CcpMetricsCache implements StatEventListener, CcpRawMetricProvider 
     private final ConcurrentHashMap<String, Map<String, CcpRawMetricSnapshot>> byObjectMetrics = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> maxWaitEpochByObject = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CcpAgentMetricDto> agentStatesByEmpId = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ActiveCtiSample> seenActiveAgents = new ConcurrentHashMap<>();
+
+    public static class ActiveCtiSample {
+        public String customerName = "";
+        public String employeeId = "";
+        public String loginId = "";
+        public String dnId = "";
+        public String name = "";
+        public long seenAtMs;
+    }
 
     private final Set<String> dirtyCenters = ConcurrentHashMap.newKeySet();
     private volatile boolean summaryDirty = false;
@@ -128,6 +138,15 @@ public class CcpMetricsCache implements StatEventListener, CcpRawMetricProvider 
             AgentStatus as = (AgentStatus) event.getStateValue();
             CcpAgentMetricDto dto = decodeAgentStatus(spec.objectId, as, nowMs);
             agentStatesByEmpId.put(spec.objectId, dto);
+            if (!"LoggedOut".equalsIgnoreCase(dto.statusName) && !"Unknown".equalsIgnoreCase(dto.statusName)) {
+                ActiveCtiSample sample = new ActiveCtiSample();
+                sample.customerName = spec.customerName != null ? spec.customerName : "";
+                sample.employeeId = spec.objectId;
+                sample.loginId = dto.loginId != null ? dto.loginId : "";
+                sample.dnId = dto.dnId != null ? dto.dnId : "";
+                sample.seenAtMs = nowMs;
+                seenActiveAgents.put(spec.objectId, sample);
+            }
         }
 
         if (spec.customerName != null && !spec.customerName.isEmpty()) {
@@ -552,6 +571,39 @@ public class CcpMetricsCache implements StatEventListener, CcpRawMetricProvider 
 
     private static String metricIndexKey(String statType, String filter) {
         return statType + "|" + (filter != null ? filter : "");
+    }
+
+    public List<ActiveCtiSample> snapshotActiveCtiSamples() {
+        TopologySnapshot topo = topologyService.getSnapshot();
+        Map<String, String> custByEmp = new HashMap<>();
+        Map<String, String> nameByEmp = new HashMap<>();
+        if (topo != null && topo.orderedCenters != null) {
+            for (CenterTopology ct : topo.orderedCenters) {
+                if (ct == null || ct.agents == null) continue;
+                String cname = ct.mapping != null && ct.mapping.customerName != null ? ct.mapping.customerName : "";
+                for (AgentIdentity ai : ct.agents) {
+                    if (ai == null || ai.employeeId == null || ai.employeeId.isEmpty()) continue;
+                    custByEmp.putIfAbsent(ai.employeeId, cname);
+                    if (ai.name != null && !ai.name.isEmpty()) {
+                        nameByEmp.putIfAbsent(ai.employeeId, ai.name);
+                    }
+                }
+            }
+        }
+        List<ActiveCtiSample> out = new ArrayList<>();
+        for (ActiveCtiSample s : seenActiveAgents.values()) {
+            ActiveCtiSample copy = new ActiveCtiSample();
+            copy.customerName = (s.customerName != null && !s.customerName.isEmpty())
+                    ? s.customerName
+                    : custByEmp.getOrDefault(s.employeeId, "");
+            copy.employeeId = s.employeeId;
+            copy.loginId = s.loginId;
+            copy.dnId = s.dnId;
+            copy.name = nameByEmp.getOrDefault(s.employeeId, "");
+            copy.seenAtMs = s.seenAtMs;
+            out.add(copy);
+        }
+        return out;
     }
 
     private static double round1(double v) {

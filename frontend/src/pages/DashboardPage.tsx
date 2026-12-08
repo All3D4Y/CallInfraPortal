@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Cpu,
   Eye,
   EyeOff,
@@ -14,6 +15,7 @@ import {
   LayoutDashboard,
   Maximize2,
   Minimize2,
+  RefreshCw,
   RotateCcw,
   ScrollText,
   Search,
@@ -26,7 +28,8 @@ import {
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SegmentedTabs } from '../components/SegmentedTabs';
-import { AuditLogRowDto, CcpSummaryResponse, CustomerDto, NavTabId } from '../types/portal';
+import { AuditLogRowDto, CcpSummaryResponse, CustomerDto, NavTabId, UnusedPreviewResponse } from '../types/portal';
+import { UnusedIdleBadge } from '../components/UnusedIdleBadge';
 import {
   DashboardWidgetId,
   DashboardWidgetPref,
@@ -38,12 +41,14 @@ export interface LookupSearchBridge {
   customerName: string;
   sourceMode: 'ALL' | 'CONFIG' | 'DIALPLAN';
   nonce: number;
+  targetMode?: 'search' | 'unused';
 }
 
 interface Props {
   customers: CustomerDto[];
   prefs: UserPreferences;
   permissions: Record<string, boolean>;
+  permissionsLoaded?: boolean;
   onSavePrefs?: (next: UserPreferences) => void;
   onNavigate: (tab: NavTabId) => void;
   onGlobalSearch: (req: LookupSearchBridge) => void;
@@ -59,6 +64,7 @@ const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
   'favorite-centers': '관심 고객사',
   'ccp-center': '소속 센터 모니터링',
   'dialplan-status': '선번장 현황',
+  'unused-resources': '장기 미사용 자원',
 };
 
 function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
@@ -66,6 +72,7 @@ function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
     return [
       { id: 'kpi-overview', visible: true, span: 'half' },
       { id: 'quick-actions', visible: true, span: 'half' },
+      { id: 'unused-resources', visible: true, span: 'half' },
       { id: 'recent-audits', visible: true, span: 'half' },
       { id: 'ccp-global', visible: true, span: 'half' },
       { id: 'favorite-centers', visible: false, span: 'half' },
@@ -77,6 +84,7 @@ function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
     return [
       { id: 'kpi-overview', visible: true, span: 'half' },
       { id: 'quick-actions', visible: true, span: 'half' },
+      { id: 'unused-resources', visible: true, span: 'half' },
       { id: 'favorite-centers', visible: true, span: 'half' },
       { id: 'ccp-global', visible: true, span: 'half' },
       { id: 'recent-audits', visible: false, span: 'half' },
@@ -88,6 +96,7 @@ function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
     return [
       { id: 'ccp-center', visible: true, span: 'half' },
       { id: 'quick-actions', visible: true, span: 'half' },
+      { id: 'unused-resources', visible: false, span: 'half' },
       { id: 'favorite-centers', visible: false, span: 'half' },
       { id: 'ccp-global', visible: false, span: 'half' },
     ];
@@ -95,6 +104,8 @@ function defaultDashboardWidgets(role: RoleKind): DashboardWidgetPref[] {
   return [
     { id: 'ccp-center', visible: true, span: 'half' },
     { id: 'dialplan-status', visible: true, span: 'half' },
+    { id: 'quick-actions', visible: true, span: 'half' },
+    { id: 'unused-resources', visible: false, span: 'half' },
     { id: 'favorite-centers', visible: false, span: 'half' },
     { id: 'ccp-global', visible: false, span: 'half' },
   ];
@@ -104,6 +115,7 @@ export const DashboardPage: React.FC<Props> = ({
   customers,
   prefs,
   permissions,
+  permissionsLoaded = true,
   onSavePrefs,
   onNavigate,
   onGlobalSearch,
@@ -137,8 +149,26 @@ export const DashboardPage: React.FC<Props> = ({
   const [freeEntitiesCount, setFreeEntitiesCount] = useState<number>(0);
   const [recentAudits, setRecentAudits] = useState<AuditLogRowDto[]>([]);
   const [ccpSummary, setCcpSummary] = useState<CcpSummaryResponse | null>(null);
+  const [unusedPreview, setUnusedPreview] = useState<UnusedPreviewResponse | null>(null);
+  const [unusedSyncing, setUnusedSyncing] = useState(false);
+
+  const loadUnusedPreview = () => {
+    api
+      .getUnusedPreview(5)
+      .then((res) => {
+        setUnusedPreview(res);
+        setUnusedSyncing(Boolean(res.syncRunning));
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
+    if (!permissionsLoaded) return;
+    if (isAdmin || (permissions['lookup'] && permissions['unused.read'])) {
+      loadUnusedPreview();
+    } else {
+      setUnusedPreview(null);
+    }
     if (isAdmin || permissions['dialplan.read']) {
       api
         .loadDialPlan()
@@ -172,16 +202,49 @@ export const DashboardPage: React.FC<Props> = ({
         .then((a) => setRecentAudits(a.items || []))
         .catch(() => {});
     }
-  }, [isAdmin, permissions]);
+  }, [isAdmin, permissions, permissionsLoaded]);
 
   useEffect(() => {
-    if (!can('ccp') && !can('dashboard')) return;
+    if (!permissionsLoaded || !can('ccp')) {
+      setCcpSummary(null);
+      return;
+    }
     api.getCcpSummary().then(setCcpSummary).catch(() => {});
     const stop = subscribeCcpStream('', (ev) => {
       if (ev.summary) setCcpSummary(ev.summary);
     });
     return stop;
-  }, [isAdmin, permissions]);
+  }, [isAdmin, permissions, permissionsLoaded]);
+
+  useEffect(() => {
+    if (!unusedSyncing) return;
+    const id = window.setInterval(() => {
+      api
+        .getUnusedStatus()
+        .then((st) => {
+          if (!st.running) {
+            setUnusedSyncing(false);
+            loadUnusedPreview();
+          }
+        })
+        .catch(() => {});
+    }, 2200);
+    return () => window.clearInterval(id);
+  }, [unusedSyncing]);
+
+  const handleRefreshUnused = () => {
+    if (unusedSyncing) return;
+    setUnusedSyncing(true);
+    api
+      .triggerUnusedSync({ mode: 'INCREMENTAL' })
+      .then((st) => {
+        if (!st.running) {
+          setUnusedSyncing(false);
+          loadUnusedPreview();
+        }
+      })
+      .catch(() => setUnusedSyncing(false));
+  };
 
   const showUnifiedSearch =
     (realRole === 'ADMIN' || realRole === 'OPERATOR') &&
@@ -217,19 +280,62 @@ export const DashboardPage: React.FC<Props> = ({
 
   const gt = ccpSummary?.globalTotals;
 
+  const shortcutItems = useMemo(() => {
+    const items: { tab: NavTabId; label: string; icon: React.ReactNode }[] = [];
+    if (previewRole === 'ADMIN') {
+      items.push(
+        { tab: 'admin-users', label: '계정 · 권한 관리', icon: <Users size={14} /> },
+        { tab: 'admin-infra', label: '포탈 관리', icon: <ServerCog size={14} /> },
+        { tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> },
+        { tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> },
+        { tab: 'snapshots', label: '스냅샷 · 복구', icon: <History size={14} /> },
+        { tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> }
+      );
+      return items;
+    }
+    if (previewRole === 'OPERATOR') {
+      if (can('provision.read')) items.push({ tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> });
+      if (can('person.manage') || can('person.read') || can('agentgroup.manage')) {
+        items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
+      }
+      if (can('dialplan.read')) items.push({ tab: 'dialplan', label: '선번장', icon: <Table2 size={14} /> });
+      if (can('lookup')) items.push({ tab: 'lookup', label: '통합 조회', icon: <Search size={14} /> });
+      if (can('person.temp_grant')) items.push({ tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> });
+      if (can('audit')) items.push({ tab: 'audit', label: '감사 로그', icon: <ScrollText size={14} /> });
+      return items;
+    }
+    if (can('person.read') || can('person.manage') || can('agentgroup.manage')) {
+      items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
+    }
+    if (can('ccp')) {
+      items.push({ tab: 'ccp', label: '실시간 모니터링', icon: <Activity size={14} /> });
+    }
+    if (can('dialplan.read')) {
+      items.push({ tab: 'dialplan', label: '선번장 조회', icon: <Table2 size={14} /> });
+    }
+    return items;
+  }, [previewRole, permissions, isAdmin]);
+
+  const getWidgetLabel = (id: DashboardWidgetId): string => {
+    if (id === 'kpi-overview' && !can('ccp')) return '인프라 운영 현황';
+    return WIDGET_LABELS[id];
+  };
+
   const isWidgetPermitted = (id: DashboardWidgetId): boolean => {
     if (previewRole !== realRole && isAdmin) {
       if (previewRole === 'OPERATOR') {
-        return ['kpi-overview', 'quick-actions', 'favorite-centers', 'ccp-global', 'dialplan-status'].includes(id);
+        return ['kpi-overview', 'quick-actions', 'unused-resources', 'favorite-centers', 'ccp-global', 'dialplan-status'].includes(id);
       }
       if (previewRole === 'STAFF') {
-        return ['ccp-center', 'quick-actions', 'favorite-centers'].includes(id);
+        return ['ccp-center', 'quick-actions'].includes(id);
       }
       if (previewRole === 'VIEWER') {
-        return ['ccp-center', 'dialplan-status', 'favorite-centers'].includes(id);
+        return ['ccp-center', 'dialplan-status', 'quick-actions'].includes(id);
       }
     }
     switch (id) {
+      case 'unused-resources':
+        return can('lookup') && can('unused.read');
       case 'recent-audits':
         return can('audit');
       case 'dialplan-status':
@@ -239,11 +345,17 @@ export const DashboardPage: React.FC<Props> = ({
       case 'ccp-center':
         return can('ccp');
       case 'kpi-overview':
-        return realRole === 'ADMIN' || realRole === 'OPERATOR' || can('dialplan.read');
+        return (
+          isAdmin ||
+          (!user?.centerScoped &&
+            !user?.restrictToAssigned &&
+            realRole !== 'STAFF' &&
+            (can('ccp') || can('dialplan.read') || can('snapshots.read')))
+        );
       case 'favorite-centers':
-        return (can('ccp') || can('lookup')) && !user?.centerScoped && realRole !== 'STAFF';
+        return can('ccp') && !user?.centerScoped && !user?.restrictToAssigned && realRole !== 'STAFF';
       case 'quick-actions':
-        return true;
+        return shortcutItems.length > 0;
       default:
         return true;
     }
@@ -276,7 +388,7 @@ export const DashboardPage: React.FC<Props> = ({
       }
     }
     return list;
-  }, [isAdmin, previewRole, prefs.dashboardWidgets, baseDefaults, permissions]);
+  }, [isAdmin, previewRole, prefs.dashboardWidgets, baseDefaults, permissions, shortcutItems]);
 
   const updateDashboardWidgets = (updater: (cur: DashboardWidgetPref[]) => DashboardWidgetPref[]) => {
     if (!onSavePrefs) return;
@@ -320,47 +432,12 @@ export const DashboardPage: React.FC<Props> = ({
     setExpandedCards((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const shortcutItems = useMemo(() => {
-    const items: { tab: NavTabId; label: string; icon: React.ReactNode }[] = [];
-    if (previewRole === 'ADMIN') {
-      items.push(
-        { tab: 'admin-users', label: '계정 · 권한 관리', icon: <Users size={14} /> },
-        { tab: 'admin-infra', label: '연결 관리', icon: <ServerCog size={14} /> },
-        { tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> },
-        { tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> },
-        { tab: 'snapshots', label: '스냅샷 · 복구', icon: <History size={14} /> },
-        { tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> }
-      );
-      return items;
-    }
-    if (previewRole === 'OPERATOR') {
-      if (can('provision.read')) items.push({ tab: 'provision', label: '내선 · CTI', icon: <Cpu size={14} /> });
-      if (can('person.manage') || can('person.read') || can('agentgroup.manage')) {
-        items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
-      }
-      if (can('dialplan.read')) items.push({ tab: 'dialplan', label: '선번장', icon: <Table2 size={14} /> });
-      if (can('lookup')) items.push({ tab: 'lookup', label: '통합 조회', icon: <Search size={14} /> });
-      if (can('person.temp_grant')) items.push({ tab: 'admin-requests', label: '임시 권한 요청', icon: <ShieldCheck size={14} /> });
-      if (can('audit')) items.push({ tab: 'audit', label: '감사 로그', icon: <ScrollText size={14} /> });
-      return items;
-    }
-    if (can('person.read') || can('person.manage') || can('agentgroup.manage')) {
-      items.push({ tab: 'person', label: '상담사 관리/배정', icon: <Users size={14} /> });
-    }
-    if (can('ccp')) {
-      items.push({ tab: 'ccp', label: '실시간 모니터링', icon: <Activity size={14} /> });
-    }
-    if (can('dialplan.read')) {
-      items.push({ tab: 'dialplan', label: '선번장 조회', icon: <Table2 size={14} /> });
-    }
-    return items;
-  }, [previewRole, permissions, isAdmin]);
-
   const renderWidgetBody = (id: DashboardWidgetId) => {
     const expanded = Boolean(expandedCards[id]);
 
     switch (id) {
       case 'kpi-overview': {
+        const canCcp = can('ccp');
         const waitingText = ccpSummary?.statServerConnected ? `대기 ${gt?.totalWaitingCalls ?? 0}` : '오프라인';
         return (
           <>
@@ -369,39 +446,51 @@ export const DashboardPage: React.FC<Props> = ({
                 <span className="dash-card-icon is-indigo">
                   <LayoutDashboard size={14} />
                 </span>
-                실시간 운영 현황
+                {canCcp ? '실시간 운영 현황' : '인프라 운영 현황'}
               </span>
-              <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'neutral'}`}>
-                <span className="dot" />
-                {ccpSummary?.statServerConnected ? 'LIVE' : '대기'}
-              </span>
+              {canCcp && (
+                <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'neutral'}`}>
+                  <span className="dot" />
+                  {ccpSummary?.statServerConnected ? 'LIVE' : '대기'}
+                </span>
+              )}
             </div>
 
             <button type="button" className="dash-hero-stat" onClick={() => toggleExpand('kpi-overview')}>
               <span>
-                운영 중 센터 {centerStats.active} · 실시간 모니터링 {waitingText}
+                {canCcp
+                  ? `운영 중 센터 ${centerStats.active} · 실시간 모니터링 ${waitingText}`
+                  : can('dialplan.read')
+                    ? `운영 중 센터 ${centerStats.active} · 고객사 ${customers.length}개`
+                    : `등록 고객사 ${customers.length}개`}
               </span>
               {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             </button>
 
-            <div className="dash-stat-pair">
-              <button
-                type="button"
-                className="dash-stat-box is-clickable"
-                onClick={() => can('snapshots.read') && onNavigate('snapshots')}
-              >
-                <span className="dash-stat-label">Config 스냅샷</span>
-                <span className="dash-stat-value mono">{snapCount}</span>
-              </button>
-              <button
-                type="button"
-                className="dash-stat-box is-clickable"
-                onClick={() => can('dialplan.read') && onNavigate('dialplan')}
-              >
-                <span className="dash-stat-label">미할당 Entity</span>
-                <span className="dash-stat-value mono">{freeEntitiesCount}</span>
-              </button>
-            </div>
+            {(can('snapshots.read') || can('dialplan.read')) && (
+              <div className="dash-stat-pair">
+                {can('snapshots.read') && (
+                  <button
+                    type="button"
+                    className="dash-stat-box is-clickable"
+                    onClick={() => onNavigate('snapshots')}
+                  >
+                    <span className="dash-stat-label">Config 스냅샷</span>
+                    <span className="dash-stat-value mono">{snapCount}</span>
+                  </button>
+                )}
+                {can('dialplan.read') && (
+                  <button
+                    type="button"
+                    className="dash-stat-box is-clickable"
+                    onClick={() => onNavigate('dialplan')}
+                  >
+                    <span className="dash-stat-label">미할당 Entity</span>
+                    <span className="dash-stat-value mono">{freeEntitiesCount}</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {expanded && (
               <div
@@ -417,13 +506,15 @@ export const DashboardPage: React.FC<Props> = ({
                   color: 'var(--muted)',
                 }}
               >
-                <div>
-                  • 선번장: 테스트 <strong>{centerStats.test}</strong> · 종료 <strong>{centerStats.closed}</strong> · 총 회선 <strong>{centerStats.lines}</strong>
-                </div>
+                {can('dialplan.read') && (
+                  <div>
+                    • 선번장: 테스트 <strong>{centerStats.test}</strong> · 종료 <strong>{centerStats.closed}</strong> · 총 회선 <strong>{centerStats.lines}</strong>
+                  </div>
+                )}
                 <div>
                   • Config 고객사 카탈로그: <strong>{customers.length}</strong>개
                 </div>
-                {ccpSummary?.statServerConnected && gt && (
+                {canCcp && ccpSummary?.statServerConnected && gt && (
                   <div>
                     • CCP 로그인 <strong>{gt.totalLoggedInAgents}</strong>명 · 통화 <strong>{gt.totalOnCallAgents}</strong>명 · 경보 <strong>{gt.alertCentersCount}</strong>센터
                   </div>
@@ -743,6 +834,91 @@ export const DashboardPage: React.FC<Props> = ({
             </div>
           </>
         );
+
+      case 'unused-resources': {
+        const topItems = unusedPreview?.items || [];
+        return (
+          <>
+            <div className="dash-card-head">
+              <span className="dash-card-title">
+                <span className="dash-card-icon is-amber">
+                  <Clock size={14} />
+                </span>
+                장기 미사용 자원
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn xs"
+                  disabled={unusedSyncing}
+                  onClick={handleRefreshUnused}
+                  title={unusedPreview?.lastSyncAt ? `마지막 동기화: ${unusedPreview.lastSyncAt}` : '미사용 자원 새로고침'}
+                >
+                  <RefreshCw size={11} className={unusedSyncing ? 'spin' : undefined} />
+                </button>
+                <button
+                  type="button"
+                  className="dash-expand-btn"
+                  onClick={() =>
+                    onGlobalSearch({
+                      query: '',
+                      customerName: '전체',
+                      sourceMode: 'ALL',
+                      nonce: Date.now(),
+                      targetMode: 'unused',
+                    })
+                  }
+                >
+                  <span>전체 보기</span>
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            </div>
+
+            {topItems.length === 0 ? (
+              <div className="dash-stat-box">
+                <span className="dash-stat-label">
+                  {unusedSyncing ? '활동 이력 수집 중...' : '표시할 장기 미사용 자원이 없습니다.'}
+                </span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {topItems.slice(0, 4).map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    className="dash-shortcut-pill"
+                    onClick={() =>
+                      onGlobalSearch({
+                        query: it.resourceKey,
+                        customerName: it.customerName || '전체',
+                        sourceMode: 'ALL',
+                        nonce: Date.now(),
+                        targetMode: 'search',
+                      })
+                    }
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
+                      <span className="mono" style={{ fontWeight: 700 }}>{it.resourceKey}</span>
+                      {it.displayName && it.displayName !== it.resourceKey && (
+                        <span style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {it.displayName}
+                        </span>
+                      )}
+                      {it.customerName && (
+                        <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                          · {it.customerName}
+                        </span>
+                      )}
+                    </span>
+                    <UnusedIdleBadge item={it} compact />
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        );
+      }
     }
   };
 
@@ -893,7 +1069,7 @@ export const DashboardPage: React.FC<Props> = ({
                   onClick={() => toggleWidgetVisible(w.id)}
                 >
                   {w.visible ? <Eye size={11} /> : <EyeOff size={11} />}
-                  {WIDGET_LABELS[w.id]}
+                  {getWidgetLabel(w.id)}
                 </button>
               ))}
             </div>
@@ -920,7 +1096,7 @@ export const DashboardPage: React.FC<Props> = ({
               >
                 {customizing && (
                   <div className="dash-widget-edit-bar">
-                    <span style={{ fontWeight: 700 }}>{WIDGET_LABELS[w.id]}</span>
+                    <span style={{ fontWeight: 700 }}>{getWidgetLabel(w.id)}</span>
                     <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                       <button
                         type="button"

@@ -59,7 +59,8 @@ public class DialPlanWorkbookService {
         "상담연결 RSI", "Agent Pilot", "Agent Queue", "Agent PG",
         "Phone 내선", "Login-ID", "Call Type", "Entity NO", "Trunk 그룹 NO",
         "테스트 IVR DN", "Config연동", "VQueue", "IVR사용", "비고",
-        "구_IVR_RSI", "구_IVR_Pilot", "구_IVR_Queue", "구_IVR_PG", "구_RSI특징", "AP URL"
+        "구_IVR_RSI", "구_IVR_Pilot", "구_IVR_Queue", "구_IVR_PG", "구_RSI특징", "AP URL",
+        "Profile 내선", "Profile CTI"
     };
 
     private static final int[] DIAL_PLAN_WIDTHS = {
@@ -68,7 +69,8 @@ public class DialPlanWorkbookService {
         16, 14, 14, 12,
         16, 16, 16, 14, 12,
         14, 18, 9, 9, 28,
-        14, 14, 14, 14, 20, 32
+        14, 14, 14, 14, 20, 32,
+        14, 14
     };
 
     private static final String[] PRI_HEADERS = {
@@ -316,7 +318,7 @@ public class DialPlanWorkbookService {
         sheet.createFreezePane(3, 1);
         writeHeaderRow(sheet, DIAL_PLAN_HEADERS, DIAL_PLAN_WIDTHS, headerStyle);
 
-        int[] centerCols = {0, 1, 2, 21, 22, 23, 30};
+        int[] centerCols = {0, 1, 2, 21, 22, 23, 30, 31, 32};
         int rIdx = 1;
         for (DialPlanCenterDto c : centers) {
             List<DialPlanLineDto> lines = (c.lines != null && !c.lines.isEmpty())
@@ -331,7 +333,7 @@ public class DialPlanWorkbookService {
                 List<String> vals = buildDialPlanRowValues(c, lines.get(i), stKor);
                 for (int col = 0; col < DIAL_PLAN_HEADERS.length; col++) {
                     Cell cell = row.createCell(col);
-                    boolean isCenterCol = (col == 0 || col == 1 || col == 2 || col == 21 || col == 22 || col == 23 || col == 30);
+                    boolean isCenterCol = (col == 0 || col == 1 || col == 2 || col == 21 || col == 22 || col == 23 || col == 30 || col == 31 || col == 32);
                     cell.setCellValue(i > 0 && isCenterCol ? "" : vals.get(col));
                     cell.setCellStyle(isCenterCol ? centerGroupStyle : cellStyle);
                 }
@@ -377,7 +379,9 @@ public class DialPlanWorkbookService {
                 safe(ln.legacyIvrQueue),
                 safe(ln.legacyIvrPg),
                 safe(ln.legacyRsiNote),
-                safe(c.apUrl)
+                safe(c.apUrl),
+                safe(c.profileExt),
+                safe(c.profileLogin)
         );
     }
 
@@ -541,6 +545,8 @@ public class DialPlanWorkbookService {
                     match.project = proj;
                     match.cmCustomerName = firstNonEmpty(col(row, colMap, "Config연동", -1), col(row, colMap, "CM연동", -1));
                     match.apUrl = col(row, colMap, "AP URL", -1);
+                    match.profileExt = col(row, colMap, "Profile 내선", -1);
+                    match.profileLogin = col(row, colMap, "Profile CTI", -1);
                     match.useVQueue = parseBoolLoose(col(row, colMap, "VQueue", -1));
                     match.useIvr = parseBoolLoose(col(row, colMap, "IVR사용", -1));
                     match.sourceSheet = sourceSheet;
@@ -551,6 +557,10 @@ public class DialPlanWorkbookService {
                     if (safe(match.apUrl).isEmpty() && !ap.isEmpty()) match.apUrl = ap;
                     String cm = firstNonEmpty(col(row, colMap, "Config연동", -1), col(row, colMap, "CM연동", -1));
                     if (safe(match.cmCustomerName).isEmpty() && !cm.isEmpty()) match.cmCustomerName = cm;
+                    String pe = col(row, colMap, "Profile 내선", -1);
+                    if (safe(match.profileExt).isEmpty() && !pe.isEmpty()) match.profileExt = pe;
+                    String pl = col(row, colMap, "Profile CTI", -1);
+                    if (safe(match.profileLogin).isEmpty() && !pl.isEmpty()) match.profileLogin = pl;
                 }
                 current = match;
             } else if (current == null) {

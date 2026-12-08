@@ -8,7 +8,8 @@ export type DashboardWidgetId =
   | 'ccp-global'
   | 'favorite-centers'
   | 'ccp-center'
-  | 'dialplan-status';
+  | 'dialplan-status'
+  | 'unused-resources';
 
 export interface DashboardWidgetPref {
   id: DashboardWidgetId;

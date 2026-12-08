@@ -196,6 +196,7 @@ ALTER TABLE dialplan_backups ADD COLUMN IF NOT EXISTS memo TEXT NOT NULL DEFAULT
 CREATE TABLE IF NOT EXISTS config_snapshots (
     id                      VARCHAR(80) PRIMARY KEY,
     label                   TEXT        NOT NULL DEFAULT '',
+    snapshot_kind           VARCHAR(16) NOT NULL DEFAULT 'MANUAL',
     endpoint                TEXT        NOT NULL DEFAULT '',
     customer_scope          TEXT        NOT NULL DEFAULT '전체',
     include_groups_scripts  BOOLEAN     NOT NULL DEFAULT TRUE,
@@ -248,8 +249,13 @@ CREATE TABLE IF NOT EXISTS user_preferences (
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_customers JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE dialplan_centers ADD COLUMN IF NOT EXISTS profile_ext   VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE dialplan_centers ADD COLUMN IF NOT EXISTS profile_login VARCHAR(64) NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS restrict_to_assigned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_agent_group BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_ap_info BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_unused_read BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_scheduled_at TIMESTAMPTZ;
@@ -257,6 +263,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_by VARCHAR(64) NOT NULL DEFAU
 ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_overrides JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS affiliation_major_id VARCHAR(64) NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS affiliation_sub_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE config_snapshots ADD COLUMN IF NOT EXISTS snapshot_kind VARCHAR(16) NOT NULL DEFAULT 'MANUAL';
+CREATE INDEX IF NOT EXISTS idx_config_snapshots_kind_created ON config_snapshots(snapshot_kind, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS person_edit_requests (
     id                BIGSERIAL PRIMARY KEY,
@@ -278,4 +286,51 @@ CREATE TABLE IF NOT EXISTS person_edit_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_person_edit_req_status ON person_edit_requests(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_person_edit_req_user_cust ON person_edit_requests(requester_user, customer_name, status);
+
+CREATE TABLE IF NOT EXISTS resource_activity_summary (
+    id                BIGSERIAL PRIMARY KEY,
+    resource_type     VARCHAR(24)  NOT NULL,
+    customer_name     VARCHAR(160) NOT NULL DEFAULT '',
+    resource_key      VARCHAR(160) NOT NULL,
+    display_name      VARCHAR(200) NOT NULL DEFAULT '',
+    ext_num           VARCHAR(64)  NOT NULL DEFAULT '',
+    cti_login_id      VARCHAR(64)  NOT NULL DEFAULT '',
+    ap_agent_id       VARCHAR(120) NOT NULL DEFAULT '',
+    person_emp_id     VARCHAR(120) NOT NULL DEFAULT '',
+    person_username   VARCHAR(120) NOT NULL DEFAULT '',
+    sources           JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    last_rec_at       TIMESTAMPTZ,
+    rec_count_window  INT          NOT NULL DEFAULT 0,
+    last_ap_login_at  TIMESTAMPTZ,
+    ap_login_window   INT          NOT NULL DEFAULT 0,
+    last_cti_seen_at  TIMESTAMPTZ,
+    last_active_at    TIMESTAMPTZ,
+    first_seen_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    UNIQUE (resource_type, customer_name, resource_key)
+);
+CREATE INDEX IF NOT EXISTS idx_res_act_type_active ON resource_activity_summary(resource_type, last_active_at ASC NULLS FIRST);
+CREATE INDEX IF NOT EXISTS idx_res_act_cust ON resource_activity_summary(customer_name, resource_type);
+CREATE INDEX IF NOT EXISTS idx_res_act_ext ON resource_activity_summary(ext_num);
+CREATE INDEX IF NOT EXISTS idx_res_act_ap ON resource_activity_summary(ap_agent_id);
+CREATE INDEX IF NOT EXISTS idx_res_act_emp ON resource_activity_summary(person_emp_id);
+
+CREATE TABLE IF NOT EXISTS resource_activity_sync_runs (
+    id                BIGSERIAL PRIMARY KEY,
+    sync_mode         VARCHAR(32)  NOT NULL,
+    triggered_by      VARCHAR(64)  NOT NULL DEFAULT 'scheduler',
+    started_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    finished_at       TIMESTAMPTZ,
+    status            VARCHAR(24)  NOT NULL DEFAULT 'RUNNING',
+    recsee_exts_count INT          NOT NULL DEFAULT 0,
+    ap_centers_ok     INT          NOT NULL DEFAULT 0,
+    ap_centers_skip   INT          NOT NULL DEFAULT 0,
+    ap_centers_err    INT          NOT NULL DEFAULT 0,
+    ap_agents_count   INT          NOT NULL DEFAULT 0,
+    stat_agents_count INT          NOT NULL DEFAULT 0,
+    total_resources   INT          NOT NULL DEFAULT 0,
+    summary           TEXT         NOT NULL DEFAULT '',
+    details           JSONB        NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_res_sync_runs_started ON resource_activity_sync_runs(started_at DESC);
 

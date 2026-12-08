@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Check, KeyRound, Layout, Palette, Sliders, X } from 'lucide-react';
+import { Check, KeyRound, Layout, Moon, Palette, Sun, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { PORTAL_THEMES, useTheme } from '../../context/ThemeContext';
+import { PORTAL_THEME_FAMILIES, useTheme } from '../../context/ThemeContext';
 import { useToast } from '../Toast';
 import { SegmentedTabs } from '../SegmentedTabs';
 import { CustomerDto, NavTabId } from '../../types/portal';
@@ -26,10 +26,10 @@ export const SettingsModal: React.FC<Props> = ({
   onSavePrefs,
 }) => {
   const { user } = useAuth();
-  const { themeId, setThemeId } = useTheme();
+  const { familyId, themeLabel, isDark, setThemeFamily } = useTheme();
   const { notify } = useToast();
 
-  const [tab, setTab] = useState<'general' | 'personal-rules' | 'password'>('general');
+  const [tab, setTab] = useState<'general' | 'password'>('general');
   const [draft, setDraft] = useState<UserPreferences>(prefs);
   const [favFilter, setFavFilter] = useState('');
 
@@ -84,7 +84,7 @@ export const SettingsModal: React.FC<Props> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ width: 720, maxHeight: '88vh' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ width: 700, maxHeight: '88vh' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="chip">PERSONAL</span>
@@ -113,15 +113,7 @@ export const SettingsModal: React.FC<Props> = ({
                 value: 'general',
                 label: (
                   <>
-                    <Layout size={12} /> 시작화면 · 테마
-                  </>
-                ),
-              },
-              {
-                value: 'personal-rules',
-                label: (
-                  <>
-                    <Sliders size={12} /> 정합성 · 미사용 자원 기준
+                    <Layout size={12} /> 일반 설정
                   </>
                 ),
               },
@@ -173,49 +165,81 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
 
               <div className="card">
-                <div className="block-header">
+                <div className="block-header" style={{ flexWrap: 'wrap', gap: 8 }}>
                   <div className="block-title-group">
                     <Palette size={14} />
-                    <span className="block-title">UI 테마 ({PORTAL_THEMES.length}종 · 클릭 즉시 미리보기)</span>
+                    <span className="block-title">UI 테마 ({PORTAL_THEME_FAMILIES.length}종)</span>
+                    <span className="chip">{themeLabel}</span>
                   </div>
-                  <span className="chip">{themeId}</span>
+                  <SegmentedTabs<'light' | 'dark'>
+                    value={isDark ? 'dark' : 'light'}
+                    onChange={(mode) => setThemeFamily(familyId, mode === 'dark')}
+                    ariaLabel="현재 테마 라이트/다크 모드"
+                    items={[
+                      { value: 'light', label: <><Sun size={11} /> Light</> },
+                      { value: 'dark', label: <><Moon size={11} /> Dark</> },
+                    ]}
+                  />
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                  {PORTAL_THEMES.map((t) => {
-                    const active = t.id === themeId;
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                  {PORTAL_THEME_FAMILIES.map((fam) => {
+                    const active = fam.familyId === familyId;
+                    const sw = isDark ? fam.swatches.dark : fam.swatches.light;
                     return (
                       <button
-                        key={t.id}
+                        key={fam.familyId}
                         type="button"
-                        onClick={() => setThemeId(t.id)}
+                        onClick={() => setThemeFamily(fam.familyId)}
                         className="btn"
                         style={{
-                          height: 38,
+                          height: 'auto',
+                          minHeight: 46,
                           justifyContent: 'space-between',
-                          padding: '0 12px',
+                          alignItems: 'center',
+                          padding: '8px 11px',
+                          gap: 10,
+                          textAlign: 'left',
                           borderColor: active ? 'var(--primary)' : 'var(--border)',
                           background: active ? 'var(--chip-bg)' : 'var(--surface-alt)',
                           color: active ? 'var(--chip-fg)' : 'var(--text)',
+                          boxShadow: active ? '0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent)' : undefined,
                         }}
                       >
-                        <span>{t.label}</span>
-                        <span className={`pill ${t.isDark ? '' : 'ok'}`}>
-                          {active && <Check size={12} />}
-                          {t.isDark ? 'Dark' : 'Light'}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
+                          <span
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: 7,
+                              background: sw.bg,
+                              border: `1.5px solid ${sw.primary}`,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 2,
+                              flexShrink: 0,
+                              boxShadow: `inset 0 0 0 3px ${sw.surface}`,
+                            }}
+                          >
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: sw.primary }} />
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: sw.accent }} />
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5, minWidth: 0 }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fam.name}</span>
+                            {fam.isDefault && <span className="pill ok" style={{ fontSize: 10, padding: '0 6px' }}>기본</span>}
+                          </div>
+                        </div>
+                        {active && <Check size={14} style={{ flexShrink: 0 }} />}
                       </button>
                     );
                   })}
                 </div>
               </div>
-            </>
-          ) : tab === 'personal-rules' ? (
-            <>
+
               <div className="card">
                 <div className="block-header">
                   <div className="block-title-group">
-                    <span className="block-title">내 관심 고객사 · 센터 필터</span>
-                    <span className="pill ok">계정별 PostgreSQL DB 동기화</span>
+                    <span className="block-title">관심 고객사</span>
                   </div>
                   <span className="chip">{draft.favoriteCustomers.length}개 선택</span>
                 </div>
@@ -226,7 +250,7 @@ export const SettingsModal: React.FC<Props> = ({
                   onChange={(e) => setFavFilter(e.target.value)}
                   placeholder="고객사 필터 검색..."
                 />
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, maxHeight: 150, overflow: 'auto' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, maxHeight: 112, overflow: 'auto' }}>
                   {filteredCusts.map((c) => {
                     const active = draft.favoriteCustomers.includes(c.name);
                     return (
@@ -240,124 +264,6 @@ export const SettingsModal: React.FC<Props> = ({
                       </button>
                     );
                   })}
-                </div>
-              </div>
-
-              <div className="card">
-                <div className="block-header">
-                  <span className="block-title">정합성 감사 · 미사용 자원 스캔 개인 기준</span>
-                </div>
-                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={draft.auditOnlyFavorites}
-                      onChange={(e) => setDraft((p) => ({ ...p, auditOnlyFavorites: e.target.checked }))}
-                    />
-                    정합성 감사 시 관심 고객사만 우선 표시
-                  </label>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={draft.auditSkipTestFolders}
-                      onChange={(e) => setDraft((p) => ({ ...p, auditSkipTestFolders: e.target.checked }))}
-                    />
-                    테스트 폴더(__TEST__/FTEST) 정합성 제외
-                  </label>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={draft.auditCheckDnPlace}
-                      onChange={(e) => setDraft((p) => ({ ...p, auditCheckDnPlace: e.target.checked }))}
-                    />
-                    DN ↔ Place 페어 검사
-                  </label>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={draft.auditCheckLoginAcd}
-                      onChange={(e) => setDraft((p) => ({ ...p, auditCheckLoginAcd: e.target.checked }))}
-                    />
-                    Login ↔ ACD 검사
-                  </label>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                  <div>
-                    <label className="field-label">Entity 시작</label>
-                    <input
-                      className="input sm mono"
-                      value={draft.emptyEntityMin}
-                      onChange={(e) => setDraft((p) => ({ ...p, emptyEntityMin: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label">Entity 종료</label>
-                    <input
-                      className="input sm mono"
-                      value={draft.emptyEntityMax}
-                      onChange={(e) => setDraft((p) => ({ ...p, emptyEntityMax: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label">6XX 시작</label>
-                    <input
-                      className="input sm mono"
-                      value={draft.empty6xxMin}
-                      onChange={(e) => setDraft((p) => ({ ...p, empty6xxMin: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label">6XX 종료</label>
-                    <input
-                      className="input sm mono"
-                      value={draft.empty6xxMax}
-                      onChange={(e) => setDraft((p) => ({ ...p, empty6xxMax: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="card">
-                <div className="block-header">
-                  <div className="block-title-group">
-                    <span className="block-title">미사용 자원 외부 DB 연동 기준 (연동 틀)</span>
-                    <span className="pill warn">녹취 DB · AP DB 추후 연결</span>
-                  </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
-                  <div style={{ padding: 10, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-alt)' }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: 'pointer', marginBottom: 6 }}>
-                      <input
-                        type="checkbox"
-                        checked={draft.emptyRecDbEnabled}
-                        onChange={(e) => setDraft((p) => ({ ...p, emptyRecDbEnabled: e.target.checked }))}
-                      />
-                      녹취 DB 교차 검증 대상 포함
-                    </label>
-                    <input
-                      className="input sm mono"
-                      value={draft.recDbProfile}
-                      onChange={(e) => setDraft((p) => ({ ...p, recDbProfile: e.target.value }))}
-                      placeholder="연동 프로파일 예: REC-DB-MAIN (연결 후 활성)"
-                    />
-                  </div>
-                  <div style={{ padding: 10, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-alt)' }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: 'pointer', marginBottom: 6 }}>
-                      <input
-                        type="checkbox"
-                        checked={draft.emptyApDbEnabled}
-                        onChange={(e) => setDraft((p) => ({ ...p, emptyApDbEnabled: e.target.checked }))}
-                      />
-                      AP DB 교차 검증 대상 포함
-                    </label>
-                    <input
-                      className="input sm mono"
-                      value={draft.apDbProfile}
-                      onChange={(e) => setDraft((p) => ({ ...p, apDbProfile: e.target.value }))}
-                      placeholder="연동 프로파일 예: AP-DB-MAIN (연결 후 활성)"
-                    />
-                  </div>
                 </div>
               </div>
             </>
@@ -390,10 +296,7 @@ export const SettingsModal: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="modal-footer">
-          <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-            개인 설정은 현재 계정에 바인딩됩니다. (서버 시스템 설정은 관리자 전용 메뉴로 분리됨)
-          </span>
+        <div className="modal-footer" style={{ justifyContent: 'flex-end' }}>
           <div style={{ display: 'flex', gap: 8 }}>
             {tab !== 'password' && (
               <button className="btn primary" onClick={handleSavePrefs}>

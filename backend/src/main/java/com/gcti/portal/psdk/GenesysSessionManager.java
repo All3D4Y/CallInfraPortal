@@ -149,6 +149,12 @@ public class GenesysSessionManager {
         }
     }
 
+    public boolean isConnected() {
+        synchronized (lock) {
+            return confService != null && protocol != null && protocol.getState() == ChannelState.Opened;
+        }
+    }
+
     public HealthResponse getHealth() {
         HealthResponse h = new HealthResponse();
         h.tenantDbid = props.getTenantDbid();

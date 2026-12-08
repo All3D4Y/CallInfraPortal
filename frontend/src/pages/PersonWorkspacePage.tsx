@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Building2,
   Clock,
+  ExternalLink,
+  Globe,
   Layers,
   Lock,
   RefreshCw,
@@ -16,6 +18,7 @@ import { SegmentedTabs, SegmentedTabItem } from '../components/SegmentedTabs';
 import { PersonPage } from './PersonPage';
 import { AgentGroupPage } from './AgentGroupPage';
 import { CustomerDto } from '../types/portal';
+import { openExternalUrl } from '../utils/externalLinks';
 
 export type PersonWorkspaceTab = 'manage' | 'groups';
 
@@ -24,6 +27,8 @@ interface Props {
   canReadPerson: boolean;
   canManagePerson: boolean;
   canManageAgentGroup: boolean;
+  canReadAp?: boolean;
+  canUnusedRead?: boolean;
   initialSubTab?: PersonWorkspaceTab;
 }
 
@@ -43,6 +48,8 @@ export const PersonWorkspacePage: React.FC<Props> = ({
   canReadPerson,
   canManagePerson,
   canManageAgentGroup,
+  canReadAp = false,
+  canUnusedRead = false,
   initialSubTab,
 }) => {
   const { user } = useAuth();
@@ -111,6 +118,7 @@ export const PersonWorkspacePage: React.FC<Props> = ({
     () => allowedCustomers.find((c) => c.name === selectedCenter) || null,
     [allowedCustomers, selectedCenter]
   );
+  const selectedCenterApUrl = (selectedCustomer?.apUrl || '').trim();
 
   const tabItems = useMemo(() => {
     const items: SegmentedTabItem<PersonWorkspaceTab>[] = [];
@@ -199,6 +207,22 @@ export const PersonWorkspacePage: React.FC<Props> = ({
 
         {selectedCustomer && (
           <div className="person-sub-header-right">
+            <button
+              type="button"
+              className={`portal-link-cta is-ap${selectedCenterApUrl ? '' : ' is-disabled'}`}
+              disabled={!selectedCenterApUrl}
+              onClick={() => openExternalUrl(selectedCenterApUrl)}
+              title={
+                selectedCenterApUrl
+                  ? `${selectedCustomer.name} AP 페이지 열기 (${selectedCenterApUrl})`
+                  : '선번장 또는 연결 관리에 AP URL이 등록되지 않은 센터입니다.'
+              }
+            >
+              <Globe size={14} />
+              <span>{selectedCenterApUrl ? 'AP 바로가기' : 'AP 미등록'}</span>
+              {selectedCenterApUrl && <ExternalLink size={12} />}
+            </button>
+
             {activeTab === 'manage' && (
               canManagePerson ? (
                 <button
@@ -259,7 +283,7 @@ export const PersonWorkspacePage: React.FC<Props> = ({
               </div>
             </div>
           ) : (
-            <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCenter} />
+            <CenterSpotlightPicker customers={allowedCustomers} onSelect={setSelectedCenter} showApShortcuts />
           )}
         </div>
       ) : (
@@ -278,6 +302,8 @@ export const PersonWorkspacePage: React.FC<Props> = ({
               <PersonPage
                 customers={customers}
                 canManage={canManagePerson}
+                canReadAp={canReadAp}
+                canUnusedRead={canUnusedRead}
                 embedded
                 controlledCenterName={selectedCenter}
                 onCenterChange={setSelectedCenter}

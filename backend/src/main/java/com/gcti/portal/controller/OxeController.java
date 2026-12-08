@@ -7,6 +7,7 @@ import com.gcti.portal.dto.OxeDtos.OxeScriptResponse;
 import com.gcti.portal.dto.OxeDtos.OxeValidateRequest;
 import com.gcti.portal.dto.OxeDtos.OxeValidateResponse;
 import com.gcti.portal.service.OxeScriptService;
+import com.gcti.portal.service.OxeSshService;
 import com.gcti.portal.service.RbacAndPrefsService;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,10 +20,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class OxeController {
 
     private final OxeScriptService oxeService;
+    private final OxeSshService oxeSshService;
     private final RbacAndPrefsService rbac;
 
-    public OxeController(OxeScriptService oxeService, RbacAndPrefsService rbac) {
+    public OxeController(OxeScriptService oxeService, OxeSshService oxeSshService, RbacAndPrefsService rbac) {
         this.oxeService = oxeService;
+        this.oxeSshService = oxeSshService;
         this.rbac = rbac;
     }
 
@@ -37,6 +40,9 @@ public class OxeController {
             @RequestBody OxeScriptRequest req,
             @RequestParam(defaultValue = "true") boolean recordAudit) {
         rbac.requirePermission("provision.read");
+        if (req != null) {
+            oxeSshService.applyEffectiveProfiles(req);
+        }
         return oxeService.buildAndValidate(req, recordAudit);
     }
 

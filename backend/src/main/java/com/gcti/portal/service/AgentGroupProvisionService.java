@@ -61,6 +61,7 @@ public class AgentGroupProvisionService {
     private final CcpSubscriptionService ccpSubscriptionService;
     private final AuthService authService;
     private final AuditService auditService;
+    private final SnapshotService snapshotService;
 
     private final Object groupWriteLock = new Object();
 
@@ -72,7 +73,8 @@ public class AgentGroupProvisionService {
             CcpTopologyService topologyService,
             CcpSubscriptionService ccpSubscriptionService,
             AuthService authService,
-            AuditService auditService) {
+            AuditService auditService,
+            SnapshotService snapshotService) {
         this.sessionManager = sessionManager;
         this.folderResolver = folderResolver;
         this.catalogLoader = catalogLoader;
@@ -81,6 +83,7 @@ public class AgentGroupProvisionService {
         this.ccpSubscriptionService = ccpSubscriptionService;
         this.authService = authService;
         this.auditService = auditService;
+        this.snapshotService = snapshotService;
     }
 
     public AgentGroupWorkspaceResponse getWorkspace(AgentGroupWorkspaceRequest req) throws Exception {
@@ -329,6 +332,7 @@ public class AgentGroupProvisionService {
             String gPath = resolvePath(targetAg.getObjectPath(), targetAg.getFolderId(), folderIdx);
 
             if (!actualAdded.isEmpty() || !actualRemoved.isEmpty()) {
+                snapshotService.captureCheckpointIfConnected("Agent Group 배정 전 (" + cust.name + " / " + gName + ")");
                 targetAg.setAgentDBIDs(new ArrayList<>(currentDbids));
                 targetAg.save();
 

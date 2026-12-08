@@ -704,10 +704,6 @@ export const AdminRequestsPage: React.FC<Props> = ({ onChanged }) => {
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                승인/요청 시 빠르게 선택할 시간 버튼(분 단위)을 추가하거나 제거할 수 있습니다. (1~1440분)
-              </div>
-
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {presetDraft.map((m) => (
                   <span key={m} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 9px' }}>

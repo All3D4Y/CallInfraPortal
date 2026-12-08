@@ -374,8 +374,9 @@ public class OxeSshService {
         buildReq.ctiRaw = String.join(" ", nums.ctiList);
         buildReq.entityNo = req != null ? str(req.entityNo) : "";
         buildReq.agentPg = req != null ? str(req.agentPg) : "";
-        buildReq.profileExt = notEmpty(req != null ? req.profileExt : null) ? req.profileExt.trim() : status.profExt;
-        buildReq.profileLogin = notEmpty(req != null ? req.profileLogin : null) ? req.profileLogin.trim() : status.profLogin;
+        buildReq.profileExt = req != null ? str(req.profileExt) : "";
+        buildReq.profileLogin = req != null ? str(req.profileLogin) : "";
+        applyEffectiveProfiles(buildReq);
         buildReq.nodeNumber = nodeNum;
         buildReq.deliveryMode = (status.sshEnabled && status.sshConfigured) ? "SSH_AUTO" : "COPY";
 
@@ -606,6 +607,61 @@ public class OxeSshService {
 
         List<String> chosen = !tierBoth.isEmpty() ? tierBoth : (!tierPg.isEmpty() ? tierPg : tierEnt);
         return !chosen.isEmpty() ? String.join(", ", chosen) : "unknown";
+    }
+
+    /**
+     * Resolve missing Profile 내선/CTI using center OXE preset first, then global 연결 관리 defaults.
+     */
+    public void applyEffectiveProfiles(OxeScriptRequest req) {
+        if (req == null) return;
+        OxeSshStatusResponse status = getStatus();
+        String pExt = str(req.profileExt);
+        String pLog = str(req.profileLogin);
+        if (pExt.isEmpty() || pLog.isEmpty()) {
+            String[] resolved = resolvePresetProfiles(req.customerName, req.entityNo, req.agentPg);
+            if (pExt.isEmpty()) pExt = notEmpty(resolved[0]) ? resolved[0] : status.profExt;
+            if (pLog.isEmpty()) pLog = notEmpty(resolved[1]) ? resolved[1] : status.profLogin;
+        }
+        req.profileExt = pExt;
+        req.profileLogin = pLog;
+    }
+
+    private String[] resolvePresetProfiles(String customerName, String entityNo, String agentPg) {
+        String ext = "";
+        String login = "";
+        if (!notEmpty(customerName)) return new String[]{ext, login};
+        CustomerDto cust = customerCatalog.findDtoByName(customerName.trim());
+        if (cust == null || cust.oxePresets == null || cust.oxePresets.isEmpty()) return new String[]{ext, login};
+
+        String ent = str(entityNo);
+        String pg = str(agentPg);
+        OxePresetDto best = null;
+        for (OxePresetDto p : cust.oxePresets) {
+            if (p == null) continue;
+            if (notEmpty(ent) && notEmpty(pg) && ent.equals(str(p.entityNo)) && pg.equals(str(p.agentPg))) {
+                best = p;
+                break;
+            }
+        }
+        if (best == null) {
+            for (OxePresetDto p : cust.oxePresets) {
+                if (p == null) continue;
+                if ((notEmpty(ent) && ent.equals(str(p.entityNo))) || (notEmpty(pg) && pg.equals(str(p.agentPg)))) {
+                    best = p;
+                    break;
+                }
+            }
+        }
+        if (best != null) {
+            ext = str(best.sampleExt);
+            login = str(best.sampleLoginId);
+        }
+        for (OxePresetDto p : cust.oxePresets) {
+            if (p == null) continue;
+            if (ext.isEmpty() && notEmpty(p.sampleExt)) ext = str(p.sampleExt);
+            if (login.isEmpty() && notEmpty(p.sampleLoginId)) login = str(p.sampleLoginId);
+        }
+        return new String[]{ext, login};
     }
 
     // ==================== SSH Process Runner ====================

@@ -30,6 +30,42 @@ interface AdminUsersProps {
   onRbacChanged?: () => void;
 }
 
+interface PermSwitchRowProps {
+  checked: boolean;
+  disabled?: boolean;
+  title: string;
+  description?: string;
+  onToggle: () => void;
+}
+
+const PermSwitchRow: React.FC<PermSwitchRowProps> = ({
+  checked,
+  disabled = false,
+  title,
+  description,
+  onToggle,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    className={`user-perm-switch-row${checked ? ' is-on' : ''}`}
+    onClick={onToggle}
+  >
+    <div className="user-perm-switch-meta">
+      <span className="user-perm-switch-title">{title}</span>
+      {description && <span className="user-perm-switch-desc">{description}</span>}
+    </div>
+    <div className="user-perm-switch-ctrl">
+      <span className="user-perm-switch-state">{checked ? 'ON' : 'OFF'}</span>
+      <span className="prov-switch-track">
+        <span className="prov-switch-thumb" />
+      </span>
+    </div>
+  </button>
+);
+
 export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => {
   const { user, refreshUser } = useAuth();
   const { notify } = useToast();
@@ -48,6 +84,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [affNavDir, setAffNavDir] = useState<'none' | 'forward' | 'back'>('none');
   const [createAssignedCustomers, setCreateAssignedCustomers] = useState<string[]>([]);
   const [createAllowAgentGroup, setCreateAllowAgentGroup] = useState(false);
+  const [createAllowApInfo, setCreateAllowApInfo] = useState(false);
+  const [createAllowUnusedRead, setCreateAllowUnusedRead] = useState(false);
   const [createCenterPopupOpen, setCreateCenterPopupOpen] = useState(false);
   const [createUsername, setCreateUsername] = useState('');
   const [createDisplayName, setCreateDisplayName] = useState('');
@@ -58,6 +96,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [scopeModalUser, setScopeModalUser] = useState<UserInfo | null>(null);
   const [scopeCustomers, setScopeCustomers] = useState<string[]>([]);
   const [scopeAllowAgentGroup, setScopeAllowAgentGroup] = useState(false);
+  const [scopeAllowApInfo, setScopeAllowApInfo] = useState(false);
+  const [scopeAllowUnusedRead, setScopeAllowUnusedRead] = useState(false);
   const [scopeCenterPopupOpen, setScopeCenterPopupOpen] = useState(false);
   const [savingScope, setSavingScope] = useState(false);
 
@@ -83,6 +123,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [editIsActive, setEditIsActive] = useState(true);
   const [editAssignedCustomers, setEditAssignedCustomers] = useState<string[]>([]);
   const [editAllowAgentGroup, setEditAllowAgentGroup] = useState(false);
+  const [editAllowApInfo, setEditAllowApInfo] = useState(false);
+  const [editAllowUnusedRead, setEditAllowUnusedRead] = useState(false);
   const [editCenterPopupOpen, setEditCenterPopupOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -176,6 +218,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     setAffNavDir('none');
     setCreateAssignedCustomers([]);
     setCreateAllowAgentGroup(false);
+    setCreateAllowApInfo(false);
+    setCreateAllowUnusedRead(false);
     setCreateCenterPopupOpen(false);
     setCreateUsername('');
     setCreateDisplayName('');
@@ -188,6 +232,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     setCreateSubId('');
     setCreateAssignedCustomers([]);
     setCreateAllowAgentGroup(false);
+    setCreateAllowApInfo(false);
+    setCreateAllowUnusedRead(false);
   };
 
   const handleBackWizardMajor = () => {
@@ -196,6 +242,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     setCreateSubId('');
     setCreateAssignedCustomers([]);
     setCreateAllowAgentGroup(false);
+    setCreateAllowApInfo(false);
+    setCreateAllowUnusedRead(false);
   };
 
   const handleSelectWizardSub = (majorId: string, sub: AffiliationSubDto) => {
@@ -204,6 +252,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     if (!sub.centerScoped) {
       setCreateAssignedCustomers([]);
       setCreateAllowAgentGroup(false);
+      setCreateAllowApInfo(false);
+      setCreateAllowUnusedRead(false);
     }
   };
 
@@ -227,6 +277,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         assignedCustomers: createCenterScoped ? createAssignedCustomers : [],
         restrictToAssigned: createCenterScoped,
         allowAgentGroup: createCenterScoped ? createAllowAgentGroup : false,
+        allowApInfo: createCenterScoped ? createAllowApInfo : false,
+        allowUnusedRead: createCenterScoped ? createAllowUnusedRead : false,
       });
       setUsers((p) => [...p, created]);
       setCreateModalOpen(false);
@@ -246,7 +298,38 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
       if (updated.username === user?.username) {
         await refreshUser();
       }
+      onRbacChanged?.();
       notify(`'${u.username}' 소속 센터 Agent Group 배정 권한: ${updated.allowAgentGroup ? 'ON' : 'OFF'}`, 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    }
+  };
+
+  const handleToggleAllowApInfo = async (u: UserInfo) => {
+    try {
+      const next = !u.allowApInfo;
+      const updated = await api.updateUser(u.id, { allowApInfo: next });
+      setUsers((p) => p.map((x) => (x.id === u.id ? updated : x)));
+      if (updated.username === user?.username) {
+        await refreshUser();
+      }
+      onRbacChanged?.();
+      notify(`'${u.username}' 소속 센터 AP 정보 접근 권한: ${updated.allowApInfo ? 'ON' : 'OFF'}`, 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    }
+  };
+
+  const handleToggleAllowUnusedRead = async (u: UserInfo) => {
+    try {
+      const next = !u.allowUnusedRead;
+      const updated = await api.updateUser(u.id, { allowUnusedRead: next });
+      setUsers((p) => p.map((x) => (x.id === u.id ? updated : x)));
+      if (updated.username === user?.username) {
+        await refreshUser();
+      }
+      onRbacChanged?.();
+      notify(`'${u.username}' 소속 센터 미사용 일수 표시 권한: ${updated.allowUnusedRead ? 'ON' : 'OFF'}`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
     }
@@ -256,6 +339,12 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     const base: Record<string, boolean> = { ...(u.permissionOverrides || {}) };
     if (u.centerScoped && u.allowAgentGroup && !Object.prototype.hasOwnProperty.call(base, 'agentgroup.manage')) {
       base['agentgroup.manage'] = true;
+    }
+    if (u.centerScoped && u.allowApInfo && !Object.prototype.hasOwnProperty.call(base, 'ap.read')) {
+      base['ap.read'] = true;
+    }
+    if (u.centerScoped && u.allowUnusedRead && !Object.prototype.hasOwnProperty.call(base, 'unused.read')) {
+      base['unused.read'] = true;
     }
     setPermModalUser(u);
     setPermDraftOverrides(base);
@@ -296,6 +385,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     setEditIsActive(Boolean(u.isActive));
     setEditAssignedCustomers(u.assignedCustomers ? [...u.assignedCustomers] : []);
     setEditAllowAgentGroup(Boolean(u.allowAgentGroup));
+    setEditAllowApInfo(Boolean(u.allowApInfo));
+    setEditAllowUnusedRead(Boolean(u.allowUnusedRead));
     setEditCenterPopupOpen(false);
   };
 
@@ -337,6 +428,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           payload.assignedCustomers = editAssignedCustomers;
           payload.restrictToAssigned = true;
           payload.allowAgentGroup = editAllowAgentGroup;
+          payload.allowApInfo = editAllowApInfo;
+          payload.allowUnusedRead = editAllowUnusedRead;
         }
       }
       const updated = await api.updateUser(editModalUser.id, payload);
@@ -450,6 +543,8 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
     setScopeModalUser(u);
     setScopeCustomers(u.assignedCustomers ? [...u.assignedCustomers] : []);
     setScopeAllowAgentGroup(Boolean(u.allowAgentGroup));
+    setScopeAllowApInfo(Boolean(u.allowApInfo));
+    setScopeAllowUnusedRead(Boolean(u.allowUnusedRead));
     setScopeCenterPopupOpen(false);
   };
 
@@ -464,9 +559,15 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         assignedCustomers: scopeCustomers,
         restrictToAssigned: true,
         allowAgentGroup: scopeAllowAgentGroup,
+        allowApInfo: scopeAllowApInfo,
+        allowUnusedRead: scopeAllowUnusedRead,
       });
       setUsers((p) => p.map((x) => (x.id === updated.id ? updated : x)));
       setScopeModalUser(null);
+      if (updated.username === user?.username) {
+        await refreshUser();
+      }
+      onRbacChanged?.();
       notify(`'${updated.username}' 담당 센터 저장 (${updated.assignedCustomers?.length || 0}개)`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
@@ -513,7 +614,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 value: 'users',
                 label: (
                   <>
-                    <Users size={12} /> 계정 관리 ({users.length})
+                    <Users size={12} /> 계정 관리
                   </>
                 ),
               },
@@ -521,7 +622,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 value: 'affiliations',
                 label: (
                   <>
-                    <Layers size={12} /> 소속 설정 ({totalSubCount})
+                    <Layers size={12} /> 소속 설정
                   </>
                 ),
               },
@@ -589,7 +690,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                         <td>
                           {superAcc ? (
                             <span className="pill ok" style={{ fontWeight: 700 }}>
-                              시스템 관리자 (슈퍼계정)
+                              시스템 관리자
                             </span>
                           ) : (
                             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
@@ -624,9 +725,16 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                               </span>
                             </div>
                           ) : (
-                            <span className={`pill ${u.isActive ? 'ok' : 'err'}`}>
-                              {u.isActive ? '활성' : '중지'}
-                            </span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
+                              <span className={`pill ${u.isActive ? 'ok' : 'err'}`}>
+                                {u.isActive ? '활성' : '중지'}
+                              </span>
+                              {!u.isActive && (u.failedLoginAttempts || 0) >= 5 && (
+                                <span style={{ fontSize: 10.5, color: 'var(--err-fg)', fontWeight: 600 }}>
+                                  PW {u.failedLoginAttempts}회 오류 잠금
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td>
@@ -636,15 +744,35 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                             ) : (
                               <>
                                 {isCenterScoped && (
-                                  <button
-                                    type="button"
-                                    disabled={isPendingDelete}
-                                    className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
-                                    onClick={() => handleToggleAllowAgentGroup(u)}
-                                    title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
-                                  >
-                                    {u.allowAgentGroup ? 'AgentGroup ON' : 'AgentGroup OFF'}
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={isPendingDelete}
+                                      className={`btn xs ${u.allowAgentGroup ? 'oxe' : ''}`}
+                                      onClick={() => handleToggleAllowAgentGroup(u)}
+                                      title="클릭하여 소속 센터 Agent Group 배정 권한 ON/OFF 전환"
+                                    >
+                                      {u.allowAgentGroup ? 'AgentGroup ON' : 'AgentGroup OFF'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isPendingDelete}
+                                      className={`btn xs ${u.allowApInfo ? 'ap-btn' : ''}`}
+                                      onClick={() => handleToggleAllowApInfo(u)}
+                                      title="클릭하여 소속 센터 AP 정보 조회 권한 ON/OFF 전환"
+                                    >
+                                      {u.allowApInfo ? 'AP정보 ON' : 'AP정보 OFF'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isPendingDelete}
+                                      className={`btn xs ${u.allowUnusedRead ? 'primary' : ''}`}
+                                      onClick={() => handleToggleAllowUnusedRead(u)}
+                                      title="클릭하여 상담사 관리/배정 내 소속 센터 미사용 일수 표시 ON/OFF 전환"
+                                    >
+                                      {u.allowUnusedRead ? '미사용일수 ON' : '미사용일수 OFF'}
+                                    </button>
+                                  </>
                                 )}
                                 {ovEntries.length > 0 ? (
                                   <button
@@ -933,24 +1061,29 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                       </button>
                     </div>
 
-                    <label
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        marginTop: 8,
-                        fontSize: 12,
-                        color: 'var(--text)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
+                    <div className="user-perm-switches-stack">
+                      <PermSwitchRow
                         checked={createAllowAgentGroup}
-                        onChange={(e) => setCreateAllowAgentGroup(e.target.checked)}
+                        disabled={createBusy}
+                        title="소속 센터 Agent Group 배정 접근 허용"
+                        description="상담사 관리/배정 내 Agent Group 배정 탭 및 기능 접근 허용 (기본 OFF)"
+                        onToggle={() => setCreateAllowAgentGroup((v) => !v)}
                       />
-                      소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
-                    </label>
+                      <PermSwitchRow
+                        checked={createAllowApInfo}
+                        disabled={createBusy}
+                        title="소속 센터 AP 정보 접근 허용"
+                        description="상담사 조회 시 AP 연동 정보 노출 허용 (AP 전용·관리자 계정은 제외, 기본 OFF)"
+                        onToggle={() => setCreateAllowApInfo((v) => !v)}
+                      />
+                      <PermSwitchRow
+                        checked={createAllowUnusedRead}
+                        disabled={createBusy}
+                        title="소속 센터 미사용 일수 표시 허용"
+                        description="상담사 관리/배정에서 담당 센터 확인 시 미사용 일수 표시 허용 (통합 조회 메뉴는 비공개, 기본 OFF)"
+                        onToggle={() => setCreateAllowUnusedRead((v) => !v)}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -1117,27 +1250,29 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                 센터 지정이 필요한 소속 계정은 선택된 담당 센터에 대해서만 CCP·상담사 등을 확인하며 타 센터 접근이 제한됩니다.
               </div>
 
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '8px 10px',
-                  borderRadius: 6,
-                  border: '1px solid var(--border)',
-                  background: scopeAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
-                  cursor: 'pointer',
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                }}
-              >
-                <input
-                  type="checkbox"
+              <div className="user-perm-switches-stack" style={{ marginTop: 0 }}>
+                <PermSwitchRow
                   checked={scopeAllowAgentGroup}
-                  onChange={(e) => setScopeAllowAgentGroup(e.target.checked)}
+                  disabled={savingScope}
+                  title="본인 소속 센터 Agent Group 배정 접근 허용"
+                  description="상담사 관리/배정 내 Agent Group 배정 탭 및 기능 접근 허용 (기본 OFF)"
+                  onToggle={() => setScopeAllowAgentGroup((v) => !v)}
                 />
-                본인 소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
-              </label>
+                <PermSwitchRow
+                  checked={scopeAllowApInfo}
+                  disabled={savingScope}
+                  title="본인 소속 센터 AP 정보 접근 허용"
+                  description="상담사 조회 시 AP 연동 정보 노출 허용 (AP 전용·관리자 계정은 제외, 기본 OFF)"
+                  onToggle={() => setScopeAllowApInfo((v) => !v)}
+                />
+                <PermSwitchRow
+                  checked={scopeAllowUnusedRead}
+                  disabled={savingScope}
+                  title="본인 소속 센터 미사용 일수 표시 허용"
+                  description="상담사 관리/배정에서 담당 센터 확인 시 미사용 일수 표시 허용 (통합 조회 메뉴는 비공개, 기본 OFF)"
+                  onToggle={() => setScopeAllowUnusedRead((v) => !v)}
+                />
+              </div>
 
               <div className="user-wizard-center-box">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', flex: 1 }}>
@@ -1416,10 +1551,6 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
             </div>
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-                소속(<strong>{permModalUser.affiliationMajorName} · {permModalUser.affiliationSubName}</strong>)의 기본 권한을 그대로 상속하거나, 계정 단위로 특정 기능만 <strong>허용</strong> 또는 <strong>차단</strong>할 수 있습니다.
-              </div>
-
               <div className="table-wrap" style={{ maxHeight: '54vh' }}>
                 <table className="data-table">
                   <thead>
@@ -1663,28 +1794,29 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                           </button>
                         </div>
 
-                        <label
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '7px 10px',
-                            borderRadius: 6,
-                            border: '1px solid var(--border)',
-                            background: editAllowAgentGroup ? 'rgba(22, 163, 74, 0.08)' : 'var(--surface-alt)',
-                            cursor: 'pointer',
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        >
-                          <input
-                            type="checkbox"
+                        <div className="user-perm-switches-stack" style={{ marginTop: 2 }}>
+                          <PermSwitchRow
                             checked={editAllowAgentGroup}
                             disabled={savingEdit}
-                            onChange={(e) => setEditAllowAgentGroup(e.target.checked)}
+                            title="소속 센터 Agent Group 배정 접근 허용"
+                            description="상담사 관리/배정 내 Agent Group 배정 탭 및 기능 접근 허용 (기본 OFF)"
+                            onToggle={() => setEditAllowAgentGroup((v) => !v)}
                           />
-                          소속 센터 Agent Group 배정 접근 허용 (기본 OFF)
-                        </label>
+                          <PermSwitchRow
+                            checked={editAllowApInfo}
+                            disabled={savingEdit}
+                            title="소속 센터 AP 정보 접근 허용"
+                            description="상담사 조회 시 AP 연동 정보 노출 허용 (AP 전용·관리자 계정은 제외, 기본 OFF)"
+                            onToggle={() => setEditAllowApInfo((v) => !v)}
+                          />
+                          <PermSwitchRow
+                            checked={editAllowUnusedRead}
+                            disabled={savingEdit}
+                            title="소속 센터 미사용 일수 표시 허용"
+                            description="상담사 관리/배정에서 담당 센터 확인 시 미사용 일수 표시 허용 (통합 조회 메뉴는 비공개, 기본 OFF)"
+                            onToggle={() => setEditAllowUnusedRead((v) => !v)}
+                          />
+                        </div>
                       </div>
                     )}
                   </>
@@ -1692,9 +1824,7 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
               </div>
 
               <div className="modal-footer">
-                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  비밀번호 초기화 및 개별 세부 권한은 목록 버튼에서 별도 관리할 수 있습니다.
-                </span>
+                <span />
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button
                     type="button"
