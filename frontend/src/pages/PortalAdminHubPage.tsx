@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Clock, Lock, ServerCog } from 'lucide-react';
+import { ArrowRight, Clock, Globe, Lock, ServerCog } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AdminInfraPage } from './AdminInfraPage';
+import { ApAdminPage } from './ApAdminPage';
 import { UnusedResourceSettingsPage } from './UnusedResourceSettingsPage';
 
-export type PortalAdminSection = 'hub' | 'infra' | 'unused-settings';
+export type PortalAdminSection = 'hub' | 'infra' | 'ap-admin' | 'unused-settings';
 
 interface Props {
   entryNonce?: number;
@@ -29,7 +30,16 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
   }
 
   if (section === 'infra') {
-    return <AdminInfraPage onBack={() => setSection('hub')} />;
+    return (
+      <AdminInfraPage
+        onBack={() => setSection('hub')}
+        onOpenApAdmin={() => setSection('ap-admin')}
+      />
+    );
+  }
+
+  if (section === 'ap-admin') {
+    return <ApAdminPage onBack={() => setSection('hub')} />;
   }
 
   if (section === 'unused-settings') {
@@ -46,7 +56,7 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
       </div>
 
       <div className="ccp-entry-screen">
-        <div className="ccp-entry-actions">
+        <div className="ccp-entry-actions" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', maxWidth: 820 }}>
           <button
             type="button"
             className="ccp-entry-btn is-detail"
@@ -57,7 +67,25 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
             </div>
             <div className="ccp-entry-copy">
               <span className="ccp-entry-label">연결 관리</span>
-              <span className="ccp-entry-sub">Config · Stat · OXE · 녹취 · AP 연동</span>
+              <span className="ccp-entry-sub">Config · Stat · OXE · 녹취 · STT</span>
+            </div>
+            <span className="ccp-entry-pill">
+              <span>열기</span>
+              <ArrowRight size={13} />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ccp-entry-btn is-detail"
+            onClick={() => setSection('ap-admin')}
+          >
+            <div className="ccp-entry-icon">
+              <Globe size={36} strokeWidth={1.9} />
+            </div>
+            <div className="ccp-entry-copy">
+              <span className="ccp-entry-label">업무 AP 관리</span>
+              <span className="ccp-entry-sub">AP 등록 · 다중 센터 매핑 · 인증 관리</span>
             </div>
             <span className="ccp-entry-pill">
               <span>열기</span>

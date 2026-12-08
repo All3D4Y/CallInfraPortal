@@ -1020,6 +1020,54 @@ export interface ApOverrideDto {
   notes: string;
 }
 
+export interface ApRegistryEntryDto {
+  webUrl: string;
+  displayUrl: string;
+  apiBaseUrl: string;
+  resolvedApiBaseUrl: string;
+  label: string;
+  enabled: boolean;
+  username: string;
+  hasPassword: boolean;
+  notes: string;
+  centers: string[];
+  shared: boolean;
+  hasCustomAuth: boolean;
+  hasRotatedPassword: boolean;
+  explicitEntry: boolean;
+}
+
+export interface ApCenterOptionDto {
+  name: string;
+  location: string;
+  inDialPlan: boolean;
+  currentApUrl: string;
+}
+
+export interface ApRegistryResponse {
+  entries: ApRegistryEntryDto[];
+  allCenters: ApCenterOptionDto[];
+  totalApCount: number;
+  sharedApCount: number;
+  mappedCenterCount: number;
+  unmappedCenterCount: number;
+  disabledApCount: number;
+}
+
+export interface ApRegistrySaveRequest {
+  originalWebUrl?: string;
+  webUrl: string;
+  apiBaseUrl?: string;
+  label?: string;
+  enabled: boolean;
+  username?: string;
+  password?: string;
+  clearPassword?: boolean;
+  notes?: string;
+  centers: string[];
+  syncDialPlan?: boolean;
+}
+
 export interface ApCapabilitiesDto {
   clientIpArray: boolean;
   clientIpRequired: boolean;

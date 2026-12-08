@@ -11,13 +11,22 @@ import com.gcti.portal.dto.ApDtos.ApBatchDeleteResponse;
 import com.gcti.portal.dto.ApDtos.ApBatchResultItem;
 import com.gcti.portal.dto.ApDtos.ApBatchUpdateRequest;
 import com.gcti.portal.dto.ApDtos.ApCapabilitiesDto;
+import com.gcti.portal.dto.ApDtos.ApCenterOptionDto;
 import com.gcti.portal.dto.ApDtos.ApContextResponse;
 import com.gcti.portal.dto.ApDtos.ApCtiDto;
 import com.gcti.portal.dto.ApDtos.ApOptionDto;
 import com.gcti.portal.dto.ApDtos.ApOverrideDto;
+import com.gcti.portal.dto.ApDtos.ApRegistryDeleteRequest;
+import com.gcti.portal.dto.ApDtos.ApRegistryEntryDto;
+import com.gcti.portal.dto.ApDtos.ApRegistryResponse;
+import com.gcti.portal.dto.ApDtos.ApRegistrySaveRequest;
 import com.gcti.portal.dto.ApDtos.ApResetPasswordRequest;
 import com.gcti.portal.dto.ApDtos.ApTestRequest;
 import com.gcti.portal.dto.ApDtos.ApTestResponse;
+import com.gcti.portal.dto.DialPlanDtos.CustomerDto;
+import com.gcti.portal.dto.DialPlanDtos.DialPlanCenterDto;
+import com.gcti.portal.dto.DialPlanDtos.DialPlanDatabaseDto;
+import com.gcti.portal.psdk.CustomerCatalogService;
 import com.gcti.portal.service.MediaHttpSupport.HttpResult;
 import com.gcti.portal.service.MediaHttpSupport.SessionClient;
 import java.util.ArrayList;
@@ -47,6 +56,7 @@ import org.springframework.stereotype.Service;
 public class ApProvisionService {
 
     public static final String SETTINGS_KEY = "ap.config";
+    public static final String REGISTRY_KEY = "ap.registry";
     public static final String SECRETS_KEY = "ap.secrets";
     public static final String CRYPTO_DOMAIN = "ap:";
 
@@ -63,15 +73,18 @@ public class ApProvisionService {
 
     private final PortalSecretService secretService;
     private final DialPlanService dialPlanService;
+    private final CustomerCatalogService customerCatalog;
     private final AuditService auditService;
     private final Map<String, CachedBundleMeta> bundleCache = new ConcurrentHashMap<>();
 
     public ApProvisionService(
             PortalSecretService secretService,
             DialPlanService dialPlanService,
+            CustomerCatalogService customerCatalog,
             AuditService auditService) {
         this.secretService = secretService;
         this.dialPlanService = dialPlanService;
+        this.customerCatalog = customerCatalog;
         this.auditService = auditService;
     }
 
@@ -96,9 +109,25 @@ public class ApProvisionService {
         public boolean trustSelfSigned = true;
         public String defaultDnFallback = DEFAULT_DN_FALLBACK;
         public List<ApOverrideDto> overrides = new ArrayList<>();
+        public List<ApRegistryEntryDto> registryEntries = new ArrayList<>();
         public boolean hasDefaultPassword;
         public boolean hasSecondaryPassword;
         public boolean configured;
+    }
+
+    private static class ResolvedTarget {
+        String webUrl = "";
+        String apiBaseUrl = "";
+        boolean enabled = true;
+        String skipReason = "";
+        String username = "";
+        String primaryPassword = "";
+    }
+
+    public static class ApSyncTarget {
+        public String webUrl = "";
+        public String primaryCustomer = "";
+        public List<String> centers = new ArrayList<>();
     }
 
     private static class AuthResult {
@@ -254,7 +283,438 @@ public class ApProvisionService {
                 cfg.overrides.add(ov);
             }
         }
+        cfg.registryEntries = loadStoredRegistryEntries(secrets);
         return cfg;
+    }
+
+    private List<ApRegistryEntryDto> loadStoredRegistryEntries(Map<String, String> secrets) {
+        Map<String, Object> regMap = secretService.readSettingMap(REGISTRY_KEY);
+        Object raw = regMap.get("entries");
+        List<ApRegistryEntryDto> out = new ArrayList<>();
+        if (!(raw instanceof List)) return out;
+        for (Object item : (List<?>) raw) {
+            if (!(item instanceof Map)) continue;
+            Map<?, ?> src = (Map<?, ?>) item;
+            String webUrl = normalizeWebUrl(str(src.get("webUrl")));
+            if (webUrl.isEmpty()) continue;
+            ApRegistryEntryDto e = new ApRegistryEntryDto();
+            e.webUrl = webUrl;
+            e.displayUrl = strOr(src.get("displayUrl"), webUrl);
+            e.apiBaseUrl = MediaHttpSupport.normalizeBaseUrl(str(src.get("apiBaseUrl")));
+            e.label = str(src.get("label"));
+            e.enabled = !Boolean.FALSE.equals(src.get("enabled"));
+            e.username = str(src.get("username"));
+            e.notes = str(src.get("notes"));
+            e.explicitEntry = true;
+            Object cRaw = src.get("centers");
+            if (cRaw instanceof List) {
+                Set<String> seenC = new LinkedHashSet<>();
+                for (Object cObj : (List<?>) cRaw) {
+                    String cn = str(cObj);
+                    if (!cn.isEmpty() && seenC.add(cn.toLowerCase(Locale.ROOT))) {
+                        e.centers.add(cn);
+                    }
+                }
+            }
+            e.hasPassword = notEmpty(secrets.get(registrySecretKey(webUrl)));
+            e.hasCustomAuth = !e.username.isEmpty() || e.hasPassword;
+            out.add(e);
+        }
+        return out;
+    }
+
+    private void saveStoredRegistryEntries(List<ApRegistryEntryDto> entries) {
+        List<Map<String, Object>> cleaned = new ArrayList<>();
+        for (ApRegistryEntryDto e : entries) {
+            if (e == null || str(e.webUrl).isEmpty()) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("webUrl", normalizeWebUrl(e.webUrl));
+            row.put("displayUrl", strOr(e.displayUrl, normalizeWebUrl(e.webUrl)));
+            row.put("apiBaseUrl", MediaHttpSupport.normalizeBaseUrl(e.apiBaseUrl));
+            row.put("label", str(e.label));
+            row.put("enabled", e.enabled);
+            row.put("username", str(e.username));
+            row.put("notes", str(e.notes));
+            row.put("centers", e.centers != null ? e.centers : Collections.emptyList());
+            cleaned.add(row);
+        }
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("entries", cleaned);
+        secretService.writeSettingMap(REGISTRY_KEY, doc, auditService.currentUsername());
+    }
+
+    // ==================== AP Registry CRUD (Multi-Center Shared AP Support) ====================
+
+    public ApRegistryResponse getRegistry() {
+        ApRuntimeConfig cfg = loadConfig();
+        Map<String, String> secrets = secretService.readSecretMap(SECRETS_KEY);
+        Set<String> rotatedApiBases = new HashSet<>();
+        for (String k : secrets.keySet()) {
+            if (k.startsWith("activeByUrl::")) {
+                String rest = k.substring("activeByUrl::".length());
+                int idx = rest.lastIndexOf("::");
+                rotatedApiBases.add((idx > 0 ? rest.substring(0, idx) : rest).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        // 1. Collect all active centers (DialPlan + CustomerCatalog)
+        Map<String, ApCenterOptionDto> centerOptionByLower = new LinkedHashMap<>();
+        Map<String, String> dialPlanDisplayUrlByNorm = new LinkedHashMap<>();
+        Map<String, List<String>> dialPlanCentersByNorm = new LinkedHashMap<>();
+
+        DialPlanDatabaseDto db = dialPlanService.loadDatabase();
+        if (db != null && db.centers != null) {
+            for (DialPlanCenterDto c : db.centers) {
+                if (c == null || "closed".equalsIgnoreCase(c.status)) continue;
+                String name = !str(c.cmCustomerName).isEmpty() ? str(c.cmCustomerName) : str(c.project);
+                if (name.isEmpty()) continue;
+                String lower = name.toLowerCase(Locale.ROOT);
+                ApCenterOptionDto opt = centerOptionByLower.get(lower);
+                if (opt == null) {
+                    opt = new ApCenterOptionDto();
+                    opt.name = name;
+                    opt.location = str(c.location);
+                    opt.inDialPlan = true;
+                    centerOptionByLower.put(lower, opt);
+                } else if (opt.location.isEmpty() && !str(c.location).isEmpty()) {
+                    opt.location = str(c.location);
+                }
+                String rawUrl = str(c.apUrl);
+                String normUrl = normalizeWebUrl(rawUrl);
+                if (!normUrl.isEmpty()) {
+                    if (opt.currentApUrl.isEmpty()) opt.currentApUrl = normUrl;
+                    String normKey = normUrl.toLowerCase(Locale.ROOT);
+                    dialPlanDisplayUrlByNorm.putIfAbsent(normKey, rawUrl);
+                    List<String> list = dialPlanCentersByNorm.computeIfAbsent(normKey, k -> new ArrayList<>());
+                    if (list.stream().noneMatch(x -> x.equalsIgnoreCase(name))) {
+                        list.add(name);
+                    }
+                }
+            }
+        }
+
+        for (CustomerDto c : customerCatalog.loadAllDtos()) {
+            if (c == null || str(c.name).isEmpty()) continue;
+            String name = str(c.name);
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!centerOptionByLower.containsKey(lower)) {
+                ApCenterOptionDto opt = new ApCenterOptionDto();
+                opt.name = name;
+                opt.location = str(c.floor);
+                opt.inDialPlan = false;
+                centerOptionByLower.put(lower, opt);
+            }
+        }
+
+        // 2. Build unified entries map keyed by normalized webUrl (lowercase)
+        Map<String, ApRegistryEntryDto> byNormUrl = new LinkedHashMap<>();
+
+        // 2a. Seed from DialPlan AP URLs
+        for (Map.Entry<String, List<String>> de : dialPlanCentersByNorm.entrySet()) {
+            String normKey = de.getKey();
+            String disp = dialPlanDisplayUrlByNorm.getOrDefault(normKey, normKey);
+            String norm = normalizeWebUrl(disp);
+            ApRegistryEntryDto entry = new ApRegistryEntryDto();
+            entry.webUrl = norm;
+            entry.displayUrl = disp;
+            entry.enabled = true;
+            entry.centers.addAll(de.getValue());
+            byNormUrl.put(normKey, entry);
+        }
+
+        // 2b. Overlay explicit ap.registry entries
+        for (ApRegistryEntryDto stored : cfg.registryEntries) {
+            String normKey = normalizeWebUrl(stored.webUrl).toLowerCase(Locale.ROOT);
+            if (normKey.isEmpty()) continue;
+            ApRegistryEntryDto entry = byNormUrl.get(normKey);
+            if (entry == null) {
+                entry = new ApRegistryEntryDto();
+                entry.webUrl = normalizeWebUrl(stored.webUrl);
+                entry.displayUrl = strOr(stored.displayUrl, entry.webUrl);
+                byNormUrl.put(normKey, entry);
+            } else if (!str(stored.displayUrl).isEmpty()) {
+                entry.displayUrl = stored.displayUrl;
+            }
+            entry.apiBaseUrl = str(stored.apiBaseUrl);
+            entry.label = str(stored.label);
+            entry.enabled = stored.enabled;
+            entry.username = str(stored.username);
+            entry.hasPassword = stored.hasPassword;
+            entry.notes = str(stored.notes);
+            entry.explicitEntry = true;
+            for (String cn : stored.centers) {
+                if (entry.centers.stream().noneMatch(x -> x.equalsIgnoreCase(cn))) {
+                    entry.centers.add(cn);
+                }
+                ApCenterOptionDto opt = centerOptionByLower.get(cn.toLowerCase(Locale.ROOT));
+                if (opt != null && opt.currentApUrl.isEmpty()) {
+                    opt.currentApUrl = entry.webUrl;
+                }
+            }
+        }
+
+        // 2c. Overlay legacy ap.config overrides (preserves existing exclusions & UP004 etc.)
+        for (ApOverrideDto ov : cfg.overrides) {
+            if (ov == null) continue;
+            String cname = str(ov.customerName);
+            String ovUrl = normalizeWebUrl(ov.overrideApUrl);
+            ApRegistryEntryDto matched = null;
+            if (!ovUrl.isEmpty()) {
+                matched = byNormUrl.get(ovUrl.toLowerCase(Locale.ROOT));
+                if (matched == null) {
+                    matched = new ApRegistryEntryDto();
+                    matched.webUrl = ovUrl;
+                    matched.displayUrl = ovUrl;
+                    byNormUrl.put(ovUrl.toLowerCase(Locale.ROOT), matched);
+                }
+                if (!cname.isEmpty() && matched.centers.stream().noneMatch(x -> x.equalsIgnoreCase(cname))) {
+                    matched.centers.add(cname);
+                }
+            } else if (!cname.isEmpty()) {
+                for (ApRegistryEntryDto cand : byNormUrl.values()) {
+                    if (cand.centers.stream().anyMatch(x -> x.equalsIgnoreCase(cname))) {
+                        matched = cand;
+                        break;
+                    }
+                }
+            }
+            if (matched != null && !matched.explicitEntry) {
+                if (!ov.enabled) matched.enabled = false;
+                if (matched.username.isEmpty() && !ov.username.isEmpty()) matched.username = ov.username;
+                if (!matched.hasPassword && ov.hasPassword) matched.hasPassword = true;
+                if (matched.notes.isEmpty() && !ov.notes.isEmpty()) matched.notes = ov.notes;
+            }
+            if (!cname.isEmpty() && !ovUrl.isEmpty()) {
+                ApCenterOptionDto opt = centerOptionByLower.get(cname.toLowerCase(Locale.ROOT));
+                if (opt != null) opt.currentApUrl = ovUrl;
+            }
+        }
+
+        // 3. Finalize derived fields & counts
+        ApRegistryResponse resp = new ApRegistryResponse();
+        Set<String> mappedCenterLowers = new HashSet<>();
+        for (ApRegistryEntryDto e : byNormUrl.values()) {
+            e.resolvedApiBaseUrl = !e.apiBaseUrl.isEmpty()
+                    ? MediaHttpSupport.normalizeBaseUrl(e.apiBaseUrl)
+                    : defaultApiBaseFromWebUrl(e.webUrl);
+            e.shared = e.centers.size() >= 2;
+            e.hasCustomAuth = !e.username.isEmpty() || e.hasPassword;
+            e.hasRotatedPassword = rotatedApiBases.contains(e.resolvedApiBaseUrl.toLowerCase(Locale.ROOT));
+            if (e.shared) resp.sharedApCount++;
+            if (!e.enabled) resp.disabledApCount++;
+            for (String cn : e.centers) {
+                mappedCenterLowers.add(cn.toLowerCase(Locale.ROOT));
+                ApCenterOptionDto opt = centerOptionByLower.get(cn.toLowerCase(Locale.ROOT));
+                if (opt != null) opt.currentApUrl = e.webUrl;
+            }
+            resp.entries.add(e);
+        }
+
+        resp.entries.sort((a, b) -> {
+            if (a.shared != b.shared) return a.shared ? -1 : 1;
+            if (a.enabled != b.enabled) return a.enabled ? -1 : 1;
+            String ka = !a.centers.isEmpty() ? a.centers.get(0) : a.webUrl;
+            String kb = !b.centers.isEmpty() ? b.centers.get(0) : b.webUrl;
+            return ka.compareToIgnoreCase(kb);
+        });
+
+        resp.allCenters.addAll(centerOptionByLower.values());
+        resp.totalApCount = resp.entries.size();
+        resp.mappedCenterCount = mappedCenterLowers.size();
+        int unmapped = 0;
+        for (ApCenterOptionDto opt : resp.allCenters) {
+            if (opt.currentApUrl.isEmpty()) unmapped++;
+        }
+        resp.unmappedCenterCount = unmapped;
+        return resp;
+    }
+
+    public ApRegistryResponse saveRegistryEntry(ApRegistrySaveRequest req) {
+        if (req == null) throw new IllegalArgumentException("저장할 AP 정보가 없습니다.");
+        String rawWeb = str(req.webUrl);
+        if (rawWeb.isEmpty()) throw new IllegalArgumentException("AP Web URL을 입력하세요.");
+        if (!rawWeb.startsWith("http://") && !rawWeb.startsWith("https://")) {
+            rawWeb = "https://" + rawWeb;
+        }
+        String normWeb = normalizeWebUrl(rawWeb);
+        if (normWeb.isEmpty()) throw new IllegalArgumentException("올바른 AP Web URL 형식이 아닙니다.");
+        String origNorm = normalizeWebUrl(str(req.originalWebUrl));
+        String apiBaseOverride = MediaHttpSupport.normalizeBaseUrl(str(req.apiBaseUrl));
+
+        List<String> cleanCenters = new ArrayList<>();
+        Set<String> cleanCenterLowers = new LinkedHashSet<>();
+        if (req.centers != null) {
+            for (String cn : req.centers) {
+                String t = str(cn);
+                if (!t.isEmpty() && cleanCenterLowers.add(t.toLowerCase(Locale.ROOT))) {
+                    cleanCenters.add(t);
+                }
+            }
+        }
+
+        Map<String, String> secrets = secretService.readSecretMap(SECRETS_KEY);
+        boolean secretChanged = false;
+
+        List<ApRegistryEntryDto> stored = loadStoredRegistryEntries(secrets);
+        ApRegistryEntryDto target = null;
+        for (ApRegistryEntryDto e : stored) {
+            String ek = normalizeWebUrl(e.webUrl).toLowerCase(Locale.ROOT);
+            if ((!origNorm.isEmpty() && ek.equalsIgnoreCase(origNorm)) || ek.equalsIgnoreCase(normWeb)) {
+                target = e;
+                break;
+            }
+        }
+        boolean isNew = (target == null);
+
+        // Remove assigned centers from any other explicit AP entry so 1 center maps cleanly to 1 AP
+        for (ApRegistryEntryDto other : stored) {
+            if (other == target) continue;
+            other.centers.removeIf(c -> cleanCenterLowers.contains(c.toLowerCase(Locale.ROOT)));
+        }
+
+        if (target == null) {
+            target = new ApRegistryEntryDto();
+            stored.add(target);
+        }
+
+        // Handle per-AP encrypted password (including URL rename migration)
+        String oldKey = !origNorm.isEmpty() ? registrySecretKey(origNorm) : "";
+        String newKey = registrySecretKey(normWeb);
+        if (req.clearPassword) {
+            if (!oldKey.isEmpty() && secrets.remove(oldKey) != null) secretChanged = true;
+            if (secrets.remove(newKey) != null) secretChanged = true;
+        } else if (req.password != null && !req.password.isEmpty()) {
+            secrets.put(newKey, secretService.encryptSecret(CRYPTO_DOMAIN, req.password));
+            if (!oldKey.isEmpty() && !oldKey.equals(newKey)) secrets.remove(oldKey);
+            secretChanged = true;
+        } else if (!oldKey.isEmpty() && !oldKey.equals(newKey) && notEmpty(secrets.get(oldKey))) {
+            secrets.put(newKey, secrets.remove(oldKey));
+            secretChanged = true;
+        } else if (isNew) {
+            // Migrate any legacy override password for assigned centers if present
+            for (String cn : cleanCenters) {
+                String legKey = overrideSecretKey(cn, "");
+                if (notEmpty(secrets.get(legKey)) && !notEmpty(secrets.get(newKey))) {
+                    secrets.put(newKey, secrets.get(legKey));
+                    secretChanged = true;
+                    break;
+                }
+            }
+        }
+
+        target.webUrl = normWeb;
+        target.displayUrl = rawWeb;
+        target.apiBaseUrl = apiBaseOverride;
+        target.label = str(req.label);
+        target.enabled = req.enabled;
+        target.username = str(req.username);
+        target.notes = str(req.notes);
+        target.centers = cleanCenters;
+        target.explicitEntry = true;
+
+        // Deduplicate entries if rename collided with an existing normWeb
+        Map<String, ApRegistryEntryDto> dedup = new LinkedHashMap<>();
+        for (ApRegistryEntryDto e : stored) {
+            String k = normalizeWebUrl(e.webUrl).toLowerCase(Locale.ROOT);
+            if (!k.isEmpty()) dedup.put(k, e);
+        }
+        saveStoredRegistryEntries(new ArrayList<>(dedup.values()));
+        if (secretChanged) {
+            secretService.writeSecretMap(SECRETS_KEY, secrets);
+        }
+
+        // Prune redundant legacy ap.config overrides for these centers / URL so registry entry governs cleanly
+        pruneLegacyOverridesFor(cleanCenterLowers, origNorm, normWeb);
+
+        // Sync dialplan_centers.ap_url when enabled
+        int dpChanged = 0;
+        if (req.syncDialPlan) {
+            dpChanged = dialPlanService.syncApUrlForCenters(
+                    origNorm, normWeb, rawWeb, cleanCenters, auditService.currentUsername());
+        }
+
+        // Evict bundle cache so any API Base URL / URL update applies immediately
+        if (!origNorm.isEmpty()) bundleCache.remove(origNorm);
+        bundleCache.remove(normWeb);
+
+        auditService.recordSimple(
+                isNew ? "CREATE" : "UPDATE",
+                "AP",
+                "Registry",
+                normWeb,
+                "",
+                String.join(", ", cleanCenters),
+                String.format(Locale.ROOT, "AP %s (센터 %d개, 활성=%s, 선번장 동기화 %d행)",
+                        isNew ? "등록" : "수정", cleanCenters.size(), req.enabled ? "Y" : "N", dpChanged));
+        return getRegistry();
+    }
+
+    public ApRegistryResponse deleteRegistryEntry(ApRegistryDeleteRequest req) {
+        if (req == null || str(req.webUrl).isEmpty()) {
+            throw new IllegalArgumentException("삭제할 AP URL을 지정하세요.");
+        }
+        String normWeb = normalizeWebUrl(req.webUrl);
+        Map<String, String> secrets = secretService.readSecretMap(SECRETS_KEY);
+        List<ApRegistryEntryDto> stored = loadStoredRegistryEntries(secrets);
+
+        Set<String> affectedCenters = new HashSet<>();
+        stored.removeIf(e -> {
+            if (normalizeWebUrl(e.webUrl).equalsIgnoreCase(normWeb)) {
+                for (String c : e.centers) affectedCenters.add(c.toLowerCase(Locale.ROOT));
+                return true;
+            }
+            return false;
+        });
+        saveStoredRegistryEntries(stored);
+
+        if (secrets.remove(registrySecretKey(normWeb)) != null) {
+            secretService.writeSecretMap(SECRETS_KEY, secrets);
+        }
+        pruneLegacyOverridesFor(affectedCenters, normWeb, normWeb);
+
+        int dpCleared = 0;
+        if (req.clearDialPlanUrls) {
+            dpCleared = dialPlanService.clearApUrlMatching(normWeb, auditService.currentUsername());
+        }
+        bundleCache.remove(normWeb);
+
+        auditService.recordSimple(
+                "DELETE",
+                "AP",
+                "Registry",
+                normWeb,
+                "",
+                String.valueOf(dpCleared),
+                "AP 등록 삭제 (선번장 ap_url 해제 " + dpCleared + "행)");
+        return getRegistry();
+    }
+
+    private void pruneLegacyOverridesFor(Set<String> centerLowers, String oldNormUrl, String newNormUrl) {
+        Map<String, Object> cfgMap = secretService.readSettingMap(SETTINGS_KEY);
+        Object ovRaw = cfgMap.get("overrides");
+        if (!(ovRaw instanceof List)) return;
+        List<Object> kept = new ArrayList<>();
+        boolean changed = false;
+        for (Object item : (List<?>) ovRaw) {
+            if (!(item instanceof Map)) {
+                kept.add(item);
+                continue;
+            }
+            Map<?, ?> m = (Map<?, ?>) item;
+            String cn = str(m.get("customerName")).toLowerCase(Locale.ROOT);
+            String u = normalizeWebUrl(str(m.get("overrideApUrl")));
+            boolean hit = (!cn.isEmpty() && centerLowers.contains(cn))
+                    || (!u.isEmpty() && (u.equalsIgnoreCase(oldNormUrl) || u.equalsIgnoreCase(newNormUrl)));
+            if (hit) {
+                changed = true;
+            } else {
+                kept.add(item);
+            }
+        }
+        if (changed) {
+            cfgMap.put("overrides", kept);
+            secretService.writeSettingMap(SETTINGS_KEY, cfgMap, auditService.currentUsername());
+        }
     }
 
     // ==================== Connection Test & Metadata ====================
@@ -263,29 +723,29 @@ public class ApProvisionService {
         long startNs = System.nanoTime();
         ApTestResponse resp = new ApTestResponse();
         ApRuntimeConfig cfg = loadConfig();
-
-        String rawUrl = (req != null && !str(req.webUrl).isEmpty())
-                ? req.webUrl
-                : resolveWebUrlForCustomer(req != null ? req.customerName : "");
-        String webUrl = normalizeWebUrl(rawUrl);
+        ResolvedTarget resolved = resolveTarget(
+                cfg,
+                req != null ? req.customerName : "",
+                req != null ? req.webUrl : "",
+                req != null ? req.apiBaseUrl : "");
+        String webUrl = resolved.webUrl;
         resp.webUrl = webUrl;
 
-        ApOverrideDto ov = findOverride(cfg, req != null ? req.customerName : "", webUrl);
         String username = (req != null && !str(req.username).isEmpty())
                 ? req.username.trim()
-                : (ov != null && !ov.username.isEmpty() ? ov.username : cfg.defaultUsername);
+                : resolved.username;
         resp.username = username;
 
         if (webUrl.isEmpty()) {
             resp.ok = false;
-            resp.error = "테스트할 AP Web URL을 입력하거나 선번장에 apUrl이 등록된 센터를 선택하세요.";
+            resp.error = "테스트할 AP Web URL을 입력하거나 AP가 매핑된 센터를 선택하세요.";
             resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
             return resp;
         }
 
         String primaryPw = (req != null && req.password != null && !req.password.isEmpty())
                 ? req.password
-                : resolvePrimaryPassword(cfg, ov);
+                : resolved.primaryPassword;
         String secondaryPw = (req != null && req.secondaryPassword != null && !req.secondaryPassword.isEmpty())
                 ? req.secondaryPassword
                 : cfg.secondaryPassword;
@@ -300,7 +760,8 @@ public class ApProvisionService {
         }
 
         try {
-            AuthResult auth = authenticate(webUrl, username, primaryPw, secondaryPw, autoRot, trust, true);
+            AuthResult auth = authenticate(
+                    webUrl, resolved.apiBaseUrl, username, primaryPw, secondaryPw, autoRot, trust, true);
             resp.apiBase = auth.apiBase;
             resp.capabilities = auth.capabilities;
             resp.passwordRotated = auth.rotated;
@@ -345,39 +806,35 @@ public class ApProvisionService {
             return resp;
         }
 
-        String rawUrl = !str(overrideApUrl).isEmpty() ? overrideApUrl : resolveWebUrlForCustomer(resp.customerName);
-        String webUrl = normalizeWebUrl(rawUrl);
-        ApOverrideDto ov = findOverride(cfg, resp.customerName, webUrl);
-        if (ov != null && !ov.enabled) {
+        ResolvedTarget resolved = resolveTarget(cfg, resp.customerName, overrideApUrl, "");
+        resp.webUrl = resolved.webUrl;
+        if (!resolved.enabled) {
             resp.supported = false;
-            resp.webUrl = !ov.overrideApUrl.isEmpty() ? ov.overrideApUrl : webUrl;
-            resp.skipReason = !ov.notes.isEmpty() ? ov.notes : "센터별 AP 연동 제외 대상입니다.";
+            resp.skipReason = !resolved.skipReason.isEmpty() ? resolved.skipReason : "AP 연동 제외 대상입니다.";
             resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
             return resp;
         }
-        if (ov != null && !ov.overrideApUrl.isEmpty()) {
-            webUrl = ov.overrideApUrl;
-        }
-        resp.webUrl = webUrl;
+        String webUrl = resolved.webUrl;
 
         if (webUrl.isEmpty()) {
             resp.supported = false;
-            resp.skipReason = "선번장에 등록된 AP URL이 없습니다.";
+            resp.skipReason = "등록된 AP URL이 없습니다.";
             resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
             return resp;
         }
 
-        String user = (ov != null && !ov.username.isEmpty()) ? ov.username : cfg.defaultUsername;
-        String pw = resolvePrimaryPassword(cfg, ov);
+        String user = resolved.username;
+        String pw = resolved.primaryPassword;
         if (user.isEmpty() || pw.isEmpty()) {
             resp.supported = false;
-            resp.skipReason = "인프라 설정 > AP 연동 계정이 설정되지 않았습니다.";
+            resp.skipReason = "포탈 관리 > 업무 AP 관리에서 공통 계정이 설정되지 않았습니다.";
             resp.elapsedSeconds = round2((System.nanoTime() - startNs) / 1_000_000_000.0);
             return resp;
         }
 
         try {
-            AuthResult auth = authenticate(webUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
+            AuthResult auth = authenticate(
+                    webUrl, resolved.apiBaseUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
             resp.apiBase = auth.apiBase;
             resp.authUsername = auth.username;
             resp.passwordRotated = auth.rotated;
@@ -492,12 +949,11 @@ public class ApProvisionService {
         }
         resp.customerName = str(req.customerName);
         ApRuntimeConfig cfg = loadConfig();
-        String webUrl = resolveTargetWebUrl(cfg, resp.customerName, req.overrideApUrl);
-        ApOverrideDto ov = findOverride(cfg, resp.customerName, webUrl);
-        String user = (ov != null && !ov.username.isEmpty()) ? ov.username : cfg.defaultUsername;
-        String pw = resolvePrimaryPassword(cfg, ov);
+        ResolvedTarget resolved = requireEnabledTarget(cfg, resp.customerName, req.overrideApUrl);
 
-        AuthResult auth = authenticate(webUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
+        AuthResult auth = authenticate(
+                resolved.webUrl, resolved.apiBaseUrl, resolved.username, resolved.primaryPassword,
+                cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
         resp.apiBase = auth.apiBase;
         SessionClient api = new SessionClient(auth.apiBase, cfg.trustSelfSigned);
         Map<String, String> hdr = bearerHeader(auth.token);
@@ -639,12 +1095,11 @@ public class ApProvisionService {
             return resp;
         }
         ApRuntimeConfig cfg = loadConfig();
-        String webUrl = resolveTargetWebUrl(cfg, str(req.customerName), str(req.overrideApUrl));
-        ApOverrideDto ov = findOverride(cfg, str(req.customerName), webUrl);
-        String user = (ov != null && !ov.username.isEmpty()) ? ov.username : cfg.defaultUsername;
-        String pw = resolvePrimaryPassword(cfg, ov);
+        ResolvedTarget resolved = requireEnabledTarget(cfg, str(req.customerName), str(req.overrideApUrl));
 
-        AuthResult auth = authenticate(webUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
+        AuthResult auth = authenticate(
+                resolved.webUrl, resolved.apiBaseUrl, resolved.username, resolved.primaryPassword,
+                cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
         SessionClient api = new SessionClient(auth.apiBase, cfg.trustSelfSigned);
         Map<String, String> hdr = bearerHeader(auth.token);
 
@@ -711,12 +1166,11 @@ public class ApProvisionService {
         }
         resp.customerName = str(req.customerName);
         ApRuntimeConfig cfg = loadConfig();
-        String webUrl = resolveTargetWebUrl(cfg, resp.customerName, "");
-        ApOverrideDto ov = findOverride(cfg, resp.customerName, webUrl);
-        String user = (ov != null && !ov.username.isEmpty()) ? ov.username : cfg.defaultUsername;
-        String pw = resolvePrimaryPassword(cfg, ov);
+        ResolvedTarget resolved = requireEnabledTarget(cfg, resp.customerName, "");
 
-        AuthResult auth = authenticate(webUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
+        AuthResult auth = authenticate(
+                resolved.webUrl, resolved.apiBaseUrl, resolved.username, resolved.primaryPassword,
+                cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
         resp.apiBase = auth.apiBase;
         SessionClient api = new SessionClient(auth.apiBase, cfg.trustSelfSigned);
         Map<String, String> hdr = bearerHeader(auth.token);
@@ -853,12 +1307,11 @@ public class ApProvisionService {
             throw new IllegalArgumentException("비밀번호를 초기화할 사용자 ID가 필요합니다.");
         }
         ApRuntimeConfig cfg = loadConfig();
-        String webUrl = resolveTargetWebUrl(cfg, str(req.customerName), "");
-        ApOverrideDto ov = findOverride(cfg, str(req.customerName), webUrl);
-        String user = (ov != null && !ov.username.isEmpty()) ? ov.username : cfg.defaultUsername;
-        String pw = resolvePrimaryPassword(cfg, ov);
+        ResolvedTarget resolved = requireEnabledTarget(cfg, str(req.customerName), "");
 
-        AuthResult auth = authenticate(webUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
+        AuthResult auth = authenticate(
+                resolved.webUrl, resolved.apiBaseUrl, resolved.username, resolved.primaryPassword,
+                cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
         SessionClient api = new SessionClient(auth.apiBase, cfg.trustSelfSigned);
         HttpResult pr = api.patchJson("/api/agents/" + encodeSegment(str(req.agentId)) + "/reset-password",
                 new LinkedHashMap<>(), bearerHeader(auth.token));
@@ -966,6 +1419,7 @@ public class ApProvisionService {
 
     private AuthResult authenticate(
             String webUrl,
+            String explicitApiBaseUrl,
             String username,
             String primaryPw,
             String secondaryPw,
@@ -974,7 +1428,9 @@ public class ApProvisionService {
             boolean forceRefreshBundle) {
 
         CachedBundleMeta meta = resolveBundleMetadata(webUrl, trustSelfSigned, forceRefreshBundle);
-        String apiBase = meta.apiBase;
+        String apiBase = !str(explicitApiBaseUrl).isEmpty()
+                ? MediaHttpSupport.normalizeBaseUrl(explicitApiBaseUrl)
+                : meta.apiBase;
         ApCapabilitiesDto cap = copyCapabilities(meta.capabilities);
         SessionClient api = new SessionClient(apiBase, trustSelfSigned);
 
@@ -1252,20 +1708,83 @@ public class ApProvisionService {
 
     // ==================== Resolution & Parsing Helpers ====================
 
-    private String resolveTargetWebUrl(ApRuntimeConfig cfg, String customerName, String explicitOverrideUrl) {
-        String raw = !str(explicitOverrideUrl).isEmpty() ? explicitOverrideUrl : resolveWebUrlForCustomer(customerName);
-        String webUrl = normalizeWebUrl(raw);
-        ApOverrideDto ov = findOverride(cfg, customerName, webUrl);
-        if (ov != null && !ov.enabled) {
-            throw new IllegalStateException(!ov.notes.isEmpty() ? ov.notes : "AP 연동이 비활성화/제외된 센터입니다.");
+    private ResolvedTarget resolveTarget(
+            ApRuntimeConfig cfg, String customerName, String explicitWebUrl, String explicitApiBaseUrl) {
+        ResolvedTarget rt = new ResolvedTarget();
+        String cn = str(customerName);
+        String explicitNorm = normalizeWebUrl(explicitWebUrl);
+        String dialPlanNorm = explicitNorm.isEmpty() ? resolveWebUrlForCustomer(cn) : "";
+
+        ApRegistryEntryDto reg = findRegistryEntry(cfg, cn, !explicitNorm.isEmpty() ? explicitNorm : dialPlanNorm);
+        ApOverrideDto ov = findOverride(cfg, cn, !explicitNorm.isEmpty() ? explicitNorm : (reg != null ? reg.webUrl : dialPlanNorm));
+
+        String webUrl = explicitNorm;
+        if (webUrl.isEmpty() && reg != null && !reg.webUrl.isEmpty()) webUrl = reg.webUrl;
+        if (webUrl.isEmpty() && ov != null && !ov.overrideApUrl.isEmpty()) webUrl = ov.overrideApUrl;
+        if (webUrl.isEmpty()) webUrl = dialPlanNorm;
+
+        // Re-check registry by final webUrl in case center matched via dialplan URL
+        if (reg == null && !webUrl.isEmpty()) {
+            reg = findRegistryEntry(cfg, "", webUrl);
         }
-        if (ov != null && !ov.overrideApUrl.isEmpty()) {
-            webUrl = ov.overrideApUrl;
+
+        rt.webUrl = webUrl;
+        rt.apiBaseUrl = !str(explicitApiBaseUrl).isEmpty()
+                ? MediaHttpSupport.normalizeBaseUrl(explicitApiBaseUrl)
+                : (reg != null ? str(reg.apiBaseUrl) : "");
+
+        if (reg != null && !reg.enabled) {
+            rt.enabled = false;
+            rt.skipReason = !reg.notes.isEmpty() ? reg.notes : "AP 연동이 비활성화/제외된 AP입니다.";
+        } else if (ov != null && !ov.enabled) {
+            rt.enabled = false;
+            rt.skipReason = !ov.notes.isEmpty() ? ov.notes : "AP 연동이 비활성화/제외된 센터입니다.";
+        } else {
+            rt.enabled = true;
         }
-        if (webUrl.isEmpty()) {
-            throw new IllegalStateException("선번장에 AP URL이 등록되어 있지 않습니다 (" + customerName + ").");
+
+        if (reg != null && !reg.username.isEmpty()) {
+            rt.username = reg.username;
+        } else if (ov != null && !ov.username.isEmpty()) {
+            rt.username = ov.username;
+        } else {
+            rt.username = cfg.defaultUsername;
         }
-        return webUrl;
+
+        rt.primaryPassword = resolvePrimaryPassword(cfg, reg, ov);
+        return rt;
+    }
+
+    private ResolvedTarget requireEnabledTarget(ApRuntimeConfig cfg, String customerName, String explicitOverrideUrl) {
+        ResolvedTarget rt = resolveTarget(cfg, customerName, explicitOverrideUrl, "");
+        if (!rt.enabled) {
+            throw new IllegalStateException(!rt.skipReason.isEmpty() ? rt.skipReason : "AP 연동이 비활성화/제외된 센터입니다.");
+        }
+        if (rt.webUrl.isEmpty()) {
+            throw new IllegalStateException("등록된 AP URL이 없습니다 (" + str(customerName) + ").");
+        }
+        return rt;
+    }
+
+    private ApRegistryEntryDto findRegistryEntry(ApRuntimeConfig cfg, String customerName, String webUrl) {
+        if (cfg == null || cfg.registryEntries == null) return null;
+        String cn = str(customerName);
+        String wu = normalizeWebUrl(webUrl);
+        if (!cn.isEmpty()) {
+            for (ApRegistryEntryDto e : cfg.registryEntries) {
+                if (e != null && e.centers != null && e.centers.stream().anyMatch(c -> cn.equalsIgnoreCase(str(c)))) {
+                    return e;
+                }
+            }
+        }
+        if (!wu.isEmpty()) {
+            for (ApRegistryEntryDto e : cfg.registryEntries) {
+                if (e != null && wu.equalsIgnoreCase(normalizeWebUrl(e.webUrl))) {
+                    return e;
+                }
+            }
+        }
+        return null;
     }
 
     public Map<String, String> resolveBrowserApUrlsByCustomer() {
@@ -1278,6 +1797,16 @@ public class ApProvisionService {
                 String overrideUrl = str(ov.overrideApUrl);
                 if (!cname.isEmpty() && !overrideUrl.isEmpty()) {
                     out.put(cname, overrideUrl);
+                }
+            }
+        }
+        if (cfg.registryEntries != null) {
+            for (ApRegistryEntryDto e : cfg.registryEntries) {
+                if (e == null || str(e.webUrl).isEmpty() || e.centers == null) continue;
+                String display = strOr(e.displayUrl, e.webUrl);
+                for (String cn : e.centers) {
+                    String k = str(cn).toLowerCase(Locale.ROOT);
+                    if (!k.isEmpty()) out.put(k, display);
                 }
             }
         }
@@ -1308,13 +1837,23 @@ public class ApProvisionService {
         return null;
     }
 
-    private String resolvePrimaryPassword(ApRuntimeConfig cfg, ApOverrideDto ov) {
+    private String resolvePrimaryPassword(ApRuntimeConfig cfg, ApRegistryEntryDto reg, ApOverrideDto ov) {
+        Map<String, String> secrets = null;
+        if (reg != null && reg.hasPassword) {
+            secrets = secretService.readSecretMap(SECRETS_KEY);
+            String decrypted = secretService.decryptSecret(CRYPTO_DOMAIN, secrets.get(registrySecretKey(reg.webUrl)));
+            if (!decrypted.isEmpty()) return decrypted;
+        }
         if (ov != null && ov.hasPassword) {
-            Map<String, String> secrets = secretService.readSecretMap(SECRETS_KEY);
+            if (secrets == null) secrets = secretService.readSecretMap(SECRETS_KEY);
             String decrypted = secretService.decryptSecret(CRYPTO_DOMAIN, secrets.get(overrideSecretKey(ov.customerName, ov.overrideApUrl)));
             if (!decrypted.isEmpty()) return decrypted;
         }
         return cfg.defaultPassword;
+    }
+
+    private static String registrySecretKey(String normalizedWebUrl) {
+        return "apPw::" + normalizeWebUrl(normalizedWebUrl).toLowerCase(Locale.ROOT);
     }
 
     private static String overrideSecretKey(String customerName, String overrideUrl) {
@@ -1603,31 +2142,29 @@ public class ApProvisionService {
         public List<ApAgentHistoryRecord> agents = new ArrayList<>();
     }
 
+    public List<ApSyncTarget> listUniqueApSyncTargets() {
+        ApRegistryResponse reg = getRegistry();
+        List<ApSyncTarget> out = new ArrayList<>();
+        for (ApRegistryEntryDto e : reg.entries) {
+            if (e == null || str(e.webUrl).isEmpty() || e.centers == null || e.centers.isEmpty()) continue;
+            ApSyncTarget t = new ApSyncTarget();
+            t.webUrl = e.webUrl;
+            t.primaryCustomer = e.centers.get(0);
+            t.centers.addAll(e.centers);
+            out.add(t);
+        }
+        return out;
+    }
+
     public List<String> listCustomersWithApUrl() {
-        Map<String, String> byKey = resolveBrowserApUrlsByCustomer();
+        ApRegistryResponse reg = getRegistry();
         List<String> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        com.gcti.portal.dto.DialPlanDtos.DialPlanDatabaseDto db = dialPlanService.loadDatabase();
-        if (db != null && db.centers != null) {
-            for (com.gcti.portal.dto.DialPlanDtos.DialPlanCenterDto c : db.centers) {
-                if (c == null || "closed".equalsIgnoreCase(c.status)) continue;
-                String name = !str(c.cmCustomerName).isEmpty() ? str(c.cmCustomerName) : str(c.project);
-                if (name.isEmpty()) continue;
-                String k = name.toLowerCase(Locale.ROOT);
-                String url = !str(c.apUrl).isEmpty() ? str(c.apUrl) : str(byKey.get(k));
-                if (!url.isEmpty() && seen.add(k)) {
-                    out.add(name);
-                }
-            }
-        }
-        ApRuntimeConfig cfg = loadConfig();
-        if (cfg.overrides != null) {
-            for (ApOverrideDto ov : cfg.overrides) {
-                if (ov == null || !ov.enabled) continue;
-                String name = str(ov.customerName);
-                String url = str(ov.overrideApUrl);
-                if (!name.isEmpty() && !url.isEmpty() && seen.add(name.toLowerCase(Locale.ROOT))) {
-                    out.add(name);
+        for (ApRegistryEntryDto e : reg.entries) {
+            if (e == null || !e.enabled || e.centers == null) continue;
+            for (String cn : e.centers) {
+                if (!str(cn).isEmpty() && seen.add(cn.toLowerCase(Locale.ROOT))) {
+                    out.add(cn);
                 }
             }
         }
@@ -1643,26 +2180,21 @@ public class ApProvisionService {
             res.skipReason = "AP 연동 비활성";
             return res;
         }
-        String rawUrl = resolveWebUrlForCustomer(res.customerName);
-        String webUrl = normalizeWebUrl(rawUrl);
-        ApOverrideDto ov = findOverride(cfg, res.customerName, webUrl);
-        if (ov != null && !ov.enabled) {
+        ResolvedTarget resolved = resolveTarget(cfg, res.customerName, "", "");
+        res.webUrl = resolved.webUrl;
+        if (!resolved.enabled) {
             res.skipped = true;
-            res.skipReason = !ov.notes.isEmpty() ? ov.notes : "AP 연동 제외 센터";
+            res.skipReason = !resolved.skipReason.isEmpty() ? resolved.skipReason : "AP 연동 제외 센터";
             return res;
         }
-        if (ov != null && !ov.overrideApUrl.isEmpty()) {
-            webUrl = ov.overrideApUrl;
-        }
-        res.webUrl = webUrl;
-        if (webUrl.isEmpty()) {
+        if (resolved.webUrl.isEmpty()) {
             res.skipped = true;
             res.skipReason = "AP URL 미등록";
             return res;
         }
 
-        String user = (ov != null && !ov.username.isEmpty()) ? ov.username : cfg.defaultUsername;
-        String pw = resolvePrimaryPassword(cfg, ov);
+        String user = resolved.username;
+        String pw = resolved.primaryPassword;
         if (user.isEmpty() || pw.isEmpty()) {
             res.skipped = true;
             res.skipReason = "AP 계정 미설정";
@@ -1670,7 +2202,8 @@ public class ApProvisionService {
         }
 
         try {
-            AuthResult auth = authenticate(webUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
+            AuthResult auth = authenticate(
+                    resolved.webUrl, resolved.apiBaseUrl, user, pw, cfg.secondaryPassword, cfg.autoRotatePassword, cfg.trustSelfSigned, false);
             if (auth.capabilities.twoFaEnabled) {
                 res.skipped = true;
                 res.skipReason = "2FA(OTP) 활성 AP";

@@ -1015,6 +1015,88 @@ public class DialPlanService {
         return "";
     }
 
+    @Transactional
+    public int syncApUrlForCenters(
+            String oldNormalizedWebUrl,
+            String newNormalizedWebUrl,
+            String displayUrl,
+            List<String> targetCenters,
+            String operator) {
+        String oldNorm = normalizeApUrlKey(oldNormalizedWebUrl);
+        String newNorm = normalizeApUrlKey(newNormalizedWebUrl);
+        String storeUrl = safe(displayUrl).isEmpty() ? safe(newNormalizedWebUrl) : safe(displayUrl);
+        String op = safe(operator).isEmpty() ? auditService.currentUsername() : safe(operator);
+
+        Set<String> targetLower = new HashSet<>();
+        if (targetCenters != null) {
+            for (String cn : targetCenters) {
+                String t = safe(cn);
+                if (!t.isEmpty()) targetLower.add(t.toLowerCase(Locale.ROOT));
+            }
+        }
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, status, cm_customer_name, project, ap_url FROM dialplan_centers");
+        int changed = 0;
+        for (Map<String, Object> row : rows) {
+            String status = normalizeStatus(row.get("status") != null ? String.valueOf(row.get("status")) : "");
+            if ("closed".equals(status)) continue;
+            long id = ((Number) row.get("id")).longValue();
+            String cm = safe(row.get("cm_customer_name") != null ? String.valueOf(row.get("cm_customer_name")) : "");
+            String proj = safe(row.get("project") != null ? String.valueOf(row.get("project")) : "");
+            String curAp = safe(row.get("ap_url") != null ? String.valueOf(row.get("ap_url")) : "");
+            String curNorm = normalizeApUrlKey(curAp);
+
+            boolean matchedTarget = (!cm.isEmpty() && targetLower.contains(cm.toLowerCase(Locale.ROOT)))
+                    || (!proj.isEmpty() && targetLower.contains(proj.toLowerCase(Locale.ROOT)));
+
+            if (matchedTarget) {
+                if (!storeUrl.equals(curAp)) {
+                    jdbc.update(
+                            "UPDATE dialplan_centers SET ap_url = ?, updated_by = ?, updated_at = NOW() WHERE id = ?",
+                            storeUrl, op, id);
+                    changed++;
+                }
+            } else if (!curNorm.isEmpty() && (curNorm.equals(oldNorm) || curNorm.equals(newNorm))) {
+                jdbc.update(
+                        "UPDATE dialplan_centers SET ap_url = '', updated_by = ?, updated_at = NOW() WHERE id = ?",
+                        op, id);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    @Transactional
+    public int clearApUrlMatching(String normalizedWebUrl, String operator) {
+        String targetNorm = normalizeApUrlKey(normalizedWebUrl);
+        if (targetNorm.isEmpty()) return 0;
+        String op = safe(operator).isEmpty() ? auditService.currentUsername() : safe(operator);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, ap_url FROM dialplan_centers WHERE COALESCE(ap_url, '') <> ''");
+        int changed = 0;
+        for (Map<String, Object> row : rows) {
+            long id = ((Number) row.get("id")).longValue();
+            String curAp = safe(row.get("ap_url") != null ? String.valueOf(row.get("ap_url")) : "");
+            if (targetNorm.equals(normalizeApUrlKey(curAp))) {
+                jdbc.update(
+                        "UPDATE dialplan_centers SET ap_url = '', updated_by = ?, updated_at = NOW() WHERE id = ?",
+                        op, id);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static String normalizeApUrlKey(String raw) {
+        String s = MediaHttpSupport.normalizeBaseUrl(raw);
+        if (s.isEmpty()) return "";
+        if (s.toLowerCase(Locale.ROOT).endsWith("/login")) {
+            s = s.substring(0, s.length() - 6);
+        }
+        return MediaHttpSupport.normalizeBaseUrl(s).toLowerCase(Locale.ROOT);
+    }
+
     private static DialPlanCenterDto findMatchingCenter(List<DialPlanCenterDto> centers, String cname) {
         for (DialPlanCenterDto c : centers) {
             if (cname.equalsIgnoreCase(safe(c.cmCustomerName)) || cname.equalsIgnoreCase(safe(c.project))) return c;

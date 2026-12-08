@@ -616,7 +616,14 @@ public class UnusedResourceService {
                 if ("CENTER_AP".equals(mode) && !targetCustomer.isEmpty()) {
                     targetCenters = Collections.singletonList(targetCustomer);
                 } else {
-                    targetCenters = apService.listCustomersWithApUrl();
+                    // Deduplicate by AP server URL so shared APs (2+ centers) are fetched once without password-rotation races
+                    List<ApProvisionService.ApSyncTarget> uniqueTargets = apService.listUniqueApSyncTargets();
+                    targetCenters = new ArrayList<>();
+                    for (ApProvisionService.ApSyncTarget t : uniqueTargets) {
+                        if (!str(t.primaryCustomer).isEmpty()) {
+                            targetCenters.add(t.primaryCustomer);
+                        }
+                    }
                 }
 
                 LocalDate today = LocalDate.now(KST);
@@ -689,7 +696,10 @@ public class UnusedResourceService {
                                 if (cp != null) srcs.add("CONFIG");
                                 if (recHit != null) srcs.add("RECSEE");
 
-                                String custName = !r.customerName.isEmpty() ? r.customerName : (cp != null ? cp.customer : "");
+                                // Prefer matched Genesys Config center so agents on a shared AP map to their own center
+                                String custName = (cp != null && !str(cp.customer).isEmpty())
+                                        ? str(cp.customer)
+                                        : (!r.customerName.isEmpty() ? r.customerName : "");
                                 upsertActivityRow(
                                         "AGENT",
                                         custName,

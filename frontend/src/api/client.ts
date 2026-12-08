@@ -6,6 +6,8 @@ import {
   ApBatchResultItem,
   ApContextResponse,
   ApCtiDto,
+  ApRegistryResponse,
+  ApRegistrySaveRequest,
   ApTestResponse,
   AuditLogPageResponse,
   BatchActionResponse,
@@ -837,9 +839,21 @@ export const api = {
     }),
 
   // LBUcess Omni AP
+  getApRegistry: () => requestJson<ApRegistryResponse>('/api/ap/registry'),
+  saveApRegistry: (payload: ApRegistrySaveRequest) =>
+    requestJson<ApRegistryResponse>('/api/ap/registry/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteApRegistry: (webUrl: string, clearDialPlanUrls = true) =>
+    requestJson<ApRegistryResponse>('/api/ap/registry/delete', {
+      method: 'POST',
+      body: JSON.stringify({ webUrl, clearDialPlanUrls }),
+    }),
   testApConnection: (payload: {
     customerName?: string;
     webUrl?: string;
+    apiBaseUrl?: string;
     username?: string;
     password?: string;
     secondaryPassword?: string;

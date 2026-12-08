@@ -23,11 +23,65 @@ public class ApDtos {
     public static class ApTestRequest {
         public String customerName;
         public String webUrl;
+        public String apiBaseUrl;
         public String username;
         public String password;
         public String secondaryPassword;
         public Boolean autoRotatePassword;
         public Boolean trustSelfSigned;
+    }
+
+    public static class ApRegistryEntryDto {
+        public String webUrl = "";
+        public String displayUrl = "";
+        public String apiBaseUrl = "";
+        public String resolvedApiBaseUrl = "";
+        public String label = "";
+        public boolean enabled = true;
+        public String username = "";
+        public boolean hasPassword = false;
+        public String notes = "";
+        public List<String> centers = new ArrayList<>();
+        public boolean shared = false;
+        public boolean hasCustomAuth = false;
+        public boolean hasRotatedPassword = false;
+        public boolean explicitEntry = false;
+    }
+
+    public static class ApCenterOptionDto {
+        public String name = "";
+        public String location = "";
+        public boolean inDialPlan = false;
+        public String currentApUrl = "";
+    }
+
+    public static class ApRegistryResponse {
+        public List<ApRegistryEntryDto> entries = new ArrayList<>();
+        public List<ApCenterOptionDto> allCenters = new ArrayList<>();
+        public int totalApCount;
+        public int sharedApCount;
+        public int mappedCenterCount;
+        public int unmappedCenterCount;
+        public int disabledApCount;
+    }
+
+    public static class ApRegistrySaveRequest {
+        public String originalWebUrl = "";
+        public String webUrl = "";
+        public String apiBaseUrl = "";
+        public String label = "";
+        public boolean enabled = true;
+        public String username = "";
+        public String password = "";
+        public boolean clearPassword = false;
+        public String notes = "";
+        public List<String> centers = new ArrayList<>();
+        public boolean syncDialPlan = true;
+    }
+
+    public static class ApRegistryDeleteRequest {
+        public String webUrl = "";
+        public boolean clearDialPlanUrls = true;
     }
 
     public static class ApCapabilitiesDto {

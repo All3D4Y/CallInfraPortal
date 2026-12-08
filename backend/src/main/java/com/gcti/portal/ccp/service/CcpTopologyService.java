@@ -16,6 +16,7 @@ import com.gcti.portal.dto.DialPlanDtos.DialPlanLineDto;
 import com.gcti.portal.psdk.CmCatalogSnapshotLoader;
 import com.gcti.portal.psdk.CmCatalogSnapshotLoader.LoadedCatalog;
 import com.gcti.portal.psdk.CustomerCatalogService;
+import com.gcti.portal.service.ApProvisionService;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.DialPlanService;
 import java.util.ArrayList;
@@ -69,6 +70,7 @@ public class CcpTopologyService {
     private final CmCatalogSnapshotLoader catalogLoader;
     private final CustomerCatalogService customerCatalog;
     private final DialPlanService dialPlanService;
+    private final ApProvisionService apProvisionService;
     private final JdbcTemplate jdbc;
     private final AuditService auditService;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -79,14 +81,27 @@ public class CcpTopologyService {
             CmCatalogSnapshotLoader catalogLoader,
             CustomerCatalogService customerCatalog,
             DialPlanService dialPlanService,
+            ApProvisionService apProvisionService,
             JdbcTemplate jdbc,
             AuditService auditService) {
         this.props = props;
         this.catalogLoader = catalogLoader;
         this.customerCatalog = customerCatalog;
         this.dialPlanService = dialPlanService;
+        this.apProvisionService = apProvisionService;
         this.jdbc = jdbc;
         this.auditService = auditService;
+    }
+
+    public void syncApUrlsInSnapshot() {
+        TopologySnapshot snap = currentSnapshot.get();
+        if (snap == null || snap.orderedCenters == null) return;
+        Map<String, String> apByKey = apProvisionService.resolveBrowserApUrlsByCustomer();
+        for (CenterTopology ct : snap.orderedCenters) {
+            if (ct == null || ct.mapping == null || isBlank(ct.mapping.customerName)) continue;
+            String key = ct.mapping.customerName.trim().toLowerCase(Locale.ROOT);
+            ct.mapping.apUrl = apByKey.getOrDefault(key, "");
+        }
     }
 
     public TopologySnapshot getSnapshot() {
@@ -225,6 +240,7 @@ public class CcpTopologyService {
         }
         allCustNames.addAll(overrides.keySet());
 
+        Map<String, String> resolvedApByKey = apProvisionService.resolveBrowserApUrlsByCustomer();
         for (String cname : allCustNames) {
             CcpMappingOverrideDto ov = overrides.get(cname);
             if (ov != null && Boolean.TRUE.equals(ov.excluded)) continue;
@@ -236,7 +252,8 @@ public class CcpTopologyService {
             CenterTopology ct = new CenterTopology();
             ct.mapping.customerName = cname;
             ct.mapping.location = dp != null ? safe(dp.location) : "";
-            ct.mapping.apUrl = dp != null ? safe(dp.apUrl) : "";
+            String resolvedAp = resolvedApByKey.getOrDefault(cname.toLowerCase(Locale.ROOT), "");
+            ct.mapping.apUrl = !isBlank(resolvedAp) ? resolvedAp : (dp != null ? safe(dp.apUrl) : "");
             ct.mapping.overridden = (ov != null);
 
             // 1) AgentGroups & Agent Identities

@@ -36,9 +36,10 @@ type InfraModalType = 'genesys' | 'statserver' | 'topology' | 'oxe' | 'recsee' |
 
 interface AdminInfraProps {
   onBack?: () => void;
+  onOpenApAdmin?: () => void;
 }
 
-export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack }) => {
+export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack, onOpenApAdmin }) => {
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -1017,11 +1018,12 @@ export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack }) => {
             role="button"
             tabIndex={0}
             className="infra-entity-card"
-            onClick={() => setActiveModal('ap')}
+            onClick={() => (onOpenApAdmin ? onOpenApAdmin() : setActiveModal('ap'))}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                setActiveModal('ap');
+                if (onOpenApAdmin) onOpenApAdmin();
+                else setActiveModal('ap');
               }
             }}
           >
@@ -1031,7 +1033,7 @@ export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack }) => {
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="infra-card-title">업무 AP · LBUcess Omni</div>
-                <div className="infra-card-sub mono">선번장 apUrl 자동 매핑</div>
+                <div className="infra-card-sub mono">AP 등록 · 다중 센터 매핑 · 공통 인증</div>
               </div>
               <span className={`pill ${apEnabled && apDefaultUsername && (hasApDefaultPw || apDefaultPassword) ? 'ok' : 'warn'}`}>
                 <span className="dot" />
@@ -1050,7 +1052,7 @@ export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack }) => {
               <div className="infra-spec-row">
                 <span className="k">예외/회전 현황</span>
                 <span className="v mono">
-                  예외 센터 {apOverrides.length}건 · 캐시 비번 {apRotatedCount}개 AP
+                  예외 {apOverrides.length}건 · 캐시 비번 {apRotatedCount}개 AP
                 </span>
               </div>
             </div>
@@ -1058,7 +1060,7 @@ export const AdminInfraPage: React.FC<AdminInfraProps> = ({ onBack }) => {
             <div className="infra-card-foot">
               <span>{apEnabled ? '연동 활성' : '비활성'}</span>
               <span className="infra-card-action is-ok">
-                설정 · 연결 테스트 <ChevronRight size={13} />
+                AP 등록 · 관리 열기 <ChevronRight size={13} />
               </span>
             </div>
           </div>

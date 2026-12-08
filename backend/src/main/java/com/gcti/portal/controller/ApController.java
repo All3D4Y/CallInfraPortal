@@ -1,5 +1,6 @@
 package com.gcti.portal.controller;
 
+import com.gcti.portal.ccp.service.CcpTopologyService;
 import com.gcti.portal.dto.ApDtos.ApAgentDto;
 import com.gcti.portal.dto.ApDtos.ApBatchCreateRequest;
 import com.gcti.portal.dto.ApDtos.ApBatchCreateResponse;
@@ -8,6 +9,9 @@ import com.gcti.portal.dto.ApDtos.ApBatchDeleteResponse;
 import com.gcti.portal.dto.ApDtos.ApBatchResultItem;
 import com.gcti.portal.dto.ApDtos.ApBatchUpdateRequest;
 import com.gcti.portal.dto.ApDtos.ApContextResponse;
+import com.gcti.portal.dto.ApDtos.ApRegistryDeleteRequest;
+import com.gcti.portal.dto.ApDtos.ApRegistryResponse;
+import com.gcti.portal.dto.ApDtos.ApRegistrySaveRequest;
 import com.gcti.portal.dto.ApDtos.ApResetPasswordRequest;
 import com.gcti.portal.dto.ApDtos.ApTestRequest;
 import com.gcti.portal.dto.ApDtos.ApTestResponse;
@@ -31,11 +35,35 @@ import org.springframework.web.bind.annotation.RestController;
 public class ApController {
 
     private final ApProvisionService apService;
+    private final CcpTopologyService ccpTopologyService;
     private final RbacAndPrefsService rbac;
 
-    public ApController(ApProvisionService apService, RbacAndPrefsService rbac) {
+    public ApController(ApProvisionService apService, CcpTopologyService ccpTopologyService, RbacAndPrefsService rbac) {
         this.apService = apService;
+        this.ccpTopologyService = ccpTopologyService;
         this.rbac = rbac;
+    }
+
+    @GetMapping("/registry")
+    public ApRegistryResponse getRegistry() {
+        rbac.requirePermission("admin.infra");
+        return apService.getRegistry();
+    }
+
+    @PostMapping("/registry/save")
+    public ApRegistryResponse saveRegistry(@RequestBody ApRegistrySaveRequest req) {
+        rbac.requirePermission("admin.infra");
+        ApRegistryResponse resp = apService.saveRegistryEntry(req);
+        ccpTopologyService.syncApUrlsInSnapshot();
+        return resp;
+    }
+
+    @PostMapping("/registry/delete")
+    public ApRegistryResponse deleteRegistry(@RequestBody ApRegistryDeleteRequest req) {
+        rbac.requirePermission("admin.infra");
+        ApRegistryResponse resp = apService.deleteRegistryEntry(req);
+        ccpTopologyService.syncApUrlsInSnapshot();
+        return resp;
     }
 
     @PostMapping("/test")
