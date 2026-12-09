@@ -599,7 +599,12 @@ export const PortalShell: React.FC = () => {
 
           {visitedTabs.ccp && hasPerm('ccp') && (
             <div style={{ display: activeTab === 'ccp' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-              <CcpPage prefs={prefs} onSavePrefs={handleSavePrefs} entryNonce={ccpEntryNonce} />
+              <CcpPage
+                prefs={prefs}
+                onSavePrefs={handleSavePrefs}
+                entryNonce={ccpEntryNonce}
+                isVisible={activeTab === 'ccp'}
+              />
             </div>
           )}
 

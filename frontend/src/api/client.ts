@@ -66,6 +66,9 @@ import {
   RecseeDbTestResponse,
   RecseeOverlapResponse,
   RecseeOverviewResponse,
+  SessionKeepaliveResponse,
+  SessionPolicyDto,
+  SessionPolicyUpdateRequest,
   SnapshotCaptureResponse,
   SnapshotDiffResponse,
   SnapshotMetaDto,
@@ -199,7 +202,24 @@ export const api = {
       true
     ),
   me: () => requestJson<UserInfo>('/api/auth/me'),
-  logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }, true),
+  getSessionPolicy: () => requestJson<SessionPolicyDto>('/api/auth/session-policy'),
+  getAdminSessionPolicy: () => requestJson<SessionPolicyDto>('/api/admin/session-policy'),
+  updateAdminSessionPolicy: (payload: SessionPolicyUpdateRequest) =>
+    requestJson<SessionPolicyDto>('/api/admin/session-policy', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  keepaliveSession: () =>
+    requestJson<SessionKeepaliveResponse>('/api/auth/keepalive', { method: 'POST' }),
+  logout: (reason?: string, idleMinutes?: number) =>
+    requestJson<{ ok: boolean }>(
+      '/api/auth/logout',
+      {
+        method: 'POST',
+        ...(reason ? { body: JSON.stringify({ reason, idleMinutes }) } : {}),
+      },
+      true
+    ),
   changePassword: (currentPassword: string, newPassword: string) =>
     requestJson<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',

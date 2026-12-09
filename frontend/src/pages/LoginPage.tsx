@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Lock, Moon, Sun, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, KeyRound, Lock, Moon, Sun, User, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { TelOpsMark } from '../components/TelOpsMark';
 import { useToast } from '../components/Toast';
 
 export const LoginPage: React.FC = () => {
-  const { checkUsername, login, pendingPasswordSetup, completePasswordSetup, cancelPasswordSetup } = useAuth();
+  const {
+    checkUsername,
+    login,
+    pendingPasswordSetup,
+    completePasswordSetup,
+    cancelPasswordSetup,
+    logoutNotice,
+    clearLogoutNotice,
+  } = useAuth();
   const { isDark, toggleLightDark } = useTheme();
   const { notify } = useToast();
   const [username, setUsername] = useState(() => localStorage.getItem('last_portal_username') || '');
@@ -126,6 +134,37 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {logoutNotice && (
+          <div
+            className="prov-warn-banner"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginTop: 12,
+              marginBottom: 4,
+              padding: '9px 11px',
+              borderRadius: 9,
+              fontSize: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+              <Clock size={14} style={{ flexShrink: 0 }} />
+              <span style={{ lineHeight: 1.4 }}>{logoutNotice}</span>
+            </div>
+            <button
+              type="button"
+              className="btn xs"
+              onClick={clearLogoutNotice}
+              aria-label="알림 닫기"
+              style={{ flexShrink: 0, padding: '2px 5px' }}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        )}
 
         {pendingPasswordSetup ? (
           /* Step 3: Initial / Reset Password Setup */

@@ -48,11 +48,34 @@ export interface CheckUsernameResponse {
   setupToken?: string | null;
 }
 
+export interface SessionPolicyDto {
+  autoLogoutEnabled: boolean;
+  idleTimeoutMinutes: number;
+  warningSeconds: number;
+  ccpExempt: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface SessionPolicyUpdateRequest {
+  autoLogoutEnabled?: boolean;
+  idleTimeoutMinutes?: number;
+  warningSeconds?: number;
+}
+
+export interface SessionKeepaliveResponse {
+  token: string;
+  tokenExpiresAt: number;
+  policy: SessionPolicyDto;
+}
+
 export interface LoginResponse {
   token?: string | null;
+  tokenExpiresAt?: number | null;
   requirePasswordSetup?: boolean;
   setupToken?: string | null;
   user: UserInfo;
+  sessionPolicy?: SessionPolicyDto | null;
 }
 
 export interface StatServerHealthDto {

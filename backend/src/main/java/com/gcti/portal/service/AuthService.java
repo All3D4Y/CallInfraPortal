@@ -9,6 +9,8 @@ import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
 import com.gcti.portal.dto.AuthDtos.LoginResponse;
+import com.gcti.portal.dto.AuthDtos.SessionKeepaliveResponse;
+import com.gcti.portal.dto.AuthDtos.SessionPolicyDto;
 import com.gcti.portal.dto.AuthDtos.UpdateUserRequest;
 import com.gcti.portal.dto.AuthDtos.UserInfoDto;
 import com.gcti.portal.service.RbacAndPrefsService.ResolvedAffiliation;
@@ -45,6 +47,7 @@ public class AuthService {
     private final JwtTokenProvider jwtProvider;
     private final AuditService auditService;
     private final RbacAndPrefsService rbacService;
+    private final SessionSecurityService sessionSecurityService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public static class UserScope {
@@ -80,12 +83,14 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtProvider,
             AuditService auditService,
-            RbacAndPrefsService rbacService) {
+            RbacAndPrefsService rbacService,
+            SessionSecurityService sessionSecurityService) {
         this.jdbc = jdbc;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
         this.auditService = auditService;
         this.rbacService = rbacService;
+        this.sessionSecurityService = sessionSecurityService;
     }
 
     @Scheduled(fixedDelay = 300_000)
@@ -207,12 +212,16 @@ public class AuthService {
         user.failedLoginAttempts = 0;
         user.lastLoginAt = new Timestamp(System.currentTimeMillis());
 
-        String token = jwtProvider.generateToken(user.username, user.role, user.displayName);
+        long ttlMs = sessionSecurityService.effectiveAccessTokenTtlMs();
+        long expiresAt = System.currentTimeMillis() + ttlMs;
+        String token = jwtProvider.generateToken(user.username, user.role, user.displayName, ttlMs);
         auditService.recordWithOperator(user.username, "LOGIN", "Auth", "User", user.username, "", "", "로그인 성공 (" + user.role + ")", null);
 
         LoginResponse resp = new LoginResponse();
         resp.token = token;
+        resp.tokenExpiresAt = expiresAt;
         resp.user = toDto(user);
+        resp.sessionPolicy = sessionSecurityService.getPolicy();
         return resp;
     }
 
@@ -254,9 +263,39 @@ public class AuthService {
         auditService.recordWithOperator(user.username, "UPDATE", "Auth", "User", user.username, "", "", "최초 로그인 비밀번호 설정 완료", null);
         auditService.recordWithOperator(user.username, "LOGIN", "Auth", "User", user.username, "", "", "로그인 성공 (" + user.role + ")", null);
 
+        long ttlMs = sessionSecurityService.effectiveAccessTokenTtlMs();
+        long expiresAt = System.currentTimeMillis() + ttlMs;
         LoginResponse resp = new LoginResponse();
-        resp.token = jwtProvider.generateToken(user.username, user.role, user.displayName);
+        resp.token = jwtProvider.generateToken(user.username, user.role, user.displayName, ttlMs);
+        resp.tokenExpiresAt = expiresAt;
         resp.user = toDto(user);
+        resp.sessionPolicy = sessionSecurityService.getPolicy();
+        return resp;
+    }
+
+    public SessionKeepaliveResponse keepalive(String username) {
+        if (isBlank(username) || "anonymousUser".equals(username)) {
+            throw new IllegalArgumentException("인증 정보가 유효하지 않습니다.");
+        }
+        List<UserRow> found = jdbc.query(
+                String.format(USER_SELECT_COLS, "''") + "WHERE username = ?",
+                this::mapUserRow,
+                username.trim());
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("사용자를 찾을 수 없습니다.");
+        }
+        UserRow user = found.get(0);
+        if (!user.isActive || user.deletedAt != null) {
+            throw new IllegalStateException("비활성화되었거나 삭제 대기 중인 계정입니다.");
+        }
+        SessionPolicyDto policy = sessionSecurityService.getPolicy();
+        long ttlMs = sessionSecurityService.effectiveAccessTokenTtlMs();
+        long expiresAt = System.currentTimeMillis() + ttlMs;
+
+        SessionKeepaliveResponse resp = new SessionKeepaliveResponse();
+        resp.token = jwtProvider.generateToken(user.username, user.role, user.displayName, ttlMs);
+        resp.tokenExpiresAt = expiresAt;
+        resp.policy = policy;
         return resp;
     }
 

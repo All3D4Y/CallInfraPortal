@@ -50,11 +50,39 @@ public class AuthDtos {
         public String createdAt;
     }
 
+    public static class SessionPolicyDto {
+        public boolean autoLogoutEnabled = true;
+        public int idleTimeoutMinutes = 60;
+        public int warningSeconds = 60;
+        public boolean ccpExempt = true;
+        public String updatedBy = "";
+        public String updatedAt = "";
+    }
+
+    public static class SessionPolicyUpdateRequest {
+        public Boolean autoLogoutEnabled;
+        public Integer idleTimeoutMinutes;
+        public Integer warningSeconds;
+    }
+
+    public static class SessionKeepaliveResponse {
+        public String token;
+        public long tokenExpiresAt;
+        public SessionPolicyDto policy;
+    }
+
+    public static class LogoutRequest {
+        public String reason;
+        public Integer idleMinutes;
+    }
+
     public static class LoginResponse {
         public String token;
+        public Long tokenExpiresAt;
         public boolean requirePasswordSetup;
         public String setupToken;
         public UserInfoDto user;
+        public SessionPolicyDto sessionPolicy;
     }
 
     public static class ChangePasswordRequest {

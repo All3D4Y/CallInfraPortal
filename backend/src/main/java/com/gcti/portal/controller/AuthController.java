@@ -7,10 +7,16 @@ import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
 import com.gcti.portal.dto.AuthDtos.LoginResponse;
+import com.gcti.portal.dto.AuthDtos.LogoutRequest;
+import com.gcti.portal.dto.AuthDtos.SessionKeepaliveResponse;
+import com.gcti.portal.dto.AuthDtos.SessionPolicyDto;
+import com.gcti.portal.dto.AuthDtos.SessionPolicyUpdateRequest;
 import com.gcti.portal.dto.AuthDtos.UpdateUserRequest;
 import com.gcti.portal.dto.AuthDtos.UserInfoDto;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.AuthService;
+import com.gcti.portal.service.RbacAndPrefsService;
+import com.gcti.portal.service.SessionSecurityService;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,10 +38,18 @@ public class AuthController {
 
     private final AuthService authService;
     private final AuditService auditService;
+    private final SessionSecurityService sessionSecurityService;
+    private final RbacAndPrefsService rbacService;
 
-    public AuthController(AuthService authService, AuditService auditService) {
+    public AuthController(
+            AuthService authService,
+            AuditService auditService,
+            SessionSecurityService sessionSecurityService,
+            RbacAndPrefsService rbacService) {
         this.authService = authService;
         this.auditService = auditService;
+        this.sessionSecurityService = sessionSecurityService;
+        this.rbacService = rbacService;
     }
 
     @PostMapping("/auth/check-username")
@@ -66,12 +80,43 @@ public class AuthController {
         return Collections.singletonMap("ok", Boolean.TRUE);
     }
 
+    @GetMapping("/auth/session-policy")
+    public SessionPolicyDto getSessionPolicy() {
+        return sessionSecurityService.getPolicy();
+    }
+
+    @PostMapping("/auth/keepalive")
+    public SessionKeepaliveResponse keepalive(Authentication auth) {
+        return authService.keepalive(String.valueOf(auth.getPrincipal()));
+    }
+
+    @GetMapping("/admin/session-policy")
+    public SessionPolicyDto getAdminSessionPolicy() {
+        rbacService.requirePermission("admin.infra");
+        return sessionSecurityService.getPolicy();
+    }
+
+    @PutMapping("/admin/session-policy")
+    public SessionPolicyDto updateAdminSessionPolicy(@RequestBody SessionPolicyUpdateRequest req) {
+        rbacService.requirePermission("admin.infra");
+        return sessionSecurityService.updatePolicy(req);
+    }
+
     @PostMapping("/auth/logout")
-    public Map<String, Object> logout(Authentication auth) {
+    public Map<String, Object> logout(
+            Authentication auth,
+            @RequestBody(required = false) LogoutRequest req) {
         if (auth != null && auth.getPrincipal() != null) {
+            String detail = "로그아웃";
+            if (req != null && "IDLE_TIMEOUT".equalsIgnoreCase(req.reason)) {
+                int mins = req.idleMinutes != null && req.idleMinutes > 0
+                        ? req.idleMinutes
+                        : sessionSecurityService.getPolicy().idleTimeoutMinutes;
+                detail = "자동 로그아웃 (미사용 " + mins + "분 경과)";
+            }
             auditService.recordWithOperator(String.valueOf(auth.getPrincipal()),
                     "LOGOUT", "Portal", "User", String.valueOf(auth.getPrincipal()),
-                    "", "", "로그아웃", null);
+                    "", "", detail, null);
         }
         return Collections.singletonMap("ok", Boolean.TRUE);
     }

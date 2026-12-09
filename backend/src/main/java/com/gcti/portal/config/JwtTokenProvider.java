@@ -26,9 +26,18 @@ public class JwtTokenProvider {
         this.expirationMs = Math.max(1, props.getJwtExpirationHours()) * 3600_000L;
     }
 
+    public long getDefaultExpirationMs() {
+        return expirationMs;
+    }
+
     public String generateToken(String username, String role, String displayName) {
+        return generateToken(username, role, displayName, expirationMs);
+    }
+
+    public String generateToken(String username, String role, String displayName, long customExpirationMs) {
         Date now = new Date();
-        Date exp = new Date(now.getTime() + expirationMs);
+        long ttl = customExpirationMs > 0 ? customExpirationMs : expirationMs;
+        Date exp = new Date(now.getTime() + ttl);
         return Jwts.builder()
                 .setSubject(username)
                 .claim("role", role)

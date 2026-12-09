@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Clock, Globe, Lock, ServerCog } from 'lucide-react';
+import { ArrowRight, Clock, Globe, Lock, ServerCog, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AdminInfraPage } from './AdminInfraPage';
 import { ApAdminPage } from './ApAdminPage';
+import { SessionSecurityPage } from './SessionSecurityPage';
 import { UnusedResourceSettingsPage } from './UnusedResourceSettingsPage';
 
-export type PortalAdminSection = 'hub' | 'infra' | 'ap-admin' | 'unused-settings';
+export type PortalAdminSection = 'hub' | 'infra' | 'ap-admin' | 'unused-settings' | 'session-security';
 
 interface Props {
   entryNonce?: number;
@@ -46,6 +47,10 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
     return <UnusedResourceSettingsPage onBack={() => setSection('hub')} />;
   }
 
+  if (section === 'session-security') {
+    return <SessionSecurityPage onBack={() => setSection('hub')} />;
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
@@ -56,7 +61,7 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
       </div>
 
       <div className="ccp-entry-screen">
-        <div className="ccp-entry-actions" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', maxWidth: 820 }}>
+        <div className="ccp-entry-actions" style={{ gridTemplateColumns: 'repeat(2, minmax(250px, 1fr))', maxWidth: 640 }}>
           <button
             type="button"
             className="ccp-entry-btn is-detail"
@@ -104,6 +109,24 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
             <div className="ccp-entry-copy">
               <span className="ccp-entry-label">미사용 자원 설정</span>
               <span className="ccp-entry-sub">상태 구간 · 색상 · 수집 주기 관리</span>
+            </div>
+            <span className="ccp-entry-pill">
+              <span>설정 열기</span>
+              <ArrowRight size={13} />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ccp-entry-btn is-widget"
+            onClick={() => setSection('session-security')}
+          >
+            <div className="ccp-entry-icon">
+              <ShieldCheck size={36} strokeWidth={1.9} />
+            </div>
+            <div className="ccp-entry-copy">
+              <span className="ccp-entry-label">세션 · 보안 설정</span>
+              <span className="ccp-entry-sub">자동 로그아웃 · 유휴 시간 정책</span>
             </div>
             <span className="ccp-entry-pill">
               <span>설정 열기</span>

@@ -20,6 +20,7 @@ interface Props {
   prefs: UserPreferences;
   onSavePrefs: (next: UserPreferences) => void;
   entryNonce?: number;
+  isVisible?: boolean;
 }
 
 interface PipTarget {
@@ -77,8 +78,8 @@ const MonitorSidebarIcon: React.FC = () => (
   </svg>
 );
 
-export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 }) => {
-  const { user } = useAuth();
+export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0, isVisible = true }) => {
+  const { user, setCcpExemptSource } = useAuth();
   const { notify } = useToast();
 
   const isCenterRestricted = Boolean(user?.centerScoped || user?.restrictToAssigned);
@@ -184,7 +185,18 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0 })
     }
   }, [summary, selectedCenter]);
 
-  const streamActive = Boolean(viewMode === 'detail' || (pipTarget && !pipTarget.win.closed));
+  const pipOpen = Boolean(pipTarget && !pipTarget.win.closed);
+  const streamActive = Boolean(viewMode === 'detail' || pipOpen);
+
+  useEffect(() => {
+    setCcpExemptSource('ccp-tab', isVisible);
+    return () => setCcpExemptSource('ccp-tab', false);
+  }, [isVisible, setCcpExemptSource]);
+
+  useEffect(() => {
+    setCcpExemptSource('ccp-pip', pipOpen);
+    return () => setCcpExemptSource('ccp-pip', false);
+  }, [pipOpen, setCcpExemptSource]);
 
   const reloadOnce = useCallback(async () => {
     try {

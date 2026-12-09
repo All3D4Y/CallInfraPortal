@@ -12,7 +12,7 @@ import {
 import { CcpDetachedWidgetView } from '../components/ccp/CcpDetachedWidgetView';
 
 export const CcpStandaloneWidgetPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, setCcpExemptSource } = useAuth();
   const { notify } = useToast();
 
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPrefs(user?.username));
@@ -30,6 +30,11 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
     }
     return paramCenter || '';
   });
+
+  useEffect(() => {
+    setCcpExemptSource('ccp-widget', true);
+    return () => setCcpExemptSource('ccp-widget', false);
+  }, [setCcpExemptSource]);
 
   useEffect(() => {
     document.title = `실시간 모니터링 - ${selectedCenter || '전체 센터'}`;
