@@ -9637,6 +9637,250 @@ tr.ap-detail-expand-row td {
   opacity: 0.72;
 }
 
+/* ==================== Background Task Queue Dock ==================== */
+.bg-task-dock {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 8800;
+  width: 348px;
+  max-width: calc(100vw - 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: width 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bg-task-dock.is-expanded {
+  width: 440px;
+}
+
+.bg-task-summary-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 13px 10px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  background: color-mix(in srgb, var(--surface) 94%, var(--surface-alt));
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.bg-task-summary-bar:hover {
+  border-color: var(--primary);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22), 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+.bg-task-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bg-task-summary-line {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bg-task-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.bg-task-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.bg-task-progress-fill.is-running {
+  background: var(--primary);
+}
+
+.bg-task-progress-fill.is-ok {
+  background: var(--ok);
+}
+
+.bg-task-progress-fill.is-warn {
+  background: var(--warn);
+}
+
+.bg-task-progress-fill.is-err {
+  background: var(--err);
+}
+
+.bg-task-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: min(520px, calc(100vh - 110px));
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+  animation: tabPanelFadeIn 0.16s ease;
+}
+
+.bg-task-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.bg-task-panel-body {
+  flex: 1;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bg-task-job-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.bg-task-job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px 6px;
+}
+
+.bg-task-job-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.bg-task-job-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bg-task-job-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px;
+}
+
+.bg-task-counts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.bg-task-counts .pill {
+  font-size: 10.5px;
+  padding: 0 6px;
+}
+
+.bg-task-items {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  max-height: 230px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.bg-task-item-row {
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bg-task-item-row:last-child {
+  border-bottom: none;
+}
+
+.bg-task-item-row.is-running {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.bg-task-item-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bg-task-item-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bg-task-item-detail {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.bg-task-item-detail.is-err {
+  color: var(--err);
+}
+
+/* ==================== Sortable Table Header Button ==================== */
+.table-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease;
+}
+
+.table-sort-btn:hover,
+.table-sort-btn.is-active {
+  color: var(--primary);
+}
+
+
 
 
 

@@ -46,6 +46,7 @@ import { SettingsModal } from './modals/SettingsModal';
 import { CenterAddModal } from './modals/CenterAddModal';
 import { EmptyNumberModal } from './modals/EmptyNumberModal';
 import { BackupRestoreModal } from './modals/BackupRestoreModal';
+import { BackgroundTaskDock } from './BackgroundTaskDock';
 
 interface NavItemDef {
   id: NavTabId;
@@ -783,6 +784,8 @@ export const PortalShell: React.FC = () => {
           loadCustomers();
         }}
       />
+
+      <BackgroundTaskDock />
     </div>
   );
 };

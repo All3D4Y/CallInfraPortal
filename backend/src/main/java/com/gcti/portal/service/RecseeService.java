@@ -47,9 +47,11 @@ public class RecseeService {
     public static final String SECRET_KEY = "recsee.secret";
     private static final String CRYPTO_DOMAIN = "recsee:";
     private static final String DEFAULT_BASE_URL = "https://10.62.130.219/recsee3p";
-    private static final long PROC_MIN_INTERVAL_MS = 2000L;
+    private static final long PROC_MIN_GAP_MS = 350L;
+    private static final long PROC_BUSY_RETRY_MS = 900L;
+    private static final long PROC_BUSY_MAX_WAIT_MS = 45_000L;
+    private static final long PROC_ERROR_RETRY_MS = 1000L;
     private static final int PROC_ERROR_MAX_ATTEMPTS = 2;
-    private static final int PROC_BUSY_MAX_ATTEMPTS = 10;
 
     private static final Pattern INPUT_TAG_PATTERN = Pattern.compile("<input\\b[^>]*>", Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTR_ID_PATTERN = Pattern.compile("\\bid\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
@@ -398,63 +400,104 @@ public class RecseeService {
             List<RecseeChannelDto> all = loadChannels(client, codeByName);
 
             String targetExt = str(req.extNum);
-            String chNum = str(req.chNum);
-            String sysCode = str(req.systemCode);
-            if (sysCode.isEmpty() && codeByName.containsKey(str(req.oldSysCode))) {
-                sysCode = codeByName.get(str(req.oldSysCode));
-            }
-            String oldSysCode = strOr(req.oldSysCode, sysCode);
-            if (codeByName.containsKey(oldSysCode)) {
-                oldSysCode = codeByName.get(oldSysCode);
-            }
+            String reqChNum = str(req.chNum);
+            String reqSys = str(req.systemCode);
+            String reqOldSys = strOr(req.oldSysCode, reqSys);
 
-            if (chNum.isEmpty() || sysCode.isEmpty()) {
+            RecseeChannelDto primaryLive = null;
+            for (RecseeChannelDto ch : all) {
+                boolean chMatch = !reqChNum.isEmpty() && ch.chNum.equals(reqChNum);
+                boolean sysMatch = (!reqOldSys.isEmpty() && (ch.sysCode.equalsIgnoreCase(reqOldSys) || ch.sysName.equalsIgnoreCase(reqOldSys)))
+                        || (!reqSys.isEmpty() && (ch.sysCode.equalsIgnoreCase(reqSys) || ch.sysName.equalsIgnoreCase(reqSys)));
+                if (chMatch && sysMatch) {
+                    primaryLive = ch;
+                    break;
+                }
+            }
+            if (primaryLive == null) {
                 for (RecseeChannelDto ch : all) {
                     if (!ch.isDual && ch.extNum.equals(targetExt)) {
-                        if (chNum.isEmpty()) chNum = ch.chNum;
-                        if (sysCode.isEmpty()) sysCode = ch.sysCode;
-                        if (oldSysCode.isEmpty()) oldSysCode = ch.sysCode;
+                        primaryLive = ch;
                         break;
                     }
                 }
             }
-            if (chNum.isEmpty() || sysCode.isEmpty()) {
+            if (primaryLive == null) {
+                for (RecseeChannelDto ch : all) {
+                    if (ch.extNum.equals(targetExt)) {
+                        primaryLive = ch;
+                        break;
+                    }
+                }
+            }
+            if (primaryLive == null) {
                 throw new IllegalStateException("수정 대상 Recsee 채널을 찾지 못했습니다: ext=" + targetExt);
             }
 
-            callChannelModify(client, chNum, sysCode, oldSysCode, targetExt, str(req.chIp),
-                    strOr(req.recYn, "Y"), strOr(req.recType, "I"), strOr(req.recKind, "T"), strOr(req.screenYn, "N"));
+            String newSysCode = !reqSys.isEmpty() ? codeByName.getOrDefault(reqSys, reqSys) : primaryLive.sysCode;
+            String newSysName = resolveSysName(newSysCode, pairs, primaryLive.sysName);
+            String oldSysName = !primaryLive.sysName.isEmpty() ? primaryLive.sysName : primaryLive.sysCode;
+
+            callChannelModifyWithFallback(
+                    client,
+                    primaryLive,
+                    newSysCode,
+                    newSysName,
+                    oldSysName,
+                    targetExt,
+                    str(req.chIp),
+                    strOr(req.recYn, primaryLive.recYn),
+                    strOr(req.recType, primaryLive.recType),
+                    strOr(req.recKind, primaryLive.recKind),
+                    strOr(req.screenYn, primaryLive.screenYn),
+                    codeByName);
+
             MediaBatchResultItem item = new MediaBatchResultItem();
             item.target = targetExt;
-            item.subTarget = sysCode + " CH#" + chNum;
+            item.subTarget = newSysName + " CH#" + primaryLive.chNum;
             item.status = "UPDATED";
             item.detail = "IP=" + str(req.chIp);
             resp.results.add(item);
             resp.successCount++;
-            resp.logs.add("[수정 완료] " + targetExt + " (" + sysCode + " CH#" + chNum + ")");
+            resp.logs.add("[수정 완료] " + targetExt + " (" + item.subTarget + ")");
 
             if (req.syncDual) {
-                String dualNew = resolveDualCode(sysCode, pairs);
-                String dualOld = resolveDualCode(oldSysCode, pairs);
+                boolean lookingForDual = !primaryLive.isDual;
+                String pairTargetCode = lookingForDual
+                        ? resolveDualCode(newSysCode, pairs)
+                        : resolveMainCode(newSysCode, pairs);
                 for (RecseeChannelDto ch : all) {
-                    if (ch.isDual && ch.extNum.equals(targetExt) && isSamePairSystem(ch, oldSysCode, "", pairs)) {
-                        callChannelModify(client, ch.chNum,
-                                !dualNew.isEmpty() ? dualNew : ch.sysCode,
-                                !dualOld.isEmpty() ? dualOld : ch.sysCode,
-                                targetExt, str(req.chIp),
-                                strOr(req.recYn, "Y"), strOr(req.recType, "I"), strOr(req.recKind, "T"), strOr(req.screenYn, "N"));
+                    if (ch.isDual == lookingForDual
+                            && ch.extNum.equals(targetExt)
+                            && isSamePairSystem(ch, primaryLive.sysCode, primaryLive.sysName, pairs)) {
+                        String dCode = !pairTargetCode.isEmpty() ? pairTargetCode : ch.sysCode;
+                        String dName = resolveSysName(dCode, pairs, ch.sysName);
+                        String dOldName = !ch.sysName.isEmpty() ? ch.sysName : ch.sysCode;
+                        callChannelModifyWithFallback(
+                                client,
+                                ch,
+                                dCode,
+                                dName,
+                                dOldName,
+                                targetExt,
+                                str(req.chIp),
+                                strOr(req.recYn, ch.recYn),
+                                strOr(req.recType, ch.recType),
+                                strOr(req.recKind, ch.recKind),
+                                strOr(req.screenYn, ch.screenYn),
+                                codeByName);
                         MediaBatchResultItem dItem = new MediaBatchResultItem();
                         dItem.target = targetExt;
-                        dItem.subTarget = ch.sysName + " CH#" + ch.chNum;
+                        dItem.subTarget = dName + " CH#" + ch.chNum;
                         dItem.status = "UPDATED";
                         dItem.detail = "이중화 동기화 IP=" + str(req.chIp);
                         resp.results.add(dItem);
                         resp.successCount++;
-                        resp.logs.add("[이중화 수정 완료] " + targetExt + " (" + ch.sysName + " CH#" + ch.chNum + ")");
+                        resp.logs.add("[이중화 수정 완료] " + targetExt + " (" + dItem.subTarget + ")");
                     }
                 }
             }
-            auditService.recordSimple("UPDATE", "Recsee", "Channel", targetExt, "", sysCode,
+            auditService.recordSimple("UPDATE", "Recsee", "Channel", targetExt, "", newSysName,
                     "IP=" + str(req.chIp) + ", syncDual=" + req.syncDual);
             return null;
         });
@@ -527,64 +570,57 @@ public class RecseeService {
                 return null;
             }
 
-            Map<String, List<RecseeChannelDto>> bySystem = new LinkedHashMap<>();
+            // Order deletions by extension pair (Main then _dual) and execute one channel per
+            // channel_generation_proc.do call. Recsee trips its own "server is working" reload lock
+            // after deleting the first entry in a multi-item chList, so per-channel execution with
+            // adaptive lock waiting guarantees complete bulk deletion without partial 20s aborts.
+            Map<String, List<RecseeChannelDto>> byExtPair = new LinkedHashMap<>();
             for (RecseeChannelDto ch : uniqueDeletes.values()) {
-                // Recsee channel_manage.js sends sysName (REC_003 / REC_003_dual); group per system
-                // so multi-system dual pairs with identical chNum (e.g. CH#86 on A005+B005) never mix in one batch.
-                String sysKey = !ch.sysName.isEmpty() ? ch.sysName : ch.sysCode;
-                bySystem.computeIfAbsent(sysKey, k -> new ArrayList<>()).add(ch);
+                String baseKey = !ch.extNum.isEmpty() ? ch.extNum : (ch.sysName + "|" + ch.chNum);
+                byExtPair.computeIfAbsent(baseKey, k -> new ArrayList<>()).add(ch);
+            }
+            List<RecseeChannelDto> orderedDeletes = new ArrayList<>();
+            for (List<RecseeChannelDto> group : byExtPair.values()) {
+                group.sort((a, b) -> Boolean.compare(a.isDual, b.isDual));
+                orderedDeletes.addAll(group);
             }
 
-            for (Map.Entry<String, List<RecseeChannelDto>> entry : bySystem.entrySet()) {
-                String sysKey = entry.getKey();
-                List<RecseeChannelDto> group = entry.getValue();
-                List<String> chList = new ArrayList<>();
-                List<String> sysList = new ArrayList<>();
-                for (RecseeChannelDto ch : group) {
-                    chList.add(ch.chNum);
-                    sysList.add(sysKey);
-                }
-
+            for (RecseeChannelDto ch : orderedDeletes) {
+                String sysKey = !ch.sysName.isEmpty() ? ch.sysName : ch.sysCode;
                 try {
-                    callChannelDeleteBatch(client, chList, sysList);
-                    for (RecseeChannelDto ch : group) {
-                        recordChannelDeleted(resp, ch);
-                    }
+                    callChannelDeleteSingle(client, ch.chNum, sysKey);
+                    recordChannelDeleted(resp, ch);
                 } catch (Exception ex) {
-                    // Verify live channel_list.xml: Recsee occasionally returns "delete fail" even after DB removal.
-                    List<RecseeChannelDto> afterChannels = null;
+                    // Verify live channel_list.xml: Recsee occasionally returns an error even after DB removal.
+                    boolean verifiedGone = false;
                     try {
-                        afterChannels = loadChannels(client, codeByName);
-                    } catch (Exception ignored) {
-                    }
-                    Set<String> stillPresentKeys = new HashSet<>();
-                    if (afterChannels != null) {
+                        List<RecseeChannelDto> afterChannels = loadChannels(client, codeByName);
+                        String key = sysKey.toLowerCase(Locale.ROOT) + "|" + ch.chNum;
+                        boolean stillPresent = false;
                         for (RecseeChannelDto alive : afterChannels) {
                             String aSys = !alive.sysName.isEmpty() ? alive.sysName : alive.sysCode;
-                            stillPresentKeys.add(aSys.toLowerCase(Locale.ROOT) + "|" + alive.chNum);
+                            if (key.equals(aSys.toLowerCase(Locale.ROOT) + "|" + alive.chNum)) {
+                                stillPresent = true;
+                                break;
+                            }
                         }
+                        verifiedGone = !stillPresent;
+                    } catch (Exception ignored) {
                     }
 
-                    boolean groupHadRealFailure = false;
-                    for (RecseeChannelDto ch : group) {
-                        String key = sysKey.toLowerCase(Locale.ROOT) + "|" + ch.chNum;
-                        if (afterChannels != null && !stillPresentKeys.contains(key)) {
-                            recordChannelDeleted(resp, ch);
-                        } else {
-                            groupHadRealFailure = true;
-                            MediaBatchResultItem fail = new MediaBatchResultItem();
-                            fail.target = ch.extNum;
-                            fail.subTarget = ch.sysName + " CH#" + ch.chNum;
-                            fail.status = "FAILED";
-                            fail.detail = ex.getMessage();
-                            resp.results.add(fail);
-                            resp.failedCount++;
-                        }
-                    }
-                    if (groupHadRealFailure) {
+                    if (verifiedGone) {
+                        recordChannelDeleted(resp, ch);
+                    } else {
                         resp.ok = false;
-                        resp.logs.add("  [삭제 실패] " + ex.getMessage());
-                        auditService.recordSimple("ERROR", "Recsee", "ChannelDelete", String.join(",", chList), "",
+                        MediaBatchResultItem fail = new MediaBatchResultItem();
+                        fail.target = ch.extNum;
+                        fail.subTarget = sysKey + " CH#" + ch.chNum;
+                        fail.status = "FAILED";
+                        fail.detail = ex.getMessage();
+                        resp.results.add(fail);
+                        resp.failedCount++;
+                        resp.logs.add("  [삭제 실패] 내선 " + ch.extNum + " (" + fail.subTarget + ") -> " + ex.getMessage());
+                        auditService.recordSimple("ERROR", "Recsee", "ChannelDelete", ch.chNum, "",
                                 sysKey, ex.getMessage());
                     }
                 }
@@ -893,53 +929,102 @@ public class RecseeService {
         postChannelProcWithRetry(client, "등록 (" + systemCode + ", " + ext + ")", params);
     }
 
-    private void callChannelModify(
+    private void callChannelModifyWithFallback(
             SessionClient client,
-            String chNum,
-            String systemCode,
-            String oldSysCode,
+            RecseeChannelDto live,
+            String newSysCode,
+            String newSysName,
+            String oldSysName,
             String extNum,
             String chIp,
             String recYn,
             String recType,
             String recKind,
-            String screenYn) {
-        Map<String, String> params = new LinkedHashMap<>();
-        params.put("method", "modify");
-        params.put("chNum", chNum);
-        params.put("systemCode", systemCode);
-        params.put("oldSysCode", oldSysCode);
-        params.put("extNum", extNum);
-        params.put("chIp", chIp);
-        params.put("recYn", recYn);
-        params.put("recType", recType);
-        params.put("recKind", recKind);
-        params.put("screenYn", screenYn);
-        postChannelProcWithRetry(client, "수정 (" + systemCode + " CH#" + chNum + ")", params);
+            String screenYn,
+            Map<String, String> codeByName) {
+        // Primary: mirror Recsee channel_manage.js active inline edit (lines 140-147),
+        // which sends sysName for systemCode/oldSysCode and only the modified columns.
+        Map<String, String> inlineParams = new LinkedHashMap<>();
+        inlineParams.put("chNum", live.chNum);
+        inlineParams.put("systemCode", newSysName);
+        inlineParams.put("oldSysCode", oldSysName);
+        inlineParams.put("method", "modify");
+        inlineParams.put("chIp", chIp);
+        if (!extNum.equals(live.extNum)) {
+            inlineParams.put("extNum", extNum);
+        }
+        if (!recYn.equals(live.recYn)) {
+            inlineParams.put("recYn", recYn);
+        }
+        if (!screenYn.equals(live.screenYn)) {
+            inlineParams.put("screenYn", screenYn);
+        }
+        try {
+            postChannelProcWithRetry(client, "수정 (" + newSysName + " CH#" + live.chNum + ")", inlineParams);
+            return;
+        } catch (RuntimeException primaryEx) {
+            // Fallback: mirror legacy onChannelModifyProc (lines 781-793) with sysCode + swapped recType/recKind
+            Map<String, String> fullParams = new LinkedHashMap<>();
+            fullParams.put("method", "modify");
+            fullParams.put("chNum", live.chNum);
+            fullParams.put("systemCode", newSysCode);
+            fullParams.put("oldSysCode", oldSysName);
+            fullParams.put("extNum", extNum);
+            fullParams.put("chIp", chIp);
+            fullParams.put("recYn", strOr(recYn, "Y"));
+            fullParams.put("recType", strOr(recKind, "T"));
+            fullParams.put("recKind", strOr(recType, "I"));
+            fullParams.put("screenYn", strOr(screenYn, "N"));
+            try {
+                postChannelProcWithRetry(client, "수정 (" + newSysCode + " CH#" + live.chNum + ")", fullParams);
+                return;
+            } catch (RuntimeException fallbackEx) {
+                // Verify live channel_list.xml in case Recsee applied the IP update despite returning an error
+                try {
+                    List<RecseeChannelDto> after = loadChannels(client, codeByName);
+                    for (RecseeChannelDto cur : after) {
+                        boolean sameSys = cur.sysName.equalsIgnoreCase(newSysName)
+                                || cur.sysCode.equalsIgnoreCase(newSysCode);
+                        if (sameSys && cur.chNum.equals(live.chNum) && chIp.equals(cur.chIp)) {
+                            return;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                throw primaryEx;
+            }
+        }
     }
 
-    private void callChannelDeleteBatch(SessionClient client, List<String> chList, List<String> sysList) {
+    private void callChannelDeleteSingle(SessionClient client, String chNum, String sysKey) {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("method", "delete");
-        params.put("chList", String.join(",", chList));
-        params.put("sysList", String.join(",", sysList));
-        postChannelProcWithRetry(client, "삭제 (" + chList.size() + "건)", params);
+        params.put("chList", chNum);
+        params.put("sysList", sysKey);
+        postChannelProcWithRetry(client, "삭제 (" + sysKey + " CH#" + chNum + ")", params);
     }
 
     /**
-     * Serializes Recsee channel_generation_proc.do calls with a 2.0s minimum spacing:
-     * retries up to 10 times on Recsee's "server is working" lock, and allows 1 retry
-     * (2 attempts total) after 2.0s for any other failure.
+     * Serializes Recsee channel_generation_proc.do calls with lightweight ready spacing (350ms)
+     * and adaptive polling (900ms~1200ms up to 45s per operation) when Recsee reports its
+     * recorder reload lock ({success:"N", resData:{msg:"server is working"}}).
      */
     private void postChannelProcWithRetry(SessionClient client, String opLabel, Map<String, String> params) {
         synchronized (procLock) {
             RuntimeException lastFailure = null;
             int errorAttempts = 0;
-            for (int attempt = 1; attempt <= PROC_BUSY_MAX_ATTEMPTS; attempt++) {
+            int busyAttempts = 0;
+            long startedWaitMs = System.currentTimeMillis();
+
+            while (true) {
                 long sinceLast = System.currentTimeMillis() - lastProcFinishedAtMs;
-                if (lastProcFinishedAtMs > 0L && sinceLast < PROC_MIN_INTERVAL_MS) {
-                    sleepQuiet(PROC_MIN_INTERVAL_MS - sinceLast);
+                long requiredGap = busyAttempts > 0
+                        ? (busyAttempts <= 10 ? PROC_BUSY_RETRY_MS : 1200L)
+                        : (errorAttempts > 0 ? PROC_ERROR_RETRY_MS : PROC_MIN_GAP_MS);
+                if (lastProcFinishedAtMs > 0L && sinceLast < requiredGap) {
+                    sleepQuiet(requiredGap - sinceLast);
                 }
+
                 boolean serverBusy = false;
                 try {
                     HttpResult res = client.postForm("/channel_generation_proc.do", params);
@@ -949,11 +1034,15 @@ public class RecseeService {
                     }
                     String resText = json.path("result").asText("");
                     String dataMsg = json.path("resData").path("msg").asText("");
+                    String dataReason = json.path("resData").path("reason").asText("");
                     boolean explicitNonWorkingMsg = !dataMsg.isEmpty() && !"server is working".equalsIgnoreCase(dataMsg);
                     serverBusy = "server is working".equalsIgnoreCase(dataMsg)
                             || "server is working".equalsIgnoreCase(resText)
-                            || (!explicitNonWorkingMsg && "0".equals(resText) && attempt <= 5);
+                            || (!explicitNonWorkingMsg && "0".equals(resText) && busyAttempts < 6);
                     String detail = !dataMsg.isEmpty() ? dataMsg : (!resText.isEmpty() ? resText : res.previewBody());
+                    if (!dataReason.isEmpty() && !detail.contains(dataReason)) {
+                        detail = detail + " (" + dataReason + ")";
+                    }
                     lastFailure = new IllegalStateException("Recsee " + opLabel + " 실패: " + detail);
                 } catch (RuntimeException ex) {
                     lastFailure = ex;
@@ -961,7 +1050,12 @@ public class RecseeService {
                     lastProcFinishedAtMs = System.currentTimeMillis();
                 }
 
-                if (!serverBusy) {
+                if (serverBusy) {
+                    busyAttempts++;
+                    if (System.currentTimeMillis() - startedWaitMs >= PROC_BUSY_MAX_WAIT_MS) {
+                        break;
+                    }
+                } else {
                     errorAttempts++;
                     if (errorAttempts >= PROC_ERROR_MAX_ATTEMPTS) {
                         break;
@@ -1039,6 +1133,31 @@ public class RecseeService {
             return "B" + up.substring(1);
         }
         return "";
+    }
+
+    private static String resolveMainCode(String dualCodeOrName, List<RecseeSystemPairDto> pairs) {
+        for (RecseeSystemPairDto p : pairs) {
+            if (p.dualCode.equalsIgnoreCase(dualCodeOrName) || p.dualName.equalsIgnoreCase(dualCodeOrName)) {
+                return p.mainCode;
+            }
+        }
+        String up = dualCodeOrName.toUpperCase(Locale.ROOT);
+        if (up.startsWith("B") && up.length() > 1) {
+            return "A" + up.substring(1);
+        }
+        return "";
+    }
+
+    private static String resolveSysName(String codeOrName, List<RecseeSystemPairDto> pairs, String fallback) {
+        for (RecseeSystemPairDto p : pairs) {
+            if (p.mainCode.equalsIgnoreCase(codeOrName) || p.mainName.equalsIgnoreCase(codeOrName)) {
+                return !p.mainName.isEmpty() ? p.mainName : codeOrName;
+            }
+            if (p.dualCode.equalsIgnoreCase(codeOrName) || p.dualName.equalsIgnoreCase(codeOrName)) {
+                return !p.dualName.isEmpty() ? p.dualName : codeOrName;
+            }
+        }
+        return !str(fallback).isEmpty() ? fallback : codeOrName;
     }
 
     private static String extractInputValue(String html, String targetId) {

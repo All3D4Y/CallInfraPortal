@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -21,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { useBackgroundTasks } from '../context/BackgroundTaskContext';
 import {
   RecseeCreateModal,
   SttAccountCreateModal,
@@ -69,7 +73,56 @@ interface Props {
 type MediaTopTab = 'recsee' | 'stt';
 type SttSubMode = 'channels' | 'accounts';
 type RecPairStatusFilter = 'ALL' | 'PAIRED' | 'SINGLE';
+type RecSortKey = 'ext' | 'ip' | 'idle';
+type SortDir = 'asc' | 'desc';
 type PageSizeOption = 10 | 50 | 100 | 0; // 0 = 전체
+
+function compareExtNum(a: string, b: string): number {
+  const sa = (a || '').trim();
+  const sb = (b || '').trim();
+  if (/^\d+$/.test(sa) && /^\d+$/.test(sb)) {
+    const diff = Number(sa) - Number(sb);
+    if (diff !== 0) return diff;
+  }
+  return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function ipv4ToNumber(ip: string): number | null {
+  const parts = (ip || '').trim().split('.');
+  if (parts.length !== 4) return null;
+  let acc = 0;
+  for (let i = 0; i < 4; i++) {
+    if (!/^\d{1,3}$/.test(parts[i])) return null;
+    const n = Number(parts[i]);
+    if (n < 0 || n > 255) return null;
+    acc = acc * 256 + n;
+  }
+  return acc;
+}
+
+function compareIpv4(a: string, b: string): number {
+  const na = ipv4ToNumber(a);
+  const nb = ipv4ToNumber(b);
+  if (na !== null && nb !== null) return na - nb;
+  if (na !== null) return -1;
+  if (nb !== null) return 1;
+  return (a || '').localeCompare(b || '');
+}
+
+function compareIdleInfo(
+  a: UnusedResourceItemDto | undefined,
+  b: UnusedResourceItemDto | undefined,
+  dir: SortDir
+): number {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  const diff = (a.idleDays ?? 0) - (b.idleDays ?? 0);
+  if (diff !== 0) return dir === 'asc' ? diff : -diff;
+  const capDiff = (a.overCap ? 1 : 0) - (b.overCap ? 1 : 0);
+  if (capDiff !== 0) return dir === 'asc' ? capDiff : -capDiff;
+  return 0;
+}
 
 export const MediaProvisionPage: React.FC<Props> = ({
   customers,
@@ -79,6 +132,7 @@ export const MediaProvisionPage: React.FC<Props> = ({
   onOpenInfraSettings,
 }) => {
   const { notify } = useToast();
+  const { enqueueTask, subscribeCategoryDone } = useBackgroundTasks();
   const [topTab, setTopTab] = useState<MediaTopTab>('recsee');
   const [recIdleByExt, setRecIdleByExt] = useState<Record<string, UnusedResourceItemDto>>({});
   const [mediaLinks, setMediaLinks] = useState<{ recseeUrl: string; tovPlusUrl: string }>({
@@ -112,6 +166,8 @@ export const MediaProvisionPage: React.FC<Props> = ({
   const [recSearch, setRecSearch] = useState('');
   const [recPairedView, setRecPairedView] = useState(true);
   const [recListDetailOpen, setRecListDetailOpen] = useState(false);
+  const [recSortKey, setRecSortKey] = useState<RecSortKey | null>(null);
+  const [recSortDir, setRecSortDir] = useState<SortDir>('asc');
   const [recPageSize, setRecPageSize] = useState<PageSizeOption>(50);
   const [recPage, setRecPage] = useState(0);
   const [recSelectedExts, setRecSelectedExts] = useState<Set<string>>(new Set());
@@ -222,6 +278,12 @@ export const MediaProvisionPage: React.FC<Props> = ({
   }, [isVisible, topTab, recOverview, sttOverview, recLoading, sttLoading, loadRecsee, loadStt, mediaLinks.recseeUrl, mediaLinks.tovPlusUrl]);
 
   useEffect(() => {
+    return subscribeCategoryDone('recsee', () => {
+      void loadRecsee();
+    });
+  }, [subscribeCategoryDone, loadRecsee]);
+
+  useEffect(() => {
     if (!canUnusedRead || !recOverview) {
       setRecIdleByExt({});
       return;
@@ -256,10 +318,38 @@ export const MediaProvisionPage: React.FC<Props> = ({
     return duals;
   }, [recOverview, recSelectedSysCodes]);
 
+  const toggleRecSort = (key: RecSortKey) => {
+    if (recSortKey !== key) {
+      setRecSortKey(key);
+      setRecSortDir(key === 'idle' ? 'desc' : 'asc');
+      return;
+    }
+    const defaultDir: SortDir = key === 'idle' ? 'desc' : 'asc';
+    if (recSortDir === defaultDir) {
+      setRecSortDir(defaultDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setRecSortKey(null);
+    }
+  };
+
+  const renderRecSortIcon = (key: RecSortKey) => {
+    if (recSortKey !== key) {
+      return <ArrowUpDown size={11} style={{ opacity: 0.45 }} />;
+    }
+    return recSortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
+  };
+
+  const openRecEditModal = (ch: RecseeChannelDto, syncDualDefault: boolean) => {
+    if (!canWrite) return;
+    setRecEditTarget(ch);
+    setRecEditIp(ch.chIp);
+    setRecEditSyncDual(syncDualDefault);
+  };
+
   const recFilteredPairs = useMemo(() => {
     const list = recOverview?.pairedChannels || [];
     const q = recSearch.trim().toLowerCase();
-    return list.filter((p) => {
+    const filtered = list.filter((p) => {
       if (recSelectedSysCodes.size > 0) {
         const mCode = p.main?.sysCode || '';
         const dCode = p.dual?.sysCode || '';
@@ -279,12 +369,23 @@ export const MediaProvisionPage: React.FC<Props> = ({
         (p.dual?.chNum || '').toLowerCase().includes(q)
       );
     });
-  }, [recOverview, recSelectedSysCodes, recAllowedDualCodes, recPairStatus, recSearch]);
+    if (!recSortKey) return filtered;
+    const mul = recSortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (recSortKey === 'ext') return compareExtNum(a.extNum, b.extNum) * mul;
+      if (recSortKey === 'ip') {
+        const cmp = compareIpv4(a.chIp, b.chIp) * mul;
+        return cmp !== 0 ? cmp : compareExtNum(a.extNum, b.extNum);
+      }
+      const idleCmp = compareIdleInfo(recIdleByExt[a.extNum], recIdleByExt[b.extNum], recSortDir);
+      return idleCmp !== 0 ? idleCmp : compareExtNum(a.extNum, b.extNum);
+    });
+  }, [recOverview, recSelectedSysCodes, recAllowedDualCodes, recPairStatus, recSearch, recSortKey, recSortDir, recIdleByExt]);
 
   const recFilteredFlat = useMemo(() => {
     const list = recOverview?.channels || [];
     const q = recSearch.trim().toLowerCase();
-    return list.filter((c) => {
+    const filtered = list.filter((c) => {
       if (recSelectedSysCodes.size > 0) {
         if (!recSelectedSysCodes.has(c.sysCode) && !recAllowedDualCodes.has(c.sysCode)) {
           return false;
@@ -298,7 +399,18 @@ export const MediaProvisionPage: React.FC<Props> = ({
         c.chNum.toLowerCase().includes(q)
       );
     });
-  }, [recOverview, recSelectedSysCodes, recAllowedDualCodes, recSearch]);
+    if (!recSortKey) return filtered;
+    const mul = recSortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (recSortKey === 'ext') return compareExtNum(a.extNum, b.extNum) * mul;
+      if (recSortKey === 'ip') {
+        const cmp = compareIpv4(a.chIp, b.chIp) * mul;
+        return cmp !== 0 ? cmp : compareExtNum(a.extNum, b.extNum);
+      }
+      const idleCmp = compareIdleInfo(recIdleByExt[a.extNum], recIdleByExt[b.extNum], recSortDir);
+      return idleCmp !== 0 ? idleCmp : compareExtNum(a.extNum, b.extNum);
+    });
+  }, [recOverview, recSelectedSysCodes, recAllowedDualCodes, recSearch, recSortKey, recSortDir, recIdleByExt]);
 
   const recListTotalCount = recPairedView ? recFilteredPairs.length : recFilteredFlat.length;
   const recTotalPages = recPageSize === 0 ? 1 : Math.max(1, Math.ceil(recListTotalCount / recPageSize));
@@ -318,7 +430,7 @@ export const MediaProvisionPage: React.FC<Props> = ({
 
   useEffect(() => {
     setRecPage(0);
-  }, [recSelectedSysCodes, recPairStatus, recSearch, recPairedView, recPageSize]);
+  }, [recSelectedSysCodes, recPairStatus, recSearch, recPairedView, recPageSize, recSortKey, recSortDir]);
 
   const recActiveChips = useMemo<ActiveFilterChip[]>(() => {
     const chips: ActiveFilterChip[] = [];
@@ -399,93 +511,210 @@ export const MediaProvisionPage: React.FC<Props> = ({
   const handleRecCreate = async () => {
     if (!canWrite) return;
     if (!selectedSysCode || recParsed.pairs.length === 0) return;
-    setRecBusy(true);
+
+    const pairsSnapshot = recParsed.pairs.map((p) => ({ ext: p.ext, ip: p.ip }));
+    const sysCodeSnapshot = selectedSysCode;
+    const sysNameSnapshot =
+      recOverview?.systems?.find((s) => s.mainCode === sysCodeSnapshot)?.mainName || sysCodeSnapshot;
+    const includeDualSnapshot = includeDual;
+    const recUseSnapshot = recUse;
+    const recTypeSnapshot = recType;
+    const recMethodSnapshot = recMethod;
+    const screenYnSnapshot = screenYn;
+
+    setRecCreateOpen(false);
+    setRecExtSpec('');
+    setRecStartIp('');
+    setRecPasteRaw('');
+    setRecOverlap(null);
     setRecActionRes(null);
-    try {
-      const res = await api.createRecseeChannels({
-        systemCode: selectedSysCode,
-        includeDual,
-        recordingUse: recUse,
-        recordingType: recType,
-        recordingMethod: recMethod,
-        screenYn,
-        items: recParsed.pairs.map((p) => ({ extNum: p.ext, chIp: p.ip })),
-      });
-      setRecActionRes(res);
-      notify(
-        `Recsee 등록 완료: 성공 ${res.successCount}건 / 건너뜀 ${res.skippedCount}건 / 실패 ${res.failedCount}건`,
-        res.failedCount === 0 ? 'ok' : 'warn'
-      );
-      await loadRecsee();
-      if (res.failedCount === 0 && res.successCount > 0) {
-        setRecCreateOpen(false);
-        setRecExtSpec('');
-        setRecStartIp('');
-        setRecPasteRaw('');
-        setRecOverlap(null);
-      }
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setRecBusy(false);
-    }
+
+    notify(`백그라운드 작업 추가: 녹취 채널 등록 ${pairsSnapshot.length}건`, 'info');
+
+    enqueueTask({
+      category: 'recsee',
+      title: `녹취 채널 등록 (${pairsSnapshot.length}건 · ${sysNameSnapshot})`,
+      activePrefix: '녹취 채널',
+      activeVerb: '등록 중...',
+      items: pairsSnapshot.map((p, idx) => ({
+        id: `rec-create-${idx}-${p.ext}`,
+        label: `${p.ext} / ${p.ip}`,
+        subLabel: includeDualSnapshot ? `${sysNameSnapshot} + _dual` : sysNameSnapshot,
+        payload: p,
+      })),
+      runItem: async (pair) => {
+        const res = await api.createRecseeChannels({
+          systemCode: sysCodeSnapshot,
+          includeDual: includeDualSnapshot,
+          recordingUse: recUseSnapshot,
+          recordingType: recTypeSnapshot,
+          recordingMethod: recMethodSnapshot,
+          screenYn: screenYnSnapshot,
+          items: [{ extNum: pair.ext, chIp: pair.ip }],
+        });
+        const row = res.results?.[0];
+        if (res.failedCount > 0 || row?.status === 'FAILED') {
+          return {
+            status: 'failed',
+            resultLabel: '등록 실패',
+            detail: row?.detail || res.logs?.[res.logs.length - 1] || '등록 실패',
+          };
+        }
+        if (res.skippedCount > 0 || row?.status === 'SKIPPED') {
+          return {
+            status: 'skipped',
+            resultLabel: '건너뜀',
+            detail: row?.detail || '중복 또는 사전검증 거부',
+          };
+        }
+        return {
+          status: 'success',
+          resultLabel: '등록 완료',
+          detail: row?.detail || '',
+        };
+      },
+      onComplete: (summary) => {
+        notify(
+          `녹취 채널 등록 완료: 성공 ${summary.successCount}건 / 건너뜀 ${summary.skippedCount}건 / 실패 ${summary.failedCount}건`,
+          summary.failedCount === 0 ? 'ok' : 'warn'
+        );
+      },
+    });
   };
 
   const handleRecDeleteConfirmed = async () => {
     if (!canWrite || recSelectedExts.size === 0) return;
-    setRecBusy(true);
-    try {
-      const items = Array.from(recSelectedExts).map((selKey) => {
-        const pair = recOverview?.pairedChannels?.find(
-          (p) => `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}` === selKey
-        );
-        const primary = pair?.main || pair?.dual;
+
+    const withDualSnapshot = recDeleteWithDual;
+    const targetsSnapshot = Array.from(recSelectedExts).map((selKey) => {
+      const pair = recOverview?.pairedChannels?.find(
+        (p) => `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}` === selKey
+      );
+      const primary = pair?.main || pair?.dual;
+      return {
+        extNum: pair?.extNum || selKey.split('|')[0],
+        chIp: pair?.chIp || primary?.chIp || '',
+        sysCode: primary?.sysCode,
+        sysName: primary?.sysName,
+        chNum: primary?.chNum,
+        includeDual: withDualSnapshot,
+      };
+    });
+
+    setRecDeleteConfirmOpen(false);
+    setRecSelectedExts(new Set());
+    setRecActionRes(null);
+
+    notify(`백그라운드 작업 추가: 녹취 채널 삭제 ${targetsSnapshot.length}건`, 'info');
+
+    enqueueTask({
+      category: 'recsee',
+      title: `녹취 채널 삭제 (${targetsSnapshot.length}건)`,
+      activePrefix: '녹취 채널',
+      activeVerb: '삭제 중...',
+      items: targetsSnapshot.map((t, idx) => ({
+        id: `rec-del-${idx}-${t.extNum}-${t.chNum || ''}`,
+        label: t.chIp ? `${t.extNum} / ${t.chIp}` : t.extNum,
+        subLabel: t.sysName ? (t.includeDual ? `${t.sysName} + _dual` : t.sysName) : undefined,
+        payload: t,
+      })),
+      runItem: async (target) => {
+        const res = await api.deleteRecseeChannels({
+          items: [
+            {
+              extNum: target.extNum,
+              sysCode: target.sysCode,
+              sysName: target.sysName,
+              chNum: target.chNum,
+              includeDual: target.includeDual,
+            },
+          ],
+        });
+        const failedRows = (res.results || []).filter((r) => r.status === 'FAILED');
+        const deletedRows = (res.results || []).filter((r) => r.status === 'DELETED');
+        if (failedRows.length > 0 && deletedRows.length === 0) {
+          return {
+            status: 'failed',
+            resultLabel: '삭제 실패',
+            detail: failedRows.map((r) => `${r.subTarget}: ${r.detail}`).join(' / '),
+          };
+        }
+        if (failedRows.length > 0) {
+          return {
+            status: 'failed',
+            resultLabel: '부분 실패',
+            detail: `삭제 ${deletedRows.length}건, 실패: ${failedRows.map((r) => `${r.subTarget} (${r.detail})`).join(', ')}`,
+          };
+        }
+        if (deletedRows.length > 0) {
+          return {
+            status: 'success',
+            resultLabel: '삭제 완료',
+            detail: deletedRows.map((r) => r.subTarget).join(' + '),
+          };
+        }
         return {
-          extNum: pair?.extNum || selKey.split('|')[0],
-          sysCode: primary?.sysCode,
-          sysName: primary?.sysName,
-          chNum: primary?.chNum,
-          includeDual: recDeleteWithDual,
+          status: 'skipped',
+          resultLabel: '건너뜀',
+          detail: 'Recsee에 존재하지 않음',
         };
-      });
-      const res = await api.deleteRecseeChannels({ items });
-      setRecActionRes(res);
-      setRecDeleteConfirmOpen(false);
-      setRecSelectedExts(new Set());
-      notify(`Recsee 삭제 완료: ${res.successCount}건`, res.failedCount === 0 ? 'ok' : 'warn');
-      await loadRecsee();
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setRecBusy(false);
-    }
+      },
+      onComplete: (summary) => {
+        notify(
+          `녹취 채널 삭제 완료: 성공 ${summary.successCount}건${summary.skippedCount > 0 ? ` / 건너뜀 ${summary.skippedCount}건` : ''}${summary.failedCount > 0 ? ` / 실패 ${summary.failedCount}건` : ''}`,
+          summary.failedCount === 0 ? 'ok' : 'warn'
+        );
+      },
+    });
   };
 
   const handleRecRepairDual = async (extNum: string, chIp: string, sysCode: string) => {
     if (!canWrite || !sysCode) return;
-    setRecBusy(true);
     setRecActionRes(null);
-    try {
-      const res = await api.createRecseeChannels({
-        systemCode: sysCode,
-        includeDual: true,
-        recordingUse: recUse,
-        recordingType: recType,
-        recordingMethod: recMethod,
-        screenYn,
-        items: [{ extNum, chIp }],
-      });
-      setRecActionRes(res);
-      notify(
-        `${extNum} _dual 보완: 성공 ${res.successCount} / 건너뜀 ${res.skippedCount} / 실패 ${res.failedCount}`,
-        res.failedCount === 0 ? 'ok' : 'warn'
-      );
-      await loadRecsee();
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setRecBusy(false);
-    }
+    const recUseSnapshot = recUse;
+    const recTypeSnapshot = recType;
+    const recMethodSnapshot = recMethod;
+    const screenYnSnapshot = screenYn;
+
+    enqueueTask({
+      category: 'recsee',
+      title: `녹취 _dual 보완 (${extNum})`,
+      activePrefix: '녹취 _dual',
+      activeVerb: '보완 등록 중...',
+      items: [
+        {
+          id: `rec-repair-${extNum}`,
+          label: `${extNum} / ${chIp}`,
+          subLabel: sysCode,
+          payload: { extNum, chIp, sysCode },
+        },
+      ],
+      runItem: async (p) => {
+        const res = await api.createRecseeChannels({
+          systemCode: p.sysCode,
+          includeDual: true,
+          recordingUse: recUseSnapshot,
+          recordingType: recTypeSnapshot,
+          recordingMethod: recMethodSnapshot,
+          screenYn: screenYnSnapshot,
+          items: [{ extNum: p.extNum, chIp: p.chIp }],
+        });
+        const row = res.results?.[0];
+        if (res.failedCount > 0 || row?.status === 'FAILED') {
+          return { status: 'failed', resultLabel: '보완 실패', detail: row?.detail || '보완 실패' };
+        }
+        if (res.skippedCount > 0 || row?.status === 'SKIPPED') {
+          return { status: 'skipped', resultLabel: '건너뜀', detail: row?.detail || '' };
+        }
+        return { status: 'success', resultLabel: '보완 완료', detail: row?.detail || '' };
+      },
+      onComplete: (summary) => {
+        notify(
+          `${extNum} _dual 보완: 성공 ${summary.successCount} / 실패 ${summary.failedCount}`,
+          summary.failedCount === 0 ? 'ok' : 'warn'
+        );
+      },
+    });
   };
 
   const handleRecEditSave = async () => {
@@ -493,29 +722,54 @@ export const MediaProvisionPage: React.FC<Props> = ({
       notify('올바른 IPv4 주소를 입력하세요.', 'err');
       return;
     }
-    setRecBusy(true);
-    try {
-      const res = await api.modifyRecseeChannel({
-        systemCode: recEditTarget.sysCode,
-        oldSysCode: recEditTarget.sysCode,
-        chNum: recEditTarget.chNum,
-        extNum: recEditTarget.extNum,
-        chIp: recEditIp.trim(),
-        recYn: recEditTarget.recYn,
-        recType: recEditTarget.recType,
-        recKind: recEditTarget.recKind,
-        screenYn: recEditTarget.screenYn,
-        syncDual: recEditSyncDual,
-      });
-      setRecActionRes(res);
-      setRecEditTarget(null);
-      notify(`Recsee 내선 ${recEditTarget.extNum} 수정 완료`, 'ok');
-      await loadRecsee();
-    } catch (e: any) {
-      notify(e.message, 'err');
-    } finally {
-      setRecBusy(false);
-    }
+    const targetSnapshot = recEditTarget;
+    const newIpSnapshot = recEditIp.trim();
+    const syncDualSnapshot = recEditSyncDual;
+
+    setRecEditTarget(null);
+    setRecActionRes(null);
+
+    enqueueTask({
+      category: 'recsee',
+      title: `녹취 채널 수정 (${targetSnapshot.extNum})`,
+      activePrefix: '녹취 채널',
+      activeVerb: '수정 중...',
+      items: [
+        {
+          id: `rec-edit-${targetSnapshot.extNum}-${targetSnapshot.chNum}`,
+          label: `${targetSnapshot.extNum} / ${newIpSnapshot}`,
+          subLabel: syncDualSnapshot ? `${targetSnapshot.sysName} + _dual` : targetSnapshot.sysName,
+          payload: { targetSnapshot, newIpSnapshot, syncDualSnapshot },
+        },
+      ],
+      runItem: async ({ targetSnapshot: t, newIpSnapshot: ip, syncDualSnapshot: syncDual }) => {
+        const res = await api.modifyRecseeChannel({
+          systemCode: t.sysCode,
+          oldSysCode: t.sysName || t.sysCode,
+          chNum: t.chNum,
+          extNum: t.extNum,
+          chIp: ip,
+          recYn: t.recYn,
+          recType: t.recType,
+          recKind: t.recKind,
+          screenYn: t.screenYn,
+          syncDual,
+        });
+        return {
+          status: 'success',
+          resultLabel: '수정 완료',
+          detail: (res.results || []).map((r) => `${r.subTarget} (${r.detail})`).join(' + '),
+        };
+      },
+      onComplete: (summary) => {
+        notify(
+          summary.failedCount === 0
+            ? `Recsee 내선 ${targetSnapshot.extNum} 수정 완료`
+            : `Recsee 내선 ${targetSnapshot.extNum} 수정 실패`,
+          summary.failedCount === 0 ? 'ok' : 'err'
+        );
+      },
+    });
   };
 
   // ==================== STT Computations ====================
@@ -1111,12 +1365,41 @@ export const MediaProvisionPage: React.FC<Props> = ({
                                   }}
                                 />
                               </th>
-                              <th>내선번호</th>
-                              <th>VOIP IP</th>
+                              <th>
+                                <button
+                                  type="button"
+                                  className={`table-sort-btn${recSortKey === 'ext' ? ' is-active' : ''}`}
+                                  onClick={() => toggleRecSort('ext')}
+                                >
+                                  <span>내선번호</span>
+                                  {renderRecSortIcon('ext')}
+                                </button>
+                              </th>
+                              <th>
+                                <button
+                                  type="button"
+                                  className={`table-sort-btn${recSortKey === 'ip' ? ' is-active' : ''}`}
+                                  onClick={() => toggleRecSort('ip')}
+                                >
+                                  <span>VOIP IP</span>
+                                  {renderRecSortIcon('ip')}
+                                </button>
+                              </th>
                               <th>메인 채널</th>
                               <th>이중화 (_dual) 채널</th>
                               <th>페어 상태</th>
-                              {canUnusedRead && <th>미사용</th>}
+                              {canUnusedRead && (
+                                <th>
+                                  <button
+                                    type="button"
+                                    className={`table-sort-btn${recSortKey === 'idle' ? ' is-active' : ''}`}
+                                    onClick={() => toggleRecSort('idle')}
+                                  >
+                                    <span>미사용</span>
+                                    {renderRecSortIcon('idle')}
+                                  </button>
+                                </th>
+                              )}
                               <th>작업</th>
                             </tr>
                           </thead>
@@ -1130,8 +1413,17 @@ export const MediaProvisionPage: React.FC<Props> = ({
                             ) : (
                               recVisiblePairs.map((p) => {
                                 const rowKey = `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}`;
+                                const editTarget = p.main || p.dual;
                                 return (
-                                  <tr key={rowKey}>
+                                  <tr
+                                    key={rowKey}
+                                    style={{ cursor: canWrite && editTarget ? 'pointer' : undefined }}
+                                    onDoubleClick={(e) => {
+                                      if (!canWrite || !editTarget) return;
+                                      if ((e.target as HTMLElement).closest('input, button, a, label')) return;
+                                      openRecEditModal(editTarget, Boolean(p.main && p.dual));
+                                    }}
+                                  >
                                     <td>
                                       <input
                                         type="checkbox"
@@ -1171,15 +1463,11 @@ export const MediaProvisionPage: React.FC<Props> = ({
                                             <Plus size={11} /> _dual 보완
                                           </button>
                                         )}
-                                        {canWrite && p.main && (
+                                        {canWrite && editTarget && (
                                           <button
                                             type="button"
                                             className="btn xs"
-                                            onClick={() => {
-                                              setRecEditTarget(p.main!);
-                                              setRecEditIp(p.main!.chIp);
-                                              setRecEditSyncDual(true);
-                                            }}
+                                            onClick={() => openRecEditModal(editTarget, Boolean(p.main && p.dual))}
                                           >
                                             <Edit3 size={11} /> 수정
                                           </button>
@@ -1198,10 +1486,39 @@ export const MediaProvisionPage: React.FC<Props> = ({
                             <tr>
                               <th>시스템</th>
                               <th>CH#</th>
-                              <th>내선</th>
-                              <th>VOIP IP</th>
+                              <th>
+                                <button
+                                  type="button"
+                                  className={`table-sort-btn${recSortKey === 'ext' ? ' is-active' : ''}`}
+                                  onClick={() => toggleRecSort('ext')}
+                                >
+                                  <span>내선</span>
+                                  {renderRecSortIcon('ext')}
+                                </button>
+                              </th>
+                              <th>
+                                <button
+                                  type="button"
+                                  className={`table-sort-btn${recSortKey === 'ip' ? ' is-active' : ''}`}
+                                  onClick={() => toggleRecSort('ip')}
+                                >
+                                  <span>VOIP IP</span>
+                                  {renderRecSortIcon('ip')}
+                                </button>
+                              </th>
                               <th>녹취/유형/방식/화면</th>
-                              {canUnusedRead && <th>미사용</th>}
+                              {canUnusedRead && (
+                                <th>
+                                  <button
+                                    type="button"
+                                    className={`table-sort-btn${recSortKey === 'idle' ? ' is-active' : ''}`}
+                                    onClick={() => toggleRecSort('idle')}
+                                  >
+                                    <span>미사용</span>
+                                    {renderRecSortIcon('idle')}
+                                  </button>
+                                </th>
+                              )}
                             </tr>
                           </thead>
                           <tbody>
@@ -1213,7 +1530,15 @@ export const MediaProvisionPage: React.FC<Props> = ({
                               </tr>
                             ) : (
                               recVisibleFlat.map((c) => (
-                                <tr key={`${c.sysName}-${c.chNum}`}>
+                                <tr
+                                  key={`${c.sysName}-${c.chNum}`}
+                                  style={{ cursor: canWrite ? 'pointer' : undefined }}
+                                  onDoubleClick={(e) => {
+                                    if (!canWrite) return;
+                                    if ((e.target as HTMLElement).closest('input, button, a, label')) return;
+                                    openRecEditModal(c, !c.isDual);
+                                  }}
+                                >
                                   <td className="mono">{c.sysName}</td>
                                   <td className="mono">{c.chNum}</td>
                                   <td className="mono">{c.extNum}</td>
@@ -1732,7 +2057,18 @@ export const MediaProvisionPage: React.FC<Props> = ({
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div>
                 <label className="field-label">VOIP IP</label>
-                <input className="input mono" value={recEditIp} onChange={(e) => setRecEditIp(e.target.value)} />
+                <input
+                  className="input mono"
+                  value={recEditIp}
+                  autoFocus
+                  onChange={(e) => setRecEditIp(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleRecEditSave();
+                    }
+                  }}
+                />
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
                 <input type="checkbox" checked={recEditSyncDual} onChange={(e) => setRecEditSyncDual(e.target.checked)} />

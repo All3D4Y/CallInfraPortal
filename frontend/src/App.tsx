@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { BackgroundTaskProvider } from './context/BackgroundTaskContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
@@ -122,7 +123,9 @@ export const App: React.FC = () => {
     <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
-          <Gate />
+          <BackgroundTaskProvider>
+            <Gate />
+          </BackgroundTaskProvider>
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>
