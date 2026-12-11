@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock, KeyRound, Lock, Moon, Sun, User, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Lock, Moon, Sun, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { TelOpsMark } from '../components/TelOpsMark';
@@ -13,7 +13,7 @@ export const LoginPage: React.FC = () => {
     completePasswordSetup,
     cancelPasswordSetup,
     logoutNotice,
-    clearLogoutNotice,
+    consumeLogoutNotice,
   } = useAuth();
   const { isDark, toggleLightDark } = useTheme();
   const { notify } = useToast();
@@ -29,6 +29,16 @@ export const LoginPage: React.FC = () => {
   // First-login / password-reset setup state
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  useEffect(() => {
+    if (!logoutNotice) return;
+    notify(logoutNotice, 'warn', {
+      persistent: true,
+      icon: 'clock',
+      key: 'auto-logout',
+    });
+    consumeLogoutNotice();
+  }, [logoutNotice, notify, consumeLogoutNotice]);
 
   const handleUsernameNext = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,37 +145,6 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        {logoutNotice && (
-          <div
-            className="prov-warn-banner"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginTop: 12,
-              marginBottom: 4,
-              padding: '9px 11px',
-              borderRadius: 9,
-              fontSize: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-              <Clock size={14} style={{ flexShrink: 0 }} />
-              <span style={{ lineHeight: 1.4 }}>{logoutNotice}</span>
-            </div>
-            <button
-              type="button"
-              className="btn xs"
-              onClick={clearLogoutNotice}
-              aria-label="알림 닫기"
-              style={{ flexShrink: 0, padding: '2px 5px' }}
-            >
-              <X size={12} />
-            </button>
-          </div>
-        )}
-
         {pendingPasswordSetup ? (
           /* Step 3: Initial / Reset Password Setup */
           <form onSubmit={handleCompleteSetup} style={{ marginTop: 18 }}>
@@ -239,7 +218,7 @@ export const LoginPage: React.FC = () => {
         ) : !checkedAccount ? (
           /* Step 1: ID Only */
           <form onSubmit={handleUsernameNext} style={{ marginTop: 20 }}>
-            <div style={{ marginBottom: 14 }}>
+            <div style={{ marginBottom: 16 }}>
               <label className="field-label">아이디</label>
               <div style={{ position: 'relative' }}>
                 <User
@@ -260,9 +239,6 @@ export const LoginPage: React.FC = () => {
                   placeholder="아이디 입력 후 Enter"
                   autoFocus
                 />
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
-                아이디 확인 후 비밀번호 입력 또는 최초 비밀번호 설정으로 진행합니다.
               </div>
             </div>
 

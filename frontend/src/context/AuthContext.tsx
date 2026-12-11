@@ -37,6 +37,7 @@ interface AuthContextValue {
   sessionPolicy: SessionPolicyDto;
   logoutNotice: string | null;
   clearLogoutNotice: () => void;
+  consumeLogoutNotice: () => void;
   setCcpExemptSource: (source: string, active: boolean) => void;
   updateSessionPolicyLocal: (next: SessionPolicyDto) => void;
   checkUsername: (username: string) => Promise<{ next: 'password' | 'setup'; username: string; displayName: string; role: string }>;
@@ -54,6 +55,7 @@ const AuthContext = createContext<AuthContextValue>({
   sessionPolicy: DEFAULT_SESSION_POLICY,
   logoutNotice: null,
   clearLogoutNotice: () => {},
+  consumeLogoutNotice: () => {},
   setCcpExemptSource: () => {},
   updateSessionPolicyLocal: () => {},
   checkUsername: async () => ({ next: 'password', username: '', displayName: '', role: '' }),
@@ -282,6 +284,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearLogoutNotice = useCallback(() => {
     setLogoutNotice(null);
     writeLogoutNotice(null);
+  }, []);
+
+  // Clears React state only so sibling tabs can still read the recent localStorage notice on storage sync
+  const consumeLogoutNotice = useCallback(() => {
+    setLogoutNotice(null);
   }, []);
 
   const performKeepalive = useCallback(async (): Promise<boolean> => {
@@ -754,6 +761,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionPolicy,
         logoutNotice,
         clearLogoutNotice,
+        consumeLogoutNotice,
         setCcpExemptSource,
         updateSessionPolicyLocal,
         checkUsername,

@@ -1,17 +1,29 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Info, X } from 'lucide-react';
 
 export type ToastKind = 'info' | 'ok' | 'warn' | 'err';
+
+export interface ToastNotifyOptions {
+  /** Keep visible without auto-timeout until the user interacts (click/type/Escape) or closes it. */
+  persistent?: boolean;
+  /** Optional icon override. */
+  icon?: 'default' | 'clock';
+  /** Optional dedupe key; replaces any active toast with the same key. */
+  key?: string;
+}
 
 interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;
   createdAt: number;
+  persistent?: boolean;
+  icon?: 'default' | 'clock';
+  key?: string;
 }
 
 interface ToastContextValue {
-  notify: (message: string, kind?: ToastKind) => void;
+  notify: (message: string, kind?: ToastKind, options?: ToastNotifyOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue>({ notify: () => {} });
@@ -41,17 +53,33 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const notify = useCallback(
-    (message: string, kind: ToastKind = 'info') => {
+    (message: string, kind: ToastKind = 'info', options?: ToastNotifyOptions) => {
       const id = nextToastId++;
       const createdAt = performance.now();
-      setItems((prev) => [...prev.slice(-4), { id, kind, message, createdAt }]);
-      const tid = window.setTimeout(() => {
-        timersRef.current.delete(id);
-        setItems((prev) => prev.filter((x) => x.id !== id));
-      }, TOAST_DURATION_MS);
-      timersRef.current.set(id, tid);
+      const persistent = Boolean(options?.persistent);
+      const icon = options?.icon ?? 'default';
+      const dedupeKey = options?.key;
+      setItems((prev) => {
+        const filtered = dedupeKey
+          ? prev.filter((item) => {
+              if (item.key === dedupeKey) {
+                clearTimer(item.id);
+                return false;
+              }
+              return true;
+            })
+          : prev;
+        return [...filtered.slice(-4), { id, kind, message, createdAt, persistent, icon, key: dedupeKey }];
+      });
+      if (!persistent) {
+        const tid = window.setTimeout(() => {
+          timersRef.current.delete(id);
+          setItems((prev) => prev.filter((x) => x.id !== id));
+        }, TOAST_DURATION_MS);
+        timersRef.current.set(id, tid);
+      }
     },
-    []
+    [clearTimer]
   );
 
   useEffect(() => {
@@ -160,7 +188,9 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 fontWeight: 600,
               }}
             >
-              {t.kind === 'ok' ? (
+              {t.icon === 'clock' ? (
+                <Clock size={16} style={{ flexShrink: 0 }} />
+              ) : t.kind === 'ok' ? (
                 <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
               ) : t.kind === 'warn' || t.kind === 'err' ? (
                 <AlertCircle size={16} style={{ flexShrink: 0 }} />
