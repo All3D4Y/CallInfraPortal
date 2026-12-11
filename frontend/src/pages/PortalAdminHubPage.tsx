@@ -126,7 +126,7 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
             </div>
             <div className="ccp-entry-copy">
               <span className="ccp-entry-label">세션 · 보안 설정</span>
-              <span className="ccp-entry-sub">자동 로그아웃 · 유휴 시간 정책</span>
+              <span className="ccp-entry-sub">자동 로그아웃 · 접근 허용 대역</span>
             </div>
             <span className="ccp-entry-pill">
               <span>설정 열기</span>

@@ -34,6 +34,7 @@ import {
   DialPlanDatabaseDto,
   EmptyNumberReportDto,
   HealthResponse,
+  IpAllowlistResponse,
   LoginResponse,
   LookupSearchResponse,
   MediaBatchActionResponse,
@@ -208,6 +209,22 @@ export const api = {
     requestJson<SessionPolicyDto>('/api/admin/session-policy', {
       method: 'PUT',
       body: JSON.stringify(payload),
+    }),
+  getAdminIpAllowlist: () => requestJson<IpAllowlistResponse>('/api/admin/ip-allowlist'),
+  addAdminIpAllowlist: (cidr: string, memo?: string) =>
+    requestJson<IpAllowlistResponse>('/api/admin/ip-allowlist/add', {
+      method: 'POST',
+      body: JSON.stringify({ cidr, memo: memo || '' }),
+    }),
+  updateAdminIpAllowlistMemo: (cidr: string, memo: string) =>
+    requestJson<IpAllowlistResponse>('/api/admin/ip-allowlist/memo', {
+      method: 'PUT',
+      body: JSON.stringify({ cidr, memo }),
+    }),
+  removeAdminIpAllowlist: (cidr: string) =>
+    requestJson<IpAllowlistResponse>('/api/admin/ip-allowlist/remove', {
+      method: 'POST',
+      body: JSON.stringify({ cidr }),
     }),
   keepaliveSession: () =>
     requestJson<SessionKeepaliveResponse>('/api/auth/keepalive', { method: 'POST' }),

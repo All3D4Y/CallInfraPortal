@@ -69,6 +69,27 @@ export interface SessionKeepaliveResponse {
   policy: SessionPolicyDto;
 }
 
+export interface IpAllowlistEntryDto {
+  cidr: string;
+  rawSource: string;
+  memo: string;
+  containsClientIp: boolean;
+  protectedRule: boolean;
+  protectedReason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface IpAllowlistResponse {
+  port: number;
+  zone: string;
+  clientIp: string;
+  canManage: boolean;
+  firewalldActive: boolean;
+  error: string;
+  entries: IpAllowlistEntryDto[];
+}
+
 export interface LoginResponse {
   token?: string | null;
   tokenExpiresAt?: number | null;

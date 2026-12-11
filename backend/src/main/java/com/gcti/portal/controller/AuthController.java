@@ -5,6 +5,10 @@ import com.gcti.portal.dto.AuthDtos.CheckUsernameRequest;
 import com.gcti.portal.dto.AuthDtos.CheckUsernameResponse;
 import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
+import com.gcti.portal.dto.AuthDtos.IpAllowlistAddRequest;
+import com.gcti.portal.dto.AuthDtos.IpAllowlistMemoRequest;
+import com.gcti.portal.dto.AuthDtos.IpAllowlistRemoveRequest;
+import com.gcti.portal.dto.AuthDtos.IpAllowlistResponse;
 import com.gcti.portal.dto.AuthDtos.LoginRequest;
 import com.gcti.portal.dto.AuthDtos.LoginResponse;
 import com.gcti.portal.dto.AuthDtos.LogoutRequest;
@@ -15,12 +19,14 @@ import com.gcti.portal.dto.AuthDtos.UpdateUserRequest;
 import com.gcti.portal.dto.AuthDtos.UserInfoDto;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.AuthService;
+import com.gcti.portal.service.IpAllowlistService;
 import com.gcti.portal.service.RbacAndPrefsService;
 import com.gcti.portal.service.SessionSecurityService;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.servlet.http.HttpServletRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,16 +45,19 @@ public class AuthController {
     private final AuthService authService;
     private final AuditService auditService;
     private final SessionSecurityService sessionSecurityService;
+    private final IpAllowlistService ipAllowlistService;
     private final RbacAndPrefsService rbacService;
 
     public AuthController(
             AuthService authService,
             AuditService auditService,
             SessionSecurityService sessionSecurityService,
+            IpAllowlistService ipAllowlistService,
             RbacAndPrefsService rbacService) {
         this.authService = authService;
         this.auditService = auditService;
         this.sessionSecurityService = sessionSecurityService;
+        this.ipAllowlistService = ipAllowlistService;
         this.rbacService = rbacService;
     }
 
@@ -100,6 +109,56 @@ public class AuthController {
     public SessionPolicyDto updateAdminSessionPolicy(@RequestBody SessionPolicyUpdateRequest req) {
         rbacService.requirePermission("admin.infra");
         return sessionSecurityService.updatePolicy(req);
+    }
+
+    @GetMapping("/admin/ip-allowlist")
+    public IpAllowlistResponse getIpAllowlist(Authentication auth, HttpServletRequest request) {
+        rbacService.requirePermission("admin.infra");
+        String principal = auth != null ? String.valueOf(auth.getPrincipal()) : "";
+        return ipAllowlistService.getAllowlist(principal, resolveClientIp(request));
+    }
+
+    @PostMapping("/admin/ip-allowlist/add")
+    public IpAllowlistResponse addIpAllowlist(
+            Authentication auth,
+            HttpServletRequest request,
+            @RequestBody IpAllowlistAddRequest req) {
+        rbacService.requirePermission("admin.infra");
+        String principal = auth != null ? String.valueOf(auth.getPrincipal()) : "";
+        return ipAllowlistService.addAllowlist(principal, resolveClientIp(request), req);
+    }
+
+    @PutMapping("/admin/ip-allowlist/memo")
+    public IpAllowlistResponse updateIpAllowlistMemo(
+            Authentication auth,
+            HttpServletRequest request,
+            @RequestBody IpAllowlistMemoRequest req) {
+        rbacService.requirePermission("admin.infra");
+        String principal = auth != null ? String.valueOf(auth.getPrincipal()) : "";
+        return ipAllowlistService.updateMemo(principal, resolveClientIp(request), req);
+    }
+
+    @PostMapping("/admin/ip-allowlist/remove")
+    public IpAllowlistResponse removeIpAllowlist(
+            Authentication auth,
+            HttpServletRequest request,
+            @RequestBody IpAllowlistRemoveRequest req) {
+        rbacService.requirePermission("admin.infra");
+        String principal = auth != null ? String.valueOf(auth.getPrincipal()) : "";
+        return ipAllowlistService.removeAllowlist(principal, resolveClientIp(request), req);
+    }
+
+    private static String resolveClientIp(HttpServletRequest request) {
+        if (request == null) return "";
+        String xReal = request.getHeader("X-Real-IP");
+        if (xReal != null && !xReal.trim().isEmpty()) {
+            return xReal.trim();
+        }
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.trim().isEmpty()) {
+            return xff.split(",", 2)[0].trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr().trim() : "";
     }
 
     @PostMapping("/auth/logout")

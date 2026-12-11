@@ -76,6 +76,41 @@ public class AuthDtos {
         public Integer idleMinutes;
     }
 
+    public static class IpAllowlistEntryDto {
+        public String cidr = "";
+        public String rawSource = "";
+        public String memo = "";
+        public boolean containsClientIp;
+        public boolean protectedRule;
+        public String protectedReason = "";
+        public String createdBy = "";
+        public String createdAt = "";
+    }
+
+    public static class IpAllowlistResponse {
+        public int port = 9443;
+        public String zone = "public";
+        public String clientIp = "";
+        public boolean canManage;
+        public boolean firewalldActive;
+        public String error = "";
+        public List<IpAllowlistEntryDto> entries = new ArrayList<>();
+    }
+
+    public static class IpAllowlistAddRequest {
+        public String cidr;
+        public String memo;
+    }
+
+    public static class IpAllowlistMemoRequest {
+        public String cidr;
+        public String memo;
+    }
+
+    public static class IpAllowlistRemoveRequest {
+        public String cidr;
+    }
+
     public static class LoginResponse {
         public String token;
         public Long tokenExpiresAt;
