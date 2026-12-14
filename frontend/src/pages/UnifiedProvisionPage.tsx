@@ -27,6 +27,10 @@ import { UnifiedApCreateSection } from '../components/UnifiedApCreateSection';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import {
+  applySetSelectionChanges,
+  useCheckboxRangeSelect,
+} from '../hooks/useCheckboxRangeSelect';
+import {
   ApContextResponse,
   CustomerDto,
   OxeExecuteResponse,
@@ -186,6 +190,68 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
   });
   const [layerErrors, setLayerErrors] = useState<{ 3?: string; 2?: string; 1?: string }>({});
   const [delFlowDone, setDelFlowDone] = useState(false);
+
+  const delListsDisabled = delExecuting || delFlowDone;
+  const delRecOrderedKeys = useMemo(
+    () => (delScan?.recseeChannels || []).map((c) => `${c.sysName}|${c.chNum}`),
+    [delScan]
+  );
+  const delRecRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: delRecOrderedKeys,
+    isSelected: (k) => selRecKeys.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelRecKeys, changes),
+    disabled: delListsDisabled,
+  });
+  const delSttChOrderedKeys = useMemo(
+    () => (delScan?.sttChannels || []).map((c) => c.ext),
+    [delScan]
+  );
+  const delSttChRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: delSttChOrderedKeys,
+    isSelected: (k) => selSttChExts.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelSttChExts, changes),
+    disabled: delListsDisabled,
+  });
+  const delSttAccOrderedKeys = useMemo(
+    () => (delScan?.sttAccounts || []).map((a) => a.userNum),
+    [delScan]
+  );
+  const delSttAccRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: delSttAccOrderedKeys,
+    isSelected: (k) => selSttAccNums.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelSttAccNums, changes),
+    disabled: delListsDisabled,
+  });
+  const delApAgentOrderedKeys = useMemo(
+    () => (delScan?.apAgents || []).map((a) => a.agentId),
+    [delScan]
+  );
+  const delApAgentRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: delApAgentOrderedKeys,
+    isSelected: (k) => selApAgentIds.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelApAgentIds, changes),
+    disabled: delListsDisabled,
+  });
+  const delPersonOrderedKeys = useMemo(
+    () => (delScan?.persons || []).map((p) => p.userName),
+    [delScan]
+  );
+  const delPersonRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: delPersonOrderedKeys,
+    isSelected: (k) => selPersonKeys.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelPersonKeys, changes),
+    disabled: delListsDisabled,
+  });
+  const delApCtiOrderedKeys = useMemo(
+    () => (delScan?.apCtis || []).map((c) => `${c.centerId || 'C0001'}|${c.ctiId}`),
+    [delScan]
+  );
+  const delApCtiRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: delApCtiOrderedKeys,
+    isSelected: (k) => selApCtis.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelApCtis, changes),
+    disabled: delListsDisabled,
+  });
 
   useEffect(() => {
     if (!isVisible) return;
@@ -2414,21 +2480,20 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             <div className="unified-del-empty">탐지된 Recsee 채널 없음</div>
                           ) : (
                             <div className="unified-del-list">
-                              {delScan.recseeChannels.map((c) => {
+                              {delScan.recseeChannels.map((c, idx) => {
                                 const k = `${c.sysName}|${c.chNum}`;
                                 const checked = selRecKeys.has(k);
                                 return (
-                                  <label key={k} className={`unified-del-item${checked ? ' is-checked' : ''}`}>
+                                  <label
+                                    key={k}
+                                    className={`unified-del-item${checked ? ' is-checked' : ''}`}
+                                    {...delRecRangeSel.getCellProps(k, idx)}
+                                  >
                                     <input
                                       type="checkbox"
                                       disabled={delExecuting || delFlowDone}
                                       checked={checked}
-                                      onChange={(e) => {
-                                        const next = new Set(selRecKeys);
-                                        if (e.target.checked) next.add(k);
-                                        else next.delete(k);
-                                        setSelRecKeys(next);
-                                      }}
+                                      {...delRecRangeSel.getInputProps(k)}
                                     />
                                     <span className="unified-del-main mono">{c.extNum}</span>
                                     <span className="unified-del-meta mono">{c.sysName} #{c.chNum} · {c.chIp}</span>
@@ -2450,20 +2515,19 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             <div className="unified-del-empty">탐지된 STT 채널 없음</div>
                           ) : (
                             <div className="unified-del-list">
-                              {delScan.sttChannels.map((c) => {
+                              {delScan.sttChannels.map((c, idx) => {
                                 const checked = selSttChExts.has(c.ext);
                                 return (
-                                  <label key={c.ext} className={`unified-del-item${checked ? ' is-checked' : ''}`}>
+                                  <label
+                                    key={c.ext}
+                                    className={`unified-del-item${checked ? ' is-checked' : ''}`}
+                                    {...delSttChRangeSel.getCellProps(c.ext, idx)}
+                                  >
                                     <input
                                       type="checkbox"
                                       disabled={delExecuting || delFlowDone}
                                       checked={checked}
-                                      onChange={(e) => {
-                                        const next = new Set(selSttChExts);
-                                        if (e.target.checked) next.add(c.ext);
-                                        else next.delete(c.ext);
-                                        setSelSttChExts(next);
-                                      }}
+                                      {...delSttChRangeSel.getInputProps(c.ext)}
                                     />
                                     <span className="unified-del-main mono">{c.ext}</span>
                                     <span className="unified-del-meta mono">CH#{c.chNum} · {c.voIP}</span>
@@ -2485,20 +2549,19 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             <div className="unified-del-empty">탐지된 STT 계정 없음</div>
                           ) : (
                             <div className="unified-del-list">
-                              {delScan.sttAccounts.map((a) => {
+                              {delScan.sttAccounts.map((a, idx) => {
                                 const checked = selSttAccNums.has(a.userNum);
                                 return (
-                                  <label key={a.userNum} className={`unified-del-item${checked ? ' is-checked' : ''}`}>
+                                  <label
+                                    key={a.userNum}
+                                    className={`unified-del-item${checked ? ' is-checked' : ''}`}
+                                    {...delSttAccRangeSel.getCellProps(a.userNum, idx)}
+                                  >
                                     <input
                                       type="checkbox"
                                       disabled={delExecuting || delFlowDone}
                                       checked={checked}
-                                      onChange={(e) => {
-                                        const next = new Set(selSttAccNums);
-                                        if (e.target.checked) next.add(a.userNum);
-                                        else next.delete(a.userNum);
-                                        setSelSttAccNums(next);
-                                      }}
+                                      {...delSttAccRangeSel.getInputProps(a.userNum)}
                                     />
                                     <span className="unified-del-main mono">{a.userId}</span>
                                     <span className="unified-del-meta">{a.userName} · 내선 {a.ext}</span>
@@ -2544,20 +2607,19 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             </div>
                           ) : (
                             <div className="unified-del-list">
-                              {(delScan.apAgents || []).map((a) => {
+                              {(delScan.apAgents || []).map((a, idx) => {
                                 const checked = selApAgentIds.has(a.agentId);
                                 return (
-                                  <label key={a.agentId} className={`unified-del-item${checked ? ' is-checked' : ''}`}>
+                                  <label
+                                    key={a.agentId}
+                                    className={`unified-del-item${checked ? ' is-checked' : ''}`}
+                                    {...delApAgentRangeSel.getCellProps(a.agentId, idx)}
+                                  >
                                     <input
                                       type="checkbox"
                                       disabled={delExecuting || delFlowDone}
                                       checked={checked}
-                                      onChange={(e) => {
-                                        const next = new Set(selApAgentIds);
-                                        if (e.target.checked) next.add(a.agentId);
-                                        else next.delete(a.agentId);
-                                        setSelApAgentIds(next);
-                                      }}
+                                      {...delApAgentRangeSel.getInputProps(a.agentId)}
                                     />
                                     <span className="unified-del-main mono">{a.agentId}</span>
                                     <span className="unified-del-meta">{a.agentNm} · DN {a.agentDN || '-'} · CTI {a.agentCtiId || '-'}</span>
@@ -2579,20 +2641,19 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             <div className="unified-del-empty">탐지된 Person 없음</div>
                           ) : (
                             <div className="unified-del-list">
-                              {delScan.persons.map((p) => {
+                              {delScan.persons.map((p, idx) => {
                                 const checked = selPersonKeys.has(p.userName);
                                 return (
-                                  <label key={p.userName} className={`unified-del-item${checked ? ' is-checked' : ''}`}>
+                                  <label
+                                    key={p.userName}
+                                    className={`unified-del-item${checked ? ' is-checked' : ''}`}
+                                    {...delPersonRangeSel.getCellProps(p.userName, idx)}
+                                  >
                                     <input
                                       type="checkbox"
                                       disabled={delExecuting || delFlowDone}
                                       checked={checked}
-                                      onChange={(e) => {
-                                        const next = new Set(selPersonKeys);
-                                        if (e.target.checked) next.add(p.userName);
-                                        else next.delete(p.userName);
-                                        setSelPersonKeys(next);
-                                      }}
+                                      {...delPersonRangeSel.getInputProps(p.userName)}
                                     />
                                     <span className="unified-del-main mono">{p.userName}</span>
                                     <span className="unified-del-meta mono">{p.employeeId} · Login {p.agentLogin || '-'}</span>
@@ -2614,21 +2675,20 @@ export const UnifiedProvisionPage: React.FC<Props> = ({
                             <div className="unified-del-empty">탐지된 AP CTI 없음</div>
                           ) : (
                             <div className="unified-del-list">
-                              {(delScan.apCtis || []).map((c) => {
+                              {(delScan.apCtis || []).map((c, idx) => {
                                 const key = `${c.centerId || 'C0001'}|${c.ctiId}`;
                                 const checked = selApCtis.has(key);
                                 return (
-                                  <label key={key} className={`unified-del-item${checked ? ' is-checked' : ''}`}>
+                                  <label
+                                    key={key}
+                                    className={`unified-del-item${checked ? ' is-checked' : ''}`}
+                                    {...delApCtiRangeSel.getCellProps(key, idx)}
+                                  >
                                     <input
                                       type="checkbox"
                                       disabled={delExecuting || delFlowDone}
                                       checked={checked}
-                                      onChange={(e) => {
-                                        const next = new Set(selApCtis);
-                                        if (e.target.checked) next.add(key);
-                                        else next.delete(key);
-                                        setSelApCtis(next);
-                                      }}
+                                      {...delApCtiRangeSel.getInputProps(key)}
                                     />
                                     <span className="unified-del-main mono">CTI {c.ctiId}</span>
                                     <span className="unified-del-meta mono">{c.centerId || 'C0001'}</span>

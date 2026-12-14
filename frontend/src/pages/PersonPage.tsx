@@ -43,6 +43,10 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { CenterSpotlightPicker } from '../components/CenterSpotlightPicker';
 import { SegmentedTabs } from '../components/SegmentedTabs';
+import {
+  applyRecordSelectionChanges,
+  useCheckboxRangeSelect,
+} from '../hooks/useCheckboxRangeSelect';
 import { UnusedIdleBadge } from '../components/UnusedIdleBadge';
 import {
   ApAccountPanel,
@@ -464,9 +468,6 @@ interface PropertyModalState {
   const [createBusy, setCreateBusy] = useState(false);
   const [createResult, setCreateResult] = useState<PersonCreateSummary | null>(null);
 
-  // Lookup table drag-to-select rows ref
-  const rowDragRef = useRef<'select' | 'deselect' | null>(null);
-
   // Agent Login Picker sub-popup (used for BOTH registration gallery distribution & lookup row(s) change/delete)
   const [loginPickerContext, setLoginPickerContext] = useState<
     | { mode: 'distribute' }
@@ -494,7 +495,6 @@ interface PropertyModalState {
   useEffect(() => {
     const clearDrag = () => {
       galleryDragRef.current = null;
-      rowDragRef.current = null;
     };
     window.addEventListener('pointerup', clearDrag);
     window.addEventListener('pointercancel', clearDrag);
@@ -716,6 +716,17 @@ interface PropertyModalState {
     [filteredUnifiedRows]
   );
 
+  const filteredUnifiedRowKeys = useMemo(
+    () => filteredUnifiedRows.map((r) => r.rowKey),
+    [filteredUnifiedRows]
+  );
+  const personRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: filteredUnifiedRowKeys,
+    isSelected: (k) => Boolean(selectedRowKeys[k]),
+    applyChanges: (changes) => applyRecordSelectionChanges(setSelectedRowKeys, changes),
+    disabled: !canEditStructural,
+  });
+
   const renderSortTh = (label: string, key: PersonSortKey, style?: React.CSSProperties) => {
     const active = sortKey === key;
     return (
@@ -774,17 +785,6 @@ interface PropertyModalState {
     () => Array.from(new Set(selectedUnifiedRows.filter((r) => r.kind === 'person' && r.apId).map((r) => r.apId))),
     [selectedUnifiedRows]
   );
-
-  const setRowChecked = (rowKey: string, checked: boolean) => {
-    setSelectedRowKeys((prev) => {
-      if (checked && prev[rowKey]) return prev;
-      if (!checked && !prev[rowKey]) return prev;
-      const next = { ...prev };
-      if (checked) next[rowKey] = true;
-      else delete next[rowKey];
-      return next;
-    });
-  };
 
   // Auto-select single center (standalone mode) or sync from parent wrapper (embedded mode)
   useEffect(() => {
@@ -2759,14 +2759,12 @@ interface PropertyModalState {
                                 {canEditStructural && (
                                   <label
                                     className="person-tile-check"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => e.stopPropagation()}
-                                    title="다중 선택"
+                                    {...personRangeSel.getShiftLabelProps(row.rowKey)}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={isSelected}
-                                      onChange={(e) => setRowChecked(row.rowKey, e.target.checked)}
+                                      {...personRangeSel.getInputProps(row.rowKey)}
                                     />
                                   </label>
                                 )}
@@ -2835,14 +2833,12 @@ interface PropertyModalState {
                               {canEditStructural && (
                                 <label
                                   className="person-tile-check"
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onClick={(e) => e.stopPropagation()}
-                                  title="다중 선택"
+                                  {...personRangeSel.getShiftLabelProps(row.rowKey)}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={isSelected}
-                                    onChange={(e) => setRowChecked(row.rowKey, e.target.checked)}
+                                    {...personRangeSel.getInputProps(row.rowKey)}
                                   />
                                 </label>
                               )}
@@ -2932,14 +2928,12 @@ interface PropertyModalState {
                                   {canEditStructural && (
                                     <label
                                       style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => e.stopPropagation()}
-                                      title="다중 선택"
+                                      {...personRangeSel.getShiftLabelProps(row.rowKey)}
                                     >
                                       <input
                                         type="checkbox"
                                         checked={isSelected}
-                                        onChange={(e) => setRowChecked(row.rowKey, e.target.checked)}
+                                        {...personRangeSel.getInputProps(row.rowKey)}
                                       />
                                     </label>
                                   )}
@@ -3037,14 +3031,12 @@ interface PropertyModalState {
                                 {canEditStructural && (
                                   <label
                                     style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => e.stopPropagation()}
-                                    title="다중 선택"
+                                    {...personRangeSel.getShiftLabelProps(row.rowKey)}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={isSelected}
-                                      onChange={(e) => setRowChecked(row.rowKey, e.target.checked)}
+                                      {...personRangeSel.getInputProps(row.rowKey)}
                                     />
                                   </label>
                                 )}
@@ -3200,31 +3192,18 @@ interface PropertyModalState {
                           <React.Fragment key={row.rowKey}>
                             <tr
                               className={`is-ap-only-row${canEditStructural && isSelected ? ' is-selected-row' : ''}${apDirty ? ' is-ap-dirty-row' : ''}`}
-                              onPointerDown={(e) => {
-                                if (!canEditStructural || e.button !== 0) return;
-                                const target = e.target as HTMLElement;
-                                if (target.closest('input, button, select, textarea')) return;
-                                e.preventDefault();
-                                const nextState = !isSelected;
-                                rowDragRef.current = nextState ? 'select' : 'deselect';
-                                setRowChecked(row.rowKey, nextState);
-                              }}
-                              onPointerEnter={() => {
-                                if (!canEditStructural || rowDragRef.current === null) return;
-                                setRowChecked(row.rowKey, rowDragRef.current === 'select');
-                              }}
+                              {...personRangeSel.getRowProps(rowIdx)}
+                              onMouseDown={(e) => personRangeSel.handleRowBodyMouseDown(row.rowKey, e)}
                             >
                               {canEditStructural && (
                                 <td
-                                  className="person-row-check-cell"
-                                  style={{ textAlign: 'center' }}
-                                  title="클릭 또는 드래그하여 여러 행 선택"
+                                  className="person-row-check-cell cb-select-cell"
+                                  {...personRangeSel.getCellProps(row.rowKey, rowIdx)}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={isSelected}
-                                    readOnly
-                                    style={{ pointerEvents: 'none' }}
+                                    {...personRangeSel.getInputProps(row.rowKey)}
                                   />
                                 </td>
                               )}
@@ -3323,31 +3302,18 @@ interface PropertyModalState {
                         <React.Fragment key={row.rowKey}>
                           <tr
                             className={`${canEditStructural && isSelected ? 'is-selected-row' : ''}${apDirty ? ' is-ap-dirty-row' : ''}`}
-                            onPointerDown={(e) => {
-                              if (!canEditStructural || e.button !== 0) return;
-                              const target = e.target as HTMLElement;
-                              if (target.closest('input, button, select, textarea')) return;
-                              e.preventDefault();
-                              const nextState = !isSelected;
-                              rowDragRef.current = nextState ? 'select' : 'deselect';
-                              setRowChecked(row.rowKey, nextState);
-                            }}
-                            onPointerEnter={() => {
-                              if (!canEditStructural || rowDragRef.current === null) return;
-                              setRowChecked(row.rowKey, rowDragRef.current === 'select');
-                            }}
+                            {...personRangeSel.getRowProps(rowIdx)}
+                            onMouseDown={(e) => personRangeSel.handleRowBodyMouseDown(row.rowKey, e)}
                           >
                             {canEditStructural && (
                               <td
-                                className="person-row-check-cell"
-                                style={{ textAlign: 'center' }}
-                                title="클릭 또는 드래그하여 여러 행 선택"
+                                className="person-row-check-cell cb-select-cell"
+                                {...personRangeSel.getCellProps(row.rowKey, rowIdx)}
                               >
                                 <input
                                   type="checkbox"
                                   checked={isSelected}
-                                  readOnly
-                                  style={{ pointerEvents: 'none' }}
+                                  {...personRangeSel.getInputProps(row.rowKey)}
                                 />
                               </td>
                             )}

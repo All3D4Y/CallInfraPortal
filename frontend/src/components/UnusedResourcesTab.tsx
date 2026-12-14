@@ -15,6 +15,10 @@ import { SegmentedTabs } from './SegmentedTabs';
 import { UnusedIdleBadge, buildUnusedTooltip } from './UnusedIdleBadge';
 import { UnusedUnifiedDeleteModal } from './UnusedUnifiedDeleteModal';
 import {
+  applySetSelectionChanges,
+  useCheckboxRangeSelect,
+} from '../hooks/useCheckboxRangeSelect';
+import {
   UnusedItemsResponse,
   UnusedResourceItemDto,
 } from '../types/portal';
@@ -144,14 +148,13 @@ export const UnusedResourcesTab: React.FC<Props> = ({
   const colSpan = 6 + (canUnifiedDelete ? 1 : 0) + (showActionsCol ? 1 : 0);
   const allChecked = items.length > 0 && items.every((i) => selectedIds.has(i.id));
 
-  const toggleOne = (id: number) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const visibleItemIds = useMemo(() => items.map((i) => i.id), [items]);
+  const unusedRangeSel = useCheckboxRangeSelect<number>({
+    orderedKeys: visibleItemIds,
+    isSelected: (id) => selectedIds.has(id),
+    applyChanges: (changes) => applySetSelectionChanges(setSelectedIds, changes),
+    disabled: !canUnifiedDelete,
+  });
 
   const toggleAll = () => {
     if (allChecked) {
@@ -458,7 +461,7 @@ export const UnusedResourcesTab: React.FC<Props> = ({
                   </td>
                 </tr>
               ) : (
-                items.map((it) => {
+                items.map((it, idx) => {
                   const linkParts: string[] = [];
                   if (it.resourceType === 'AGENT' && it.extNum) linkParts.push(`내선 ${it.extNum}`);
                   if (it.ctiLoginId) linkParts.push(`CTI ${it.ctiLoginId}`);
@@ -466,13 +469,20 @@ export const UnusedResourcesTab: React.FC<Props> = ({
                   if (it.personEmpId && it.personEmpId !== it.resourceKey) linkParts.push(`사번 ${it.personEmpId}`);
 
                   return (
-                    <tr key={it.id} className={selectedIds.has(it.id) ? 'selected-row' : ''}>
+                    <tr
+                      key={it.id}
+                      className={selectedIds.has(it.id) ? 'selected-row' : ''}
+                      {...(canUnifiedDelete ? unusedRangeSel.getRowProps(idx) : {})}
+                    >
                       {canUnifiedDelete && (
-                        <td style={{ textAlign: 'center' }}>
+                        <td
+                          className="cb-select-cell"
+                          {...unusedRangeSel.getCellProps(it.id, idx)}
+                        >
                           <input
                             type="checkbox"
                             checked={selectedIds.has(it.id)}
-                            onChange={() => toggleOne(it.id)}
+                            {...unusedRangeSel.getInputProps(it.id)}
                           />
                         </td>
                       )}

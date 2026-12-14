@@ -17,6 +17,10 @@ import {
 import { api } from '../api/client';
 import { SegmentedTabs } from './SegmentedTabs';
 import { useToast } from './Toast';
+import {
+  applySetSelectionChanges,
+  useCheckboxRangeSelect,
+} from '../hooks/useCheckboxRangeSelect';
 import { ApContextResponse } from '../types/portal';
 import { incrementIpv4, isValidIpv4 } from '../utils/mediaSpec';
 
@@ -520,14 +524,12 @@ export const UnifiedApCreateSection: React.FC<Props> = ({
     }
   };
 
-  const toggleSelectKey = (k: string, checked: boolean) => {
-    setSelectedKeys((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(k);
-      else next.delete(k);
-      return next;
-    });
-  };
+  const draftKeys = useMemo(() => drafts.map((d) => d.key), [drafts]);
+  const draftRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: draftKeys,
+    isSelected: (k) => selectedKeys.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSelectedKeys, changes),
+  });
 
   const hasSpecialSection =
     Boolean(cap?.supportsDynamicOut) ||
@@ -972,13 +974,12 @@ export const UnifiedApCreateSection: React.FC<Props> = ({
                 >
                   <label
                     className="person-tile-check"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
+                    {...draftRangeSel.getShiftLabelProps(d.key)}
                   >
                     <input
                       type="checkbox"
                       checked={isSel}
-                      onChange={(e) => toggleSelectKey(d.key, e.target.checked)}
+                      {...draftRangeSel.getInputProps(d.key)}
                     />
                   </label>
                   {isExistingDup ? (
@@ -1041,13 +1042,12 @@ export const UnifiedApCreateSection: React.FC<Props> = ({
                   <div className="person-profile-head">
                     <label
                       style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => e.stopPropagation()}
+                      {...draftRangeSel.getShiftLabelProps(d.key)}
                     >
                       <input
                         type="checkbox"
                         checked={isSel}
-                        onChange={(e) => toggleSelectKey(d.key, e.target.checked)}
+                        {...draftRangeSel.getInputProps(d.key)}
                       />
                     </label>
                     <div className={`person-cm-avatar ${phoneOn ? 'is-agent' : 'is-general'}`}>
@@ -1123,12 +1123,19 @@ export const UnifiedApCreateSection: React.FC<Props> = ({
                     updateAllDrafts((row, rIdx) => (rIdx === idx ? { ...row, ...patch } : row));
                   };
                   return (
-                    <tr key={d.key}>
-                      <td style={{ textAlign: 'center' }}>
+                    <tr
+                      key={d.key}
+                      className={selectedKeys.has(d.key) ? 'is-selected-row' : undefined}
+                      {...draftRangeSel.getRowProps(idx)}
+                    >
+                      <td
+                        className="cb-select-cell"
+                        {...draftRangeSel.getCellProps(d.key, idx)}
+                      >
                         <input
                           type="checkbox"
                           checked={selectedKeys.has(d.key)}
-                          onChange={(e) => toggleSelectKey(d.key, e.target.checked)}
+                          {...draftRangeSel.getInputProps(d.key)}
                         />
                       </td>
                       <td>

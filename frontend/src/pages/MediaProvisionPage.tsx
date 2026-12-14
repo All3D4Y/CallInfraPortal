@@ -43,6 +43,10 @@ import { SegmentedTabs } from '../components/SegmentedTabs';
 import { UnusedIdleBadge } from '../components/UnusedIdleBadge';
 import { useToast } from '../components/Toast';
 import {
+  applySetSelectionChanges,
+  useCheckboxRangeSelect,
+} from '../hooks/useCheckboxRangeSelect';
+import {
   CustomerDto,
   MediaBatchActionResponse,
   PersonManageItem,
@@ -421,6 +425,16 @@ export const MediaProvisionPage: React.FC<Props> = ({
     const start = recSafePage * recPageSize;
     return recFilteredPairs.slice(start, start + recPageSize);
   }, [recFilteredPairs, recPageSize, recSafePage]);
+
+  const recVisiblePairKeys = useMemo(
+    () => recVisiblePairs.map((p) => `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}`),
+    [recVisiblePairs]
+  );
+  const recRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: recVisiblePairKeys,
+    isSelected: (k) => recSelectedExts.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setRecSelectedExts, changes),
+  });
 
   const recVisibleFlat = useMemo(() => {
     if (recPageSize === 0) return recFilteredFlat;
@@ -817,6 +831,16 @@ export const MediaProvisionPage: React.FC<Props> = ({
     return sttFilteredChannels.slice(start, start + sttChPageSize);
   }, [sttFilteredChannels, sttChPageSize, sttChSafePage]);
 
+  const sttVisibleChExts = useMemo(
+    () => sttVisibleChannels.map((c) => c.ext),
+    [sttVisibleChannels]
+  );
+  const sttChRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: sttVisibleChExts,
+    isSelected: (k) => sttSelectedChExts.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSttSelectedChExts, changes),
+  });
+
   useEffect(() => {
     setSttChPage(0);
   }, [sttChSearch, sttChPageSize]);
@@ -869,6 +893,16 @@ export const MediaProvisionPage: React.FC<Props> = ({
     const start = sttAccSafePage * sttAccPageSize;
     return sttFilteredAccounts.slice(start, start + sttAccPageSize);
   }, [sttFilteredAccounts, sttAccPageSize, sttAccSafePage]);
+
+  const sttVisibleAccountNums = useMemo(
+    () => sttVisibleAccounts.map((a) => a.userNum),
+    [sttVisibleAccounts]
+  );
+  const sttAccRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: sttVisibleAccountNums,
+    isSelected: (k) => sttSelectedUserNums.has(k),
+    applyChanges: (changes) => applySetSelectionChanges(setSttSelectedUserNums, changes),
+  });
 
   useEffect(() => {
     setSttAccPage(0);
@@ -1345,7 +1379,7 @@ export const MediaProvisionPage: React.FC<Props> = ({
                         <table className="data-table">
                           <thead>
                             <tr>
-                              <th style={{ width: 34 }}>
+                              <th style={{ width: 34, textAlign: 'center' }}>
                                 <input
                                   type="checkbox"
                                   checked={
@@ -1411,29 +1445,30 @@ export const MediaProvisionPage: React.FC<Props> = ({
                                 </td>
                               </tr>
                             ) : (
-                              recVisiblePairs.map((p) => {
+                              recVisiblePairs.map((p, idx) => {
                                 const rowKey = `${p.extNum}|${p.main?.sysCode || p.dual?.sysCode || ''}`;
+                                const isChecked = recSelectedExts.has(rowKey);
                                 const editTarget = p.main || p.dual;
                                 return (
                                   <tr
                                     key={rowKey}
+                                    className={isChecked ? 'is-selected-row' : undefined}
                                     style={{ cursor: canWrite && editTarget ? 'pointer' : undefined }}
+                                    {...recRangeSel.getRowProps(idx)}
                                     onDoubleClick={(e) => {
                                       if (!canWrite || !editTarget) return;
-                                      if ((e.target as HTMLElement).closest('input, button, a, label')) return;
+                                      if ((e.target as HTMLElement).closest('input, button, a, label, .cb-select-cell')) return;
                                       openRecEditModal(editTarget, Boolean(p.main && p.dual));
                                     }}
                                   >
-                                    <td>
+                                    <td
+                                      className="cb-select-cell"
+                                      {...recRangeSel.getCellProps(rowKey, idx)}
+                                    >
                                       <input
                                         type="checkbox"
-                                        checked={recSelectedExts.has(rowKey)}
-                                        onChange={(e) => {
-                                          const next = new Set(recSelectedExts);
-                                          if (e.target.checked) next.add(rowKey);
-                                          else next.delete(rowKey);
-                                          setRecSelectedExts(next);
-                                        }}
+                                        checked={isChecked}
+                                        {...recRangeSel.getInputProps(rowKey)}
                                       />
                                     </td>
                                     <td className="mono" style={{ fontWeight: 700 }}>{p.extNum}</td>
@@ -1695,7 +1730,7 @@ export const MediaProvisionPage: React.FC<Props> = ({
                         <table className="data-table">
                           <thead>
                             <tr>
-                              <th style={{ width: 34 }}>
+                              <th style={{ width: 34, textAlign: 'center' }}>
                                 <input
                                   type="checkbox"
                                   checked={
@@ -1728,41 +1763,46 @@ export const MediaProvisionPage: React.FC<Props> = ({
                                 </td>
                               </tr>
                             ) : (
-                              sttVisibleChannels.map((c) => (
-                                <tr key={`${c.chNum}-${c.ext}`}>
-                                  <td>
-                                    <input
-                                      type="checkbox"
-                                      checked={sttSelectedChExts.has(c.ext)}
-                                      onChange={(e) => {
-                                        const next = new Set(sttSelectedChExts);
-                                        if (e.target.checked) next.add(c.ext);
-                                        else next.delete(c.ext);
-                                        setSttSelectedChExts(next);
-                                      }}
-                                    />
-                                  </td>
-                                  <td className="mono" style={{ fontWeight: 700 }}>#{c.chNum}</td>
-                                  <td className="mono">{c.ext}</td>
-                                  <td className="mono">{c.voIP}</td>
-                                  <td>{c.serverName || '-'}</td>
-                                  <td className="mono" style={{ fontSize: 11 }}>{c.modifyTime || c.createTime}</td>
-                                  <td>
-                                    {canWrite && (
-                                      <button
-                                        type="button"
-                                        className="btn xs"
-                                        onClick={() => {
-                                          setSttEditChTarget(c);
-                                          setSttEditChVoip(c.voIP);
-                                        }}
-                                      >
-                                        <Edit3 size={11} /> 수정
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))
+                              sttVisibleChannels.map((c, idx) => {
+                                const isChecked = sttSelectedChExts.has(c.ext);
+                                return (
+                                  <tr
+                                    key={`${c.chNum}-${c.ext}`}
+                                    className={isChecked ? 'is-selected-row' : undefined}
+                                    {...sttChRangeSel.getRowProps(idx)}
+                                  >
+                                    <td
+                                      className="cb-select-cell"
+                                      {...sttChRangeSel.getCellProps(c.ext, idx)}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        {...sttChRangeSel.getInputProps(c.ext)}
+                                      />
+                                    </td>
+                                    <td className="mono" style={{ fontWeight: 700 }}>#{c.chNum}</td>
+                                    <td className="mono">{c.ext}</td>
+                                    <td className="mono">{c.voIP}</td>
+                                    <td>{c.serverName || '-'}</td>
+                                    <td className="mono" style={{ fontSize: 11 }}>{c.modifyTime || c.createTime}</td>
+                                    <td>
+                                      {canWrite && (
+                                        <button
+                                          type="button"
+                                          className="btn xs"
+                                          onClick={() => {
+                                            setSttEditChTarget(c);
+                                            setSttEditChVoip(c.voIP);
+                                          }}
+                                        >
+                                          <Edit3 size={11} /> 수정
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })
                             )}
                           </tbody>
                         </table>
@@ -1829,7 +1869,7 @@ export const MediaProvisionPage: React.FC<Props> = ({
                         <table className="data-table">
                           <thead>
                             <tr>
-                              <th style={{ width: 34 }}>
+                              <th style={{ width: 34, textAlign: 'center' }}>
                                 <input
                                   type="checkbox"
                                   checked={
@@ -1864,47 +1904,52 @@ export const MediaProvisionPage: React.FC<Props> = ({
                                 </td>
                               </tr>
                             ) : (
-                              sttVisibleAccounts.map((a) => (
-                                <tr key={a.userNum}>
-                                  <td>
-                                    <input
-                                      type="checkbox"
-                                      checked={sttSelectedUserNums.has(a.userNum)}
-                                      onChange={(e) => {
-                                        const next = new Set(sttSelectedUserNums);
-                                        if (e.target.checked) next.add(a.userNum);
-                                        else next.delete(a.userNum);
-                                        setSttSelectedUserNums(next);
-                                      }}
-                                    />
-                                  </td>
-                                  <td className="mono" style={{ fontWeight: 700 }}>{a.userId}</td>
-                                  <td>{a.userName}</td>
-                                  <td>{a.groupName || a.groupNum}</td>
-                                  <td className="mono">{a.ext}</td>
-                                  <td className="mono">{a.ctiId}</td>
-                                  <td className="mono">{a.userFax}</td>
-                                  <td style={{ fontSize: 11 }}>{a.authTypeName || a.authType}</td>
-                                  <td>
-                                    {canWrite && (
-                                      <button
-                                        type="button"
-                                        className="btn xs"
-                                        onClick={() => {
-                                          setSttEditAccTarget(a);
-                                          setSttEditAccName(a.userName);
-                                          setSttEditAccExt(a.ext);
-                                          setSttEditAccCti(a.ctiId);
-                                          setSttEditAccVoip(a.userFax);
-                                          setSttEditAccPw('');
-                                        }}
-                                      >
-                                        <Edit3 size={11} /> 수정
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))
+                              sttVisibleAccounts.map((a, idx) => {
+                                const isChecked = sttSelectedUserNums.has(a.userNum);
+                                return (
+                                  <tr
+                                    key={a.userNum}
+                                    className={isChecked ? 'is-selected-row' : undefined}
+                                    {...sttAccRangeSel.getRowProps(idx)}
+                                  >
+                                    <td
+                                      className="cb-select-cell"
+                                      {...sttAccRangeSel.getCellProps(a.userNum, idx)}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        {...sttAccRangeSel.getInputProps(a.userNum)}
+                                      />
+                                    </td>
+                                    <td className="mono" style={{ fontWeight: 700 }}>{a.userId}</td>
+                                    <td>{a.userName}</td>
+                                    <td>{a.groupName || a.groupNum}</td>
+                                    <td className="mono">{a.ext}</td>
+                                    <td className="mono">{a.ctiId}</td>
+                                    <td className="mono">{a.userFax}</td>
+                                    <td style={{ fontSize: 11 }}>{a.authTypeName || a.authType}</td>
+                                    <td>
+                                      {canWrite && (
+                                        <button
+                                          type="button"
+                                          className="btn xs"
+                                          onClick={() => {
+                                            setSttEditAccTarget(a);
+                                            setSttEditAccName(a.userName);
+                                            setSttEditAccExt(a.ext);
+                                            setSttEditAccCti(a.ctiId);
+                                            setSttEditAccVoip(a.userFax);
+                                            setSttEditAccPw('');
+                                          }}
+                                        >
+                                          <Edit3 size={11} /> 수정
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })
                             )}
                           </tbody>
                         </table>

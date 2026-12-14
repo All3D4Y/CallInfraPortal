@@ -19,6 +19,10 @@ import {
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
 import {
+  applyRecordSelectionChanges,
+  useCheckboxRangeSelect,
+} from '../hooks/useCheckboxRangeSelect';
+import {
   CustomerDto,
   DiffEntryDto,
   SnapshotDiffResponse,
@@ -342,6 +346,21 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
     () => visibleEntries.filter((e) => e.diffType !== 'UNCHANGED'),
     [visibleEntries]
   );
+
+  const selectableVisibleKeys = useMemo(
+    () => selectableVisible.map((e) => e.identityKey),
+    [selectableVisible]
+  );
+  const selectableIdxByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    selectableVisibleKeys.forEach((k, i) => map.set(k, i));
+    return map;
+  }, [selectableVisibleKeys]);
+  const diffRangeSel = useCheckboxRangeSelect<string>({
+    orderedKeys: selectableVisibleKeys,
+    isSelected: (k) => Boolean(selectedKeys[k]),
+    applyChanges: (changes) => applyRecordSelectionChanges(setSelectedKeys, changes),
+  });
 
   const allVisibleSelected =
     selectableVisible.length > 0 && selectableVisible.every((e) => selectedKeys[e.identityKey]);
@@ -761,22 +780,29 @@ export const SnapshotsPage: React.FC<Props> = ({ customers, canRestore = true })
                 ) : (
                   visibleEntries.map((e) => {
                     const isExpanded = Boolean(expandedKeys[e.identityKey]);
+                    const isChecked = Boolean(selectedKeys[e.identityKey]);
+                    const selIdx = selectableIdxByKey.get(e.identityKey);
                     const showDisplayName = e.name && e.name !== e.naturalKey;
                     return (
                       <React.Fragment key={e.identityKey}>
                         <tr
-                          className={isExpanded ? 'selected-row' : ''}
+                          className={`${isExpanded ? 'selected-row' : ''}${!isExpanded && isChecked ? ' is-selected-row' : ''}`.trim()}
                           onClick={() => toggleRowExpand(e.identityKey)}
                           style={{ cursor: 'pointer' }}
+                          {...(selIdx !== undefined ? diffRangeSel.getRowProps(selIdx) : {})}
                         >
-                          <td style={{ textAlign: 'center' }} onClick={(ev) => ev.stopPropagation()}>
-                            {e.diffType !== 'UNCHANGED' && (
+                          <td
+                            className={selIdx !== undefined ? 'cb-select-cell' : undefined}
+                            style={selIdx === undefined ? { textAlign: 'center' } : undefined}
+                            {...(selIdx !== undefined
+                              ? diffRangeSel.getCellProps(e.identityKey, selIdx)
+                              : { onClick: (ev: React.MouseEvent) => ev.stopPropagation() })}
+                          >
+                            {selIdx !== undefined && (
                               <input
                                 type="checkbox"
-                                checked={Boolean(selectedKeys[e.identityKey])}
-                                onChange={(ev) =>
-                                  setSelectedKeys((p) => ({ ...p, [e.identityKey]: ev.target.checked }))
-                                }
+                                checked={isChecked}
+                                {...diffRangeSel.getInputProps(e.identityKey)}
                               />
                             )}
                           </td>
