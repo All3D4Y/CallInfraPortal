@@ -281,8 +281,8 @@ export const UsageAnalyticsPage: React.FC<Props> = ({ onBack }) => {
         </div>
       </div>
 
-      <div className="portal-page-viewport">
-        <div className="portal-page-shell" style={{ gap: 12 }}>
+      <div className="portal-page-viewport is-scroll">
+        <div className="portal-page-shell" style={{ gap: 12, paddingBottom: 12, flexShrink: 0 }}>
           {/* Compact Filter Bar */}
           <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
