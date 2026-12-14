@@ -71,8 +71,8 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
         </div>
       </div>
 
-      <div className="ccp-entry-screen">
-        <div className="ccp-entry-actions" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', maxWidth: 840 }}>
+      <div className="portal-hub-screen">
+        <div className="portal-hub-grid">
           <button
             type="button"
             className="ccp-entry-btn is-detail"
