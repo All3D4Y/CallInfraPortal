@@ -43,6 +43,7 @@ public class JwtTokenProvider {
                 .claim("role", role)
                 .claim("displayName", displayName)
                 .claim("tokenType", "ACCESS")
+                .claim("iatMs", now.getTime())
                 .setIssuedAt(now)
                 .setExpiration(exp)
                 .signWith(signingKey, SignatureAlgorithm.HS256)

@@ -44,7 +44,13 @@ public class SecurityConfig {
                 .anyRequest().permitAll()
             .and()
             .exceptionHandling()
-                .authenticationEntryPoint((req, res, ex) -> writeError(res, HttpServletResponse.SC_UNAUTHORIZED, "인증이 필요합니다. 다시 로그인해 주세요.", req.getRequestURI()))
+                .authenticationEntryPoint((req, res, ex) -> {
+                    boolean forceLoggedOut = Boolean.TRUE.equals(req.getAttribute(JwtAuthFilter.ATTR_FORCE_LOGOUT));
+                    String msg = forceLoggedOut
+                            ? "관리자에 의해 세션이 종료되었습니다."
+                            : "인증이 필요합니다. 다시 로그인해 주세요.";
+                    writeError(res, HttpServletResponse.SC_UNAUTHORIZED, msg, req.getRequestURI());
+                })
                 .accessDeniedHandler((req, res, ex) -> writeError(res, HttpServletResponse.SC_FORBIDDEN, "접근 권한이 없습니다.", req.getRequestURI()))
             .and()
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

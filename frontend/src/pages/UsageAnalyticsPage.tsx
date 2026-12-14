@@ -18,7 +18,9 @@ import {
 import { api } from '../api/client';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { useToast } from '../components/Toast';
+import { ActiveSessionsModal } from '../components/modals/ActiveSessionsModal';
 import {
+  ActiveSessionsResponse,
   UsageDailyTrendRow,
   UsageRoleScope,
   UsageSummaryResponse,
@@ -97,6 +99,8 @@ export const UsageAnalyticsPage: React.FC<Props> = ({ onBack }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [exporting, setExporting] = useState<boolean>(false);
   const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionsResponse | null>(null);
+  const [sessionsModalOpen, setSessionsModalOpen] = useState<boolean>(false);
 
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('ccp');
   const [detailTab, setDetailTab] = useState<DetailTab>('centers');
@@ -139,9 +143,28 @@ export const UsageAnalyticsPage: React.FC<Props> = ({ onBack }) => {
     }
   }, [fromDate, toDate, roleScope, customerFilter, notify]);
 
+  const loadLiveSessions = useCallback(async () => {
+    try {
+      const live = await api.getActiveSessions();
+      setActiveSessions(live);
+    } catch {
+      // ignore transient errors
+    }
+  }, []);
+
   useEffect(() => {
     void loadSummary();
   }, [loadSummary]);
+
+  useEffect(() => {
+    void loadLiveSessions();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadLiveSessions();
+      }
+    }, 20_000);
+    return () => window.clearInterval(id);
+  }, [loadLiveSessions]);
 
   const handleExportCsv = async () => {
     setExporting(true);
@@ -254,6 +277,17 @@ export const UsageAnalyticsPage: React.FC<Props> = ({ onBack }) => {
               {data.fromDate} ~ {data.toDate} ({data.daysInRange}일)
             </span>
           )}
+          <button
+            type="button"
+            className={`live-session-chip${(activeSessions?.totalCount ?? 0) === 0 ? ' is-empty' : ''}`}
+            onClick={() => setSessionsModalOpen(true)}
+          >
+            <span className={`live-session-dot ${(activeSessions?.totalCount ?? 0) > 0 ? 'is-online' : ''}`} />
+            <span className="mono">현재 접속 {activeSessions?.totalCount ?? 0}명</span>
+            {activeSessions && activeSessions.ccpCount > 0 && (
+              <span className="mono" style={{ opacity: 0.82 }}>· CCP {activeSessions.ccpCount}</span>
+            )}
+          </button>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
@@ -274,7 +308,15 @@ export const UsageAnalyticsPage: React.FC<Props> = ({ onBack }) => {
             <Download size={13} />
             <span>{exporting ? '생성 중...' : 'CSV 내보내기'}</span>
           </button>
-          <button type="button" className="btn sm" disabled={loading} onClick={() => void loadSummary()}>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={loading}
+            onClick={() => {
+              void loadSummary();
+              void loadLiveSessions();
+            }}
+          >
             <RefreshCw size={13} className={loading ? 'spin' : undefined} />
             <span>새로고침</span>
           </button>
@@ -852,6 +894,12 @@ export const UsageAnalyticsPage: React.FC<Props> = ({ onBack }) => {
           )}
         </div>
       </div>
+
+      <ActiveSessionsModal
+        open={sessionsModalOpen}
+        onClose={() => setSessionsModalOpen(false)}
+        onSessionsUpdated={setActiveSessions}
+      />
     </div>
   );
 };

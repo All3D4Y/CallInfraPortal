@@ -160,4 +160,40 @@ public class AuthDtos {
         public Boolean allowUnusedRead;
         public Map<String, Boolean> permissionOverrides;
     }
+
+    public static class ActiveSessionDto {
+        public String username = "";
+        public String displayName = "";
+        public String role = "";
+        public List<String> assignedCenters = new ArrayList<>();
+        public String status = "ACTIVE";          // CCP | ACTIVE | IDLE
+        public String mode = "PORTAL";            // CCP_PIP | CCP_WIDGET | CCP_TAB | PORTAL_ACTIVE | PORTAL
+        public String modeLabel = "포탈";
+        public List<String> activeModes = new ArrayList<>();
+        public String currentTarget = "";
+        public String clientIp = "";
+        public String clientEnv = "";
+        public String loginAt = "";
+        public String lastActiveAt = "";
+        public long lastSeenSecondsAgo;
+        public long idleSeconds;
+        public long sessionDurationMinutes;
+        public Boolean streamOk;
+        public boolean currentUser;
+    }
+
+    public static class ActiveSessionsResponse {
+        public int totalCount;
+        public int ccpCount;
+        public int activeCount;
+        public int idleCount;
+        public String generatedAt = "";
+        public List<ActiveSessionDto> sessions = new ArrayList<>();
+    }
+
+    public static class ForceLogoutResponse {
+        public boolean ok;
+        public String username = "";
+        public String message = "";
+    }
 }

@@ -28,7 +28,15 @@ import {
 import { api, subscribeCcpStream } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SegmentedTabs } from '../components/SegmentedTabs';
-import { AuditLogRowDto, CcpSummaryResponse, CustomerDto, NavTabId, UnusedPreviewResponse } from '../types/portal';
+import { ActiveSessionsModal } from '../components/modals/ActiveSessionsModal';
+import {
+  ActiveSessionsResponse,
+  AuditLogRowDto,
+  CcpSummaryResponse,
+  CustomerDto,
+  NavTabId,
+  UnusedPreviewResponse,
+} from '../types/portal';
 import { UnusedIdleBadge } from '../components/UnusedIdleBadge';
 import {
   DashboardWidgetId,
@@ -151,6 +159,8 @@ export const DashboardPage: React.FC<Props> = ({
   const [ccpSummary, setCcpSummary] = useState<CcpSummaryResponse | null>(null);
   const [unusedPreview, setUnusedPreview] = useState<UnusedPreviewResponse | null>(null);
   const [unusedSyncing, setUnusedSyncing] = useState(false);
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionsResponse | null>(null);
+  const [sessionsModalOpen, setSessionsModalOpen] = useState(false);
 
   const loadUnusedPreview = () => {
     api
@@ -203,6 +213,21 @@ export const DashboardPage: React.FC<Props> = ({
         .catch(() => {});
     }
   }, [isAdmin, permissions, permissionsLoaded]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const poll = () => {
+      api
+        .getActiveSessions()
+        .then(setActiveSessions)
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') poll();
+    }, 25_000);
+    return () => window.clearInterval(id);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!permissionsLoaded || !can('ccp')) {
@@ -448,12 +473,25 @@ export const DashboardPage: React.FC<Props> = ({
                 </span>
                 {canCcp ? '실시간 운영 현황' : '인프라 운영 현황'}
               </span>
-              {canCcp && (
-                <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'neutral'}`}>
-                  <span className="dot" />
-                  {ccpSummary?.statServerConnected ? 'LIVE' : '대기'}
-                </span>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {isAdmin && previewRole === 'ADMIN' && (
+                  <button
+                    type="button"
+                    className={`live-session-chip${(activeSessions?.totalCount ?? 0) === 0 ? ' is-empty' : ''}`}
+                    style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+                    onClick={() => setSessionsModalOpen(true)}
+                  >
+                    <span className={`live-session-dot ${(activeSessions?.totalCount ?? 0) > 0 ? 'is-online' : ''}`} />
+                    <span className="mono">접속 {activeSessions?.totalCount ?? 0}명</span>
+                  </button>
+                )}
+                {canCcp && (
+                  <span className={`pill ${ccpSummary?.statServerConnected ? 'ok' : 'neutral'}`}>
+                    <span className="dot" />
+                    {ccpSummary?.statServerConnected ? 'LIVE' : '대기'}
+                  </span>
+                )}
+              </div>
             </div>
 
             <button type="button" className="dash-hero-stat" onClick={() => toggleExpand('kpi-overview')}>
@@ -1141,6 +1179,14 @@ export const DashboardPage: React.FC<Props> = ({
             ))}
         </div>
       </div>
+
+      {isAdmin && (
+        <ActiveSessionsModal
+          open={sessionsModalOpen}
+          onClose={() => setSessionsModalOpen(false)}
+          onSessionsUpdated={setActiveSessions}
+        />
+      )}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import {
+  ActiveSessionsResponse,
   AffiliationMajorDto,
   ApAgentUpdateItem,
   ApBatchCreateResponse,
@@ -33,6 +34,7 @@ import {
   DialPlanCenterDto,
   DialPlanDatabaseDto,
   EmptyNumberReportDto,
+  ForceLogoutResponse,
   HealthResponse,
   IpAllowlistResponse,
   LoginResponse,
@@ -104,8 +106,8 @@ export function setStoredToken(token: string | null) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-let onUnauthorizedCallback: (() => void) | null = null;
-export function setUnauthorizedHandler(cb: (() => void) | null) {
+let onUnauthorizedCallback: ((reason?: string) => void) | null = null;
+export function setUnauthorizedHandler(cb: ((reason?: string) => void) | null) {
   onUnauthorizedCallback = cb;
 }
 
@@ -124,11 +126,6 @@ async function requestJson<T>(
   }
 
   const res = await fetch(url, { ...options, headers });
-  if (res.status === 401 && !skipAuthRedirect) {
-    setStoredToken(null);
-    if (onUnauthorizedCallback) onUnauthorizedCallback();
-  }
-
   const text = await res.text();
   let parsed: any = null;
   if (text) {
@@ -137,6 +134,12 @@ async function requestJson<T>(
     } catch {
       parsed = { message: text };
     }
+  }
+
+  if (res.status === 401 && !skipAuthRedirect) {
+    setStoredToken(null);
+    const serverMsg = typeof parsed?.message === 'string' ? parsed.message : undefined;
+    if (onUnauthorizedCallback) onUnauthorizedCallback(serverMsg);
   }
 
   if (!res.ok) {
@@ -208,6 +211,12 @@ export const api = {
   me: () => requestJson<UserInfo>('/api/auth/me'),
   getSessionPolicy: () => requestJson<SessionPolicyDto>('/api/auth/session-policy'),
   getAdminSessionPolicy: () => requestJson<SessionPolicyDto>('/api/admin/session-policy'),
+  getActiveSessions: () => requestJson<ActiveSessionsResponse>('/api/admin/sessions'),
+  forceLogoutSession: (username: string) =>
+    requestJson<ForceLogoutResponse>(
+      `/api/admin/sessions/${encodeURIComponent(username)}/force-logout`,
+      { method: 'POST' }
+    ),
   updateAdminSessionPolicy: (payload: SessionPolicyUpdateRequest) =>
     requestJson<SessionPolicyDto>('/api/admin/session-policy', {
       method: 'PUT',

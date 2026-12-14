@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   Building2,
@@ -10,6 +11,7 @@ import {
   KeyRound,
   Layers,
   Lock,
+  LogOut,
   RefreshCw,
   RotateCcw,
   Sliders,
@@ -23,8 +25,16 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { CenterPickerModal } from '../components/CenterPickerModal';
+import { ActiveSessionsModal, formatRelativeSecKo } from '../components/modals/ActiveSessionsModal';
 import { AffiliationSettingsPanel, PORTAL_PERMISSION_ROWS } from '../components/admin/AffiliationSettingsPanel';
-import { AffiliationMajorDto, AffiliationSubDto, CustomerDto, UserInfo } from '../types/portal';
+import {
+  ActiveSessionDto,
+  ActiveSessionsResponse,
+  AffiliationMajorDto,
+  AffiliationSubDto,
+  CustomerDto,
+  UserInfo,
+} from '../types/portal';
 
 interface AdminUsersProps {
   onRbacChanged?: () => void;
@@ -133,17 +143,35 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   const [permDraftOverrides, setPermDraftOverrides] = useState<Record<string, boolean>>({});
   const [savingPerms, setSavingPerms] = useState(false);
 
+  // Live active sessions presence & filter
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionsResponse | null>(null);
+  const [onlineOnly, setOnlineOnly] = useState(false);
+  const [sessionsModalOpen, setSessionsModalOpen] = useState(false);
+  const [kickConfirmUser, setKickConfirmUser] = useState<string | null>(null);
+  const [kickingUser, setKickingUser] = useState<string | null>(null);
+
+  const loadActiveSessions = async () => {
+    try {
+      const res = await api.getActiveSessions();
+      setActiveSessions(res);
+    } catch {
+      // ignore transient poll errors
+    }
+  };
+
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [list, affs, custList] = await Promise.all([
+      const [list, affs, custList, live] = await Promise.all([
         api.listUsers(),
         api.getAffiliations(),
         api.listCustomers().catch(() => []),
+        api.getActiveSessions().catch(() => null),
       ]);
       setUsers(list);
       setCatalog(Array.isArray(affs) ? affs : []);
       setCustomers(Array.isArray(custList) ? custList : []);
+      if (live) setActiveSessions(live);
       setUsersLoadedAtMs(Date.now());
       setNowMs(Date.now());
     } catch (e: any) {
@@ -161,6 +189,43 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
   useEffect(() => {
     if (user?.role === 'ADMIN') loadAll();
   }, [user]);
+
+  useEffect(() => {
+    if (user?.role !== 'ADMIN') return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadActiveSessions();
+      }
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [user?.role]);
+
+  const sessionByUser = useMemo(() => {
+    const map = new Map<string, ActiveSessionDto>();
+    (activeSessions?.sessions || []).forEach((s) => {
+      map.set(s.username.toLowerCase(), s);
+    });
+    return map;
+  }, [activeSessions]);
+
+  const displayedUsers = useMemo(() => {
+    if (!onlineOnly) return users;
+    return users.filter((u) => sessionByUser.has(u.username.toLowerCase()));
+  }, [users, onlineOnly, sessionByUser]);
+
+  const handleInlineForceLogout = async (username: string) => {
+    setKickingUser(username);
+    try {
+      const resp = await api.forceLogoutSession(username);
+      notify(resp?.message || `${username} 세션을 종료했습니다.`, 'ok');
+      setKickConfirmUser(null);
+      await loadActiveSessions();
+    } catch (e: any) {
+      notify(e?.message || '강제 로그아웃 실패', 'err');
+    } finally {
+      setKickingUser(null);
+    }
+  };
 
   const subLookup = useMemo(() => {
     const map = new Map<string, { major: AffiliationMajorDto; sub: AffiliationSubDto }>();
@@ -638,8 +703,27 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
           {subTab === 'users' ? (
           <div key="users" className="card is-fit tab-panel-enter">
             <div className="block-header">
-              <div className="block-title-group">
+              <div className="block-title-group" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <span className="block-title">사용자</span>
+                <button
+                  type="button"
+                  className={`live-session-chip${onlineOnly ? ' is-selected' : ''}${(activeSessions?.totalCount ?? 0) === 0 ? ' is-empty' : ''}`}
+                  onClick={() => setOnlineOnly((v) => !v)}
+                  title="접속 중인 사용자만 필터링"
+                >
+                  <span className={`live-session-dot ${(activeSessions?.totalCount ?? 0) > 0 ? 'is-online' : ''}`} />
+                  <span className="mono">접속 중 {activeSessions?.totalCount ?? 0}명</span>
+                  {activeSessions && activeSessions.ccpCount > 0 && (
+                    <span className="mono" style={{ opacity: 0.85 }}>· CCP {activeSessions.ccpCount}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="btn xs"
+                  onClick={() => setSessionsModalOpen(true)}
+                >
+                  <Activity size={11} /> 접속 상세
+                </button>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <button type="button" className="btn sm" disabled={loading} onClick={loadAll}>
@@ -666,13 +750,31 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => {
+                  {displayedUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: 'var(--muted)' }}>
+                        {onlineOnly ? '현재 접속 중인 사용자가 없습니다.' : '등록된 사용자가 없습니다.'}
+                      </td>
+                    </tr>
+                  ) : displayedUsers.map((u) => {
                     const superAcc = isSuperUser(u);
                     const isCenterScoped = !superAcc && Boolean(u.centerScoped);
                     const isPendingDelete = Boolean(u.deletedAt);
                     const ovEntries = Object.entries(u.permissionOverrides || {});
                     const allowCount = ovEntries.filter(([, v]) => v === true).length;
                     const denyCount = ovEntries.filter(([, v]) => v === false).length;
+                    const liveSess = sessionByUser.get(u.username.toLowerCase()) || null;
+                    const isIdleSess = liveSess?.status === 'IDLE';
+                    const liveLabel = liveSess
+                      ? liveSess.status === 'CCP'
+                        ? `${liveSess.modeLabel}${liveSess.currentTarget ? ` · ${liveSess.currentTarget}` : ''}`
+                        : liveSess.status === 'ACTIVE'
+                          ? `접속 중${liveSess.currentTarget ? ` · ${liveSess.currentTarget}` : ''}`
+                          : `유휴 · ${formatRelativeSecKo(liveSess.idleSeconds)}`
+                      : '';
+                    const liveTitle = liveSess
+                      ? `IP: ${liveSess.clientIp || '-'} (${liveSess.clientEnv || '-'})\n로그인: ${liveSess.loginAt || '-'}\n최근 활동: ${liveSess.lastActiveAt || '-'}`
+                      : undefined;
                     return (
                       <tr key={u.id} className={isPendingDelete ? 'is-pending-delete-row' : undefined}>
                         <td className="mono">{u.id}</td>
@@ -725,10 +827,19 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                               </span>
                             </div>
                           ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                               <span className={`pill ${u.isActive ? 'ok' : 'err'}`}>
                                 {u.isActive ? '활성' : '중지'}
                               </span>
+                              {liveSess && (
+                                <span
+                                  className={`live-session-inline-tag${isIdleSess ? ' is-idle' : ''}`}
+                                  title={liveTitle}
+                                >
+                                  <span className={`live-session-dot ${isIdleSess ? 'is-idle' : 'is-online'}`} />
+                                  <span>{liveLabel}</span>
+                                </span>
+                              )}
                               {!u.isActive && (u.failedLoginAttempts || 0) >= 5 && (
                                 <span style={{ fontSize: 10.5, color: 'var(--err-fg)', fontWeight: 600 }}>
                                   PW {u.failedLoginAttempts}회 오류 잠금
@@ -862,6 +973,37 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
                                     {u.isActive ? '계정 중지' : '활성화'}
                                   </button>
                                 )}
+                                {liveSess && !liveSess.currentUser && (
+                                  kickConfirmUser === u.username ? (
+                                    <div style={{ display: 'inline-flex', gap: 4 }}>
+                                      <button
+                                        type="button"
+                                        className="btn xs danger"
+                                        disabled={kickingUser === u.username}
+                                        onClick={() => void handleInlineForceLogout(u.username)}
+                                      >
+                                        종료 확인
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn xs"
+                                        disabled={kickingUser === u.username}
+                                        onClick={() => setKickConfirmUser(null)}
+                                      >
+                                        취소
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="btn xs warn"
+                                      onClick={() => setKickConfirmUser(u.username)}
+                                      title="현재 접속 중인 세션을 즉시 종료"
+                                    >
+                                      <LogOut size={11} /> 강제 종료
+                                    </button>
+                                  )
+                                )}
                                 {!superAcc && u.username !== user?.username && (
                                   <button
                                     type="button"
@@ -895,6 +1037,12 @@ export const AdminUsersPage: React.FC<AdminUsersProps> = ({ onRbacChanged }) => 
         )}
         </div>
       </div>
+
+      <ActiveSessionsModal
+        open={sessionsModalOpen}
+        onClose={() => setSessionsModalOpen(false)}
+        onSessionsUpdated={setActiveSessions}
+      />
 
       {/* Modal 1: Progressive Disclosure Account Creation Wizard */}
       {createModalOpen && (

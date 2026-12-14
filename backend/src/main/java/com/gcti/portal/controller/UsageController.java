@@ -3,12 +3,14 @@ package com.gcti.portal.controller;
 import com.gcti.portal.dto.UsageDtos.FeatureEventRequest;
 import com.gcti.portal.dto.UsageDtos.HeartbeatRequest;
 import com.gcti.portal.dto.UsageDtos.UsageSummaryResponse;
+import com.gcti.portal.service.ActiveSessionService;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.RbacAndPrefsService;
 import com.gcti.portal.service.UsageAnalyticsService;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import javax.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -24,19 +26,31 @@ public class UsageController {
     private final UsageAnalyticsService usageService;
     private final AuditService auditService;
     private final RbacAndPrefsService rbac;
+    private final ActiveSessionService activeSessionService;
 
     public UsageController(
             UsageAnalyticsService usageService,
             AuditService auditService,
-            RbacAndPrefsService rbac) {
+            RbacAndPrefsService rbac,
+            ActiveSessionService activeSessionService) {
         this.usageService = usageService;
         this.auditService = auditService;
         this.rbac = rbac;
+        this.activeSessionService = activeSessionService;
     }
 
     @PostMapping("/api/usage/heartbeat")
-    public Map<String, Object> recordHeartbeat(@RequestBody HeartbeatRequest req) {
+    public Map<String, Object> recordHeartbeat(@RequestBody HeartbeatRequest req, HttpServletRequest request) {
         String user = auditService.currentUsername();
+        if (req != null) {
+            activeSessionService.recordHeartbeat(
+                    user,
+                    req.mode,
+                    req.customerName,
+                    req.streamOk,
+                    ActiveSessionService.resolveClientIp(request),
+                    request != null ? request.getHeader("User-Agent") : "");
+        }
         boolean accepted = usageService.recordHeartbeat(user, req);
         return Collections.<String, Object>singletonMap("accepted", accepted);
     }
@@ -44,6 +58,14 @@ public class UsageController {
     @PostMapping("/api/usage/event")
     public Map<String, Object> recordEvent(@RequestBody FeatureEventRequest req) {
         String user = auditService.currentUsername();
+        if (req != null) {
+            activeSessionService.recordMenuOrFeature(
+                    user,
+                    req.category,
+                    req.eventType,
+                    req.targetKey,
+                    req.customerName);
+        }
         boolean accepted = usageService.recordEvent(user, req);
         return Collections.<String, Object>singletonMap("accepted", accepted);
     }

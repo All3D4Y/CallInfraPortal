@@ -2000,3 +2000,42 @@ export interface UsageSummaryResponse {
   availableCustomers: string[];
 }
 
+export type ActiveSessionStatus = 'CCP' | 'ACTIVE' | 'IDLE';
+
+export interface ActiveSessionDto {
+  username: string;
+  displayName: string;
+  role: string;
+  assignedCenters: string[];
+  status: ActiveSessionStatus | string;
+  mode: string;
+  modeLabel: string;
+  activeModes: string[];
+  currentTarget: string;
+  clientIp: string;
+  clientEnv: string;
+  loginAt: string;
+  lastActiveAt: string;
+  lastSeenSecondsAgo: number;
+  idleSeconds: number;
+  sessionDurationMinutes: number;
+  streamOk?: boolean | null;
+  currentUser: boolean;
+}
+
+export interface ActiveSessionsResponse {
+  totalCount: number;
+  ccpCount: number;
+  activeCount: number;
+  idleCount: number;
+  generatedAt: string;
+  sessions: ActiveSessionDto[];
+}
+
+export interface ForceLogoutResponse {
+  ok: boolean;
+  username: string;
+  message: string;
+}
+
+

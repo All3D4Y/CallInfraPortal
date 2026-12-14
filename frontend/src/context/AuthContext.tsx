@@ -350,19 +350,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [syncCcpHeartbeat]
   );
 
-  const handleUnauthorized = useCallback(() => {
-    const wasLoggedIn = loggedInRef.current;
-    syncCcpHeartbeat(false);
-    setWarningRemainingSec(null);
-    setPendingPasswordSetup(null);
-    tokenExpiresAtRef.current = null;
-    setUser(null);
-    if (wasLoggedIn && !autoLogoutInFlightRef.current) {
-      const recent = readRecentLogoutNotice();
-      const notice = recent || '세션이 만료되어 자동 로그아웃되었습니다.';
-      setLogoutNotice(notice);
-    }
-  }, [syncCcpHeartbeat]);
+  const handleUnauthorized = useCallback(
+    (serverReason?: string) => {
+      const wasLoggedIn = loggedInRef.current;
+      syncCcpHeartbeat(false);
+      setWarningRemainingSec(null);
+      setPendingPasswordSetup(null);
+      tokenExpiresAtRef.current = null;
+      setUser(null);
+      if (wasLoggedIn && !autoLogoutInFlightRef.current) {
+        if (serverReason && serverReason.includes('관리자에 의해')) {
+          writeLogoutNotice(serverReason);
+          setLogoutNotice(serverReason);
+        } else {
+          const recent = readRecentLogoutNotice();
+          const notice = recent || '세션이 만료되어 자동 로그아웃되었습니다.';
+          setLogoutNotice(notice);
+        }
+      }
+    },
+    [syncCcpHeartbeat]
+  );
 
   useEffect(() => {
     setUnauthorizedHandler(handleUnauthorized);

@@ -1,10 +1,12 @@
 package com.gcti.portal.controller;
 
+import com.gcti.portal.dto.AuthDtos.ActiveSessionsResponse;
 import com.gcti.portal.dto.AuthDtos.ChangePasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CheckUsernameRequest;
 import com.gcti.portal.dto.AuthDtos.CheckUsernameResponse;
 import com.gcti.portal.dto.AuthDtos.CompleteInitialPasswordRequest;
 import com.gcti.portal.dto.AuthDtos.CreateUserRequest;
+import com.gcti.portal.dto.AuthDtos.ForceLogoutResponse;
 import com.gcti.portal.dto.AuthDtos.IpAllowlistAddRequest;
 import com.gcti.portal.dto.AuthDtos.IpAllowlistMemoRequest;
 import com.gcti.portal.dto.AuthDtos.IpAllowlistRemoveRequest;
@@ -17,6 +19,7 @@ import com.gcti.portal.dto.AuthDtos.SessionPolicyDto;
 import com.gcti.portal.dto.AuthDtos.SessionPolicyUpdateRequest;
 import com.gcti.portal.dto.AuthDtos.UpdateUserRequest;
 import com.gcti.portal.dto.AuthDtos.UserInfoDto;
+import com.gcti.portal.service.ActiveSessionService;
 import com.gcti.portal.service.AuditService;
 import com.gcti.portal.service.AuthService;
 import com.gcti.portal.service.IpAllowlistService;
@@ -47,18 +50,21 @@ public class AuthController {
     private final SessionSecurityService sessionSecurityService;
     private final IpAllowlistService ipAllowlistService;
     private final RbacAndPrefsService rbacService;
+    private final ActiveSessionService activeSessionService;
 
     public AuthController(
             AuthService authService,
             AuditService auditService,
             SessionSecurityService sessionSecurityService,
             IpAllowlistService ipAllowlistService,
-            RbacAndPrefsService rbacService) {
+            RbacAndPrefsService rbacService,
+            ActiveSessionService activeSessionService) {
         this.authService = authService;
         this.auditService = auditService;
         this.sessionSecurityService = sessionSecurityService;
         this.ipAllowlistService = ipAllowlistService;
         this.rbacService = rbacService;
+        this.activeSessionService = activeSessionService;
     }
 
     @PostMapping("/auth/check-username")
@@ -67,15 +73,32 @@ public class AuthController {
     }
 
     @PostMapping("/auth/login")
-    public LoginResponse login(@RequestBody LoginRequest req) {
-        return authService.login(req);
+    public LoginResponse login(@RequestBody LoginRequest req, HttpServletRequest request) {
+        LoginResponse resp = authService.login(req);
+        if (resp != null && resp.token != null && !resp.token.isEmpty() && resp.user != null) {
+            activeSessionService.recordLogin(
+                    resp.user.username,
+                    resolveClientIp(request),
+                    request != null ? request.getHeader("User-Agent") : "",
+                    resp.tokenExpiresAt != null ? resp.tokenExpiresAt : 0L);
+        }
+        return resp;
     }
 
     @PostMapping("/auth/complete-initial-password")
     public LoginResponse completeInitialPassword(
             Authentication auth,
+            HttpServletRequest request,
             @RequestBody CompleteInitialPasswordRequest req) {
-        return authService.completeInitialPassword(String.valueOf(auth.getPrincipal()), req);
+        LoginResponse resp = authService.completeInitialPassword(String.valueOf(auth.getPrincipal()), req);
+        if (resp != null && resp.token != null && !resp.token.isEmpty() && resp.user != null) {
+            activeSessionService.recordLogin(
+                    resp.user.username,
+                    resolveClientIp(request),
+                    request != null ? request.getHeader("User-Agent") : "",
+                    resp.tokenExpiresAt != null ? resp.tokenExpiresAt : 0L);
+        }
+        return resp;
     }
 
     @GetMapping("/auth/me")
@@ -161,11 +184,29 @@ public class AuthController {
         return request.getRemoteAddr() != null ? request.getRemoteAddr().trim() : "";
     }
 
+    @GetMapping("/admin/sessions")
+    public ActiveSessionsResponse getActiveSessions(Authentication auth) {
+        rbacService.requirePermission("admin.users");
+        String principal = auth != null && auth.getPrincipal() != null ? String.valueOf(auth.getPrincipal()) : "";
+        return activeSessionService.getActiveSessions(principal);
+    }
+
+    @PostMapping("/admin/sessions/{username}/force-logout")
+    public ForceLogoutResponse forceLogoutUser(
+            Authentication auth,
+            @PathVariable String username) {
+        rbacService.requirePermission("admin.users");
+        String actor = auth != null && auth.getPrincipal() != null ? String.valueOf(auth.getPrincipal()) : "admin";
+        return activeSessionService.forceLogout(username, actor);
+    }
+
     @PostMapping("/auth/logout")
     public Map<String, Object> logout(
             Authentication auth,
             @RequestBody(required = false) LogoutRequest req) {
         if (auth != null && auth.getPrincipal() != null) {
+            String principal = String.valueOf(auth.getPrincipal());
+            activeSessionService.recordLogout(principal);
             String detail = "로그아웃";
             if (req != null && "IDLE_TIMEOUT".equalsIgnoreCase(req.reason)) {
                 int mins = req.idleMinutes != null && req.idleMinutes > 0
@@ -173,8 +214,8 @@ public class AuthController {
                         : sessionSecurityService.getPolicy().idleTimeoutMinutes;
                 detail = "자동 로그아웃 (미사용 " + mins + "분 경과)";
             }
-            auditService.recordWithOperator(String.valueOf(auth.getPrincipal()),
-                    "LOGOUT", "Portal", "User", String.valueOf(auth.getPrincipal()),
+            auditService.recordWithOperator(principal,
+                    "LOGOUT", "Portal", "User", principal,
                     "", "", detail, null);
         }
         return Collections.singletonMap("ok", Boolean.TRUE);
