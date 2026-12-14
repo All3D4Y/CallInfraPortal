@@ -1,12 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Clock, Globe, Lock, ServerCog, ShieldCheck } from 'lucide-react';
+import { ArrowRight, BarChart3, Clock, Globe, Lock, ServerCog, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AdminInfraPage } from './AdminInfraPage';
 import { ApAdminPage } from './ApAdminPage';
 import { SessionSecurityPage } from './SessionSecurityPage';
 import { UnusedResourceSettingsPage } from './UnusedResourceSettingsPage';
+import { UsageAnalyticsPage } from './UsageAnalyticsPage';
 
-export type PortalAdminSection = 'hub' | 'infra' | 'ap-admin' | 'unused-settings' | 'session-security';
+export type PortalAdminSection =
+  | 'hub'
+  | 'infra'
+  | 'ap-admin'
+  | 'unused-settings'
+  | 'session-security'
+  | 'usage-analytics';
 
 interface Props {
   entryNonce?: number;
@@ -51,6 +58,10 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
     return <SessionSecurityPage onBack={() => setSection('hub')} />;
   }
 
+  if (section === 'usage-analytics') {
+    return <UsageAnalyticsPage onBack={() => setSection('hub')} />;
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <div className="sub-header">
@@ -61,7 +72,7 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
       </div>
 
       <div className="ccp-entry-screen">
-        <div className="ccp-entry-actions" style={{ gridTemplateColumns: 'repeat(2, minmax(250px, 1fr))', maxWidth: 640 }}>
+        <div className="ccp-entry-actions" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', maxWidth: 840 }}>
           <button
             type="button"
             className="ccp-entry-btn is-detail"
@@ -130,6 +141,24 @@ export const PortalAdminHubPage: React.FC<Props> = ({ entryNonce = 0, initialSec
             </div>
             <span className="ccp-entry-pill">
               <span>설정 열기</span>
+              <ArrowRight size={13} />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ccp-entry-btn is-detail"
+            onClick={() => setSection('usage-analytics')}
+          >
+            <div className="ccp-entry-icon">
+              <BarChart3 size={36} strokeWidth={1.9} />
+            </div>
+            <div className="ccp-entry-copy">
+              <span className="ccp-entry-label">활용 통계</span>
+              <span className="ccp-entry-sub">CCP 가동시간 · 채택률 · 성과 리포트</span>
+            </div>
+            <span className="ccp-entry-pill">
+              <span>열기</span>
               <ArrowRight size={13} />
             </span>
           </button>

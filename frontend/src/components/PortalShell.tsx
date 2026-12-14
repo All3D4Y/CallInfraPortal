@@ -47,6 +47,7 @@ import { CenterAddModal } from './modals/CenterAddModal';
 import { EmptyNumberModal } from './modals/EmptyNumberModal';
 import { BackupRestoreModal } from './modals/BackupRestoreModal';
 import { BackgroundTaskDock } from './BackgroundTaskDock';
+import { trackUsageEvent, useUsageHeartbeat } from '../utils/usageTracker';
 
 interface NavItemDef {
   id: NavTabId;
@@ -301,6 +302,31 @@ export const PortalShell: React.FC = () => {
       setVisitedTabs((prev) => ({ ...prev, [next]: true }));
     }
   }, [availableTabs, activeTab]);
+
+  // Usage telemetry: record menu visits and active non-CCP portal time
+  useEffect(() => {
+    if (!user || !activeTab) return;
+    trackUsageEvent({
+      category: 'MENU',
+      eventType: 'MENU_VISIT',
+      targetKey: activeTab,
+      dedupeMs: 2_000,
+    });
+  }, [user?.username, activeTab]);
+
+  useUsageHeartbeat({
+    active: Boolean(user && activeTab !== 'ccp'),
+    mode: 'PORTAL_ACTIVE',
+    requireVisible: true,
+    shouldSend: () => {
+      try {
+        const last = Number(localStorage.getItem('call_infra_last_activity_ts') || '0');
+        return last > 0 && Date.now() - last < 180_000;
+      } catch {
+        return true;
+      }
+    },
+  });
 
   const handleSavePrefs = (next: UserPreferences) => {
     setPrefs(next);

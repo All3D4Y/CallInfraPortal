@@ -12,6 +12,7 @@ import { CcpDetachedWidgetView } from '../components/ccp/CcpDetachedWidgetView';
 import { CcpChartsPanel, CcpTrendPoint } from '../components/ccp/CcpChartsPanel';
 import { CcpBlockExpandModal, ExpandableCcpBlockId } from '../components/modals/CcpBlockExpandModal';
 import { attachDraggableModalHandlers } from '../utils/modalDrag';
+import { trackUsageEvent, useUsageHeartbeat } from '../utils/usageTracker';
 
 // Completely detachable lazy load: only requested when /api/health reports ccpVerifyEnabled=true
 const LazyVerifyPanel = React.lazy(() => import('../features/ccp-verify/CcpVerifyPanel'));
@@ -198,6 +199,16 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0, i
     return () => setCcpExemptSource('ccp-pip', false);
   }, [pipOpen, setCcpExemptSource]);
 
+  const ccpHeartbeatMode = pipOpen ? 'CCP_PIP' : 'CCP_TAB';
+  const ccpHeartbeatActive = pipOpen || Boolean(isVisible && viewMode === 'detail');
+  useUsageHeartbeat({
+    active: ccpHeartbeatActive,
+    mode: ccpHeartbeatMode,
+    customerName: selectedCenter,
+    streamOk: streamConnected,
+    requireVisible: !pipOpen,
+  });
+
   const reloadOnce = useCallback(async () => {
     try {
       const s = await api.getCcpSummary();
@@ -237,6 +248,14 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0, i
       (active, err) => {
         setStreamConnected(active);
         setStreamError(err || '');
+        if (!active && err && err !== '인증 만료') {
+          trackUsageEvent({
+            category: 'STREAM',
+            eventType: 'CCP_STREAM_ERROR',
+            customerName: selectedCenter,
+            dedupeMs: 30_000,
+          });
+        }
       }
     );
     return stop;
@@ -272,6 +291,11 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0, i
     setSelectedCenter(cname);
     if (!cname) setCenterDetail(null);
     onSavePrefs({ ...prefs, ccpSelectedCustomer: cname });
+    trackUsageEvent({
+      category: 'CCP',
+      eventType: 'CCP_SWITCH_CENTER',
+      customerName: cname,
+    });
   };
 
   const openWidgetWindow = async (targetCenterOverride?: string) => {
@@ -306,6 +330,11 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0, i
           setPipTarget((cur) => (cur?.win === pipWin ? null : cur));
         });
         setPipTarget({ win: pipWin, host });
+        trackUsageEvent({
+          category: 'CCP',
+          eventType: 'CCP_LAUNCH_PIP',
+          customerName: targetCenter,
+        });
         return;
       } catch {
         // Fallback to standalone popup below
@@ -320,19 +349,34 @@ export const CcpPage: React.FC<Props> = ({ prefs, onSavePrefs, entryNonce = 0, i
     );
     if (pop) {
       pop.focus();
+      trackUsageEvent({
+        category: 'CCP',
+        eventType: 'CCP_LAUNCH_WIDGET',
+        customerName: targetCenter,
+        dedupeMs: 10_000,
+      });
     } else {
       notify('브라우저 팝업 차단을 해제한 후 다시 시도하세요.', 'warn');
     }
   };
 
   const handleOpenDetail = () => {
+    let targetCenter = '';
     if (isCenterRestricted) {
       const scopedCenter = user?.assignedCustomers?.[0] || summary?.centers?.[0]?.customerName || '';
+      targetCenter = scopedCenter;
       setSelectedCenter(scopedCenter);
     } else if (!pipTarget || pipTarget.win.closed) {
       setSelectedCenter('');
+    } else {
+      targetCenter = selectedCenter;
     }
     setViewMode('detail');
+    trackUsageEvent({
+      category: 'CCP',
+      eventType: 'CCP_OPEN_DETAIL',
+      customerName: targetCenter,
+    });
   };
 
   const handleLaunchWidgetFromLanding = () => {

@@ -87,6 +87,9 @@ import {
   UnusedPreviewResponse,
   UnusedResourceConnectorsResponse,
   UnusedSyncStatusResponse,
+  UsageMode,
+  UsageRoleScope,
+  UsageSummaryResponse,
   UserInfo,
 } from '../types/portal';
 
@@ -1015,6 +1018,58 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  // Usage Analytics & Telemetry
+  sendUsageHeartbeat: (payload: {
+    mode: UsageMode;
+    customerName?: string;
+    deltaSeconds?: number;
+    streamOk?: boolean;
+  }) =>
+    requestJson<{ accepted: boolean }>('/api/usage/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  sendUsageEvent: (payload: {
+    category: 'CCP' | 'MENU' | 'SELF_SERVICE' | 'STREAM';
+    eventType: string;
+    targetKey?: string;
+    customerName?: string;
+    count?: number;
+  }) =>
+    requestJson<{ accepted: boolean }>('/api/usage/event', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getUsageSummary: (params?: {
+    fromDate?: string;
+    toDate?: string;
+    roleScope?: UsageRoleScope;
+    customer?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.fromDate) qs.set('fromDate', params.fromDate);
+    if (params?.toDate) qs.set('toDate', params.toDate);
+    if (params?.roleScope) qs.set('roleScope', params.roleScope);
+    if (params?.customer) qs.set('customer', params.customer);
+    const q = qs.toString();
+    return requestJson<UsageSummaryResponse>(`/api/admin/usage/summary${q ? `?${q}` : ''}`);
+  },
+  exportUsageCsv: (params?: {
+    fromDate?: string;
+    toDate?: string;
+    roleScope?: UsageRoleScope;
+    customer?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.fromDate) qs.set('fromDate', params.fromDate);
+    if (params?.toDate) qs.set('toDate', params.toDate);
+    if (params?.roleScope) qs.set('roleScope', params.roleScope);
+    if (params?.customer) qs.set('customer', params.customer);
+    const q = qs.toString();
+    const fallback = `telops_usage_report_${params?.fromDate || 'recent'}.csv`;
+    return downloadFile(`/api/admin/usage/export${q ? `?${q}` : ''}`, fallback);
+  },
 
   rawGet: <T>(url: string) => requestJson<T>(url),
   rawPost: <T>(url: string, body: unknown) =>

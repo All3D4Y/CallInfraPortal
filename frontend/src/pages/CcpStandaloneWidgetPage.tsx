@@ -10,6 +10,7 @@ import {
   UserPreferences,
 } from '../utils/userPrefs';
 import { CcpDetachedWidgetView } from '../components/ccp/CcpDetachedWidgetView';
+import { trackUsageEvent, useUsageHeartbeat } from '../utils/usageTracker';
 
 export const CcpStandaloneWidgetPage: React.FC = () => {
   const { user, setCcpExemptSource } = useAuth();
@@ -33,8 +34,22 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
 
   useEffect(() => {
     setCcpExemptSource('ccp-widget', true);
+    trackUsageEvent({
+      category: 'CCP',
+      eventType: 'CCP_LAUNCH_WIDGET',
+      customerName: selectedCenter,
+      dedupeMs: 10_000,
+    });
     return () => setCcpExemptSource('ccp-widget', false);
   }, [setCcpExemptSource]);
+
+  useUsageHeartbeat({
+    active: true,
+    mode: 'CCP_WIDGET',
+    customerName: selectedCenter,
+    streamOk: streamConnected,
+    requireVisible: false,
+  });
 
   useEffect(() => {
     document.title = `실시간 모니터링 - ${selectedCenter || '전체 센터'}`;
@@ -92,8 +107,16 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
           setCenterDetail(null);
         }
       },
-      (active) => {
+      (active, err) => {
         setStreamConnected(active);
+        if (!active && err && err !== '인증 만료') {
+          trackUsageEvent({
+            category: 'STREAM',
+            eventType: 'CCP_STREAM_ERROR',
+            customerName: selectedCenter,
+            dedupeMs: 30_000,
+          });
+        }
       }
     );
     return stop;
@@ -111,6 +134,11 @@ export const CcpStandaloneWidgetPage: React.FC = () => {
     setSelectedCenter(cname);
     if (!cname) setCenterDetail(null);
     handleSavePrefs({ ...prefs, ccpSelectedCustomer: cname });
+    trackUsageEvent({
+      category: 'CCP',
+      eventType: 'CCP_SWITCH_CENTER',
+      customerName: cname,
+    });
   };
 
   const warnWaitCount = prefs.ccpWarnWaiting || summary?.thresholds?.warnWaitingCalls || 3;

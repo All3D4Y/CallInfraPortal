@@ -1894,3 +1894,109 @@ export interface UnusedLookupMapResponse {
   lastSyncAt: string;
   policy: UnusedPolicyDto;
 }
+
+export type UsageMode = 'CCP_TAB' | 'CCP_PIP' | 'CCP_WIDGET' | 'PORTAL_ACTIVE';
+export type UsageRoleScope = 'STAFF' | 'NON_ADMIN' | 'ALL';
+
+export interface UsageKpiDto {
+  registeredUsers: number;
+  activeUsers: number;
+  ccpActiveUsers: number;
+  adoptionRatePercent: number;
+  retentionRatePercent: number;
+  avgDau: number;
+  todayDau: number;
+  totalCcpMinutes: number;
+  avgDailyCcpMinutesPerUser: number;
+  totalPortalMinutes: number;
+  pipWidgetSharePercent: number;
+  streamUptimePercent: number;
+  streamSampleCount: number;
+  selfServiceActionCount: number;
+  totalLoginCount: number;
+  featureEventCount: number;
+  editRequestTotal: number;
+  editRequestApproved: number;
+  editRequestAvgLeadMinutes: number;
+}
+
+export interface UsageDailyTrendRow {
+  date: string;
+  activeUsers: number;
+  ccpUsers: number;
+  ccpTabMinutes: number;
+  ccpPipMinutes: number;
+  ccpWidgetMinutes: number;
+  portalMinutes: number;
+  loginCount: number;
+  featureEvents: number;
+}
+
+export interface UsageHourlyActivityRow {
+  hour: number;
+  userDays: number;
+  ccpUserDays: number;
+}
+
+export interface UsageModeBreakdownRow {
+  mode: string;
+  label: string;
+  minutes: number;
+  sharePercent: number;
+  users: number;
+  heartbeats: number;
+}
+
+export interface UsageFeatureBreakdownRow {
+  category: string;
+  eventType: string;
+  targetKey: string;
+  label: string;
+  count: number;
+  uniqueUsers: number;
+}
+
+export interface UsageCenterBreakdownRow {
+  customerName: string;
+  activeUsers: number;
+  activeDays: number;
+  ccpMinutes: number;
+  pipWidgetMinutes: number;
+  portalMinutes: number;
+  featureEvents: number;
+  loginCount: number;
+}
+
+export interface UsageUserBreakdownRow {
+  username: string;
+  displayName: string;
+  role: string;
+  assignedCenters: string[];
+  activeDays: number;
+  ccpMinutes: number;
+  pipMinutes: number;
+  widgetMinutes: number;
+  tabMinutes: number;
+  portalMinutes: number;
+  loginCount: number;
+  featureEvents: number;
+  lastActiveAt: string;
+}
+
+export interface UsageSummaryResponse {
+  fromDate: string;
+  toDate: string;
+  roleScope: UsageRoleScope | string;
+  customerFilter: string;
+  daysInRange: number;
+  generatedAt: string;
+  kpi: UsageKpiDto;
+  dailyTrend: UsageDailyTrendRow[];
+  hourlyDistribution: UsageHourlyActivityRow[];
+  modeBreakdown: UsageModeBreakdownRow[];
+  featureBreakdown: UsageFeatureBreakdownRow[];
+  centerBreakdown: UsageCenterBreakdownRow[];
+  userBreakdown: UsageUserBreakdownRow[];
+  availableCustomers: string[];
+}
+

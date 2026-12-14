@@ -9898,6 +9898,221 @@ body.is-cb-range-dragging * {
   -webkit-user-select: none !important;
 }
 
+/* ==================== Usage Analytics Dashboard ==================== */
+.usage-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.usage-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 15px !important;
+}
+
+.usage-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.usage-kpi-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.usage-kpi-val {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.usage-kpi-unit {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.usage-kpi-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.usage-charts-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.usage-mid-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 980px) {
+  .usage-charts-grid,
+  .usage-mid-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.usage-bar-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 162px;
+  padding: 8px 4px 2px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.usage-bar-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 1px;
+  border-radius: 5px;
+  transition: background-color 0.12s ease;
+}
+
+.usage-bar-col.is-work-hour {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+.usage-bar-col.is-hover {
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+}
+
+.usage-bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+}
+
+.usage-bar-stack {
+  width: 100%;
+  max-width: 22px;
+  height: 100%;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+}
+
+.usage-bar-pair {
+  width: 100%;
+  max-width: 22px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.usage-bar-pair .usage-bar-seg {
+  flex: 1;
+}
+
+.usage-hour-overlay {
+  position: relative;
+  width: 100%;
+  max-width: 18px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.usage-hour-overlay .usage-bar-seg {
+  width: 100%;
+}
+
+.usage-hour-overlay .usage-bar-seg.is-front {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.usage-bar-seg {
+  border-radius: 3px 3px 1px 1px;
+  transition: height 0.2s ease;
+}
+
+.usage-bar-xlabel {
+  font-size: 9.5px;
+  color: var(--muted);
+  height: 13px;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.usage-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.usage-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.usage-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.usage-hbar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.usage-hbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usage-hbar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  overflow: hidden;
+}
+
+.usage-hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.24s ease;
+}
+
+
 
 
 

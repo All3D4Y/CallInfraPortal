@@ -334,3 +334,41 @@ CREATE TABLE IF NOT EXISTS resource_activity_sync_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_res_sync_runs_started ON resource_activity_sync_runs(started_at DESC);
 
+CREATE TABLE IF NOT EXISTS usage_daily_summary (
+    id                BIGSERIAL PRIMARY KEY,
+    usage_date        DATE         NOT NULL,
+    username          VARCHAR(64)  NOT NULL,
+    display_name      VARCHAR(100) NOT NULL DEFAULT '',
+    user_role         VARCHAR(32)  NOT NULL DEFAULT 'STAFF',
+    mode              VARCHAR(32)  NOT NULL,
+    customer_name     VARCHAR(160) NOT NULL DEFAULT '',
+    active_seconds    INT          NOT NULL DEFAULT 0,
+    heartbeat_count   INT          NOT NULL DEFAULT 0,
+    stream_ok_count   INT          NOT NULL DEFAULT 0,
+    stream_err_count  INT          NOT NULL DEFAULT 0,
+    hour_mask         INT          NOT NULL DEFAULT 0,
+    first_seen_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    last_seen_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    UNIQUE (usage_date, username, mode, customer_name)
+);
+CREATE INDEX IF NOT EXISTS idx_usage_daily_date_role ON usage_daily_summary(usage_date DESC, user_role);
+CREATE INDEX IF NOT EXISTS idx_usage_daily_user_date ON usage_daily_summary(username, usage_date DESC);
+
+CREATE TABLE IF NOT EXISTS usage_feature_events (
+    id                BIGSERIAL PRIMARY KEY,
+    usage_date        DATE         NOT NULL,
+    username          VARCHAR(64)  NOT NULL,
+    display_name      VARCHAR(100) NOT NULL DEFAULT '',
+    user_role         VARCHAR(32)  NOT NULL DEFAULT 'STAFF',
+    category          VARCHAR(32)  NOT NULL,
+    event_type        VARCHAR(64)  NOT NULL,
+    target_key        VARCHAR(120) NOT NULL DEFAULT '',
+    customer_name     VARCHAR(160) NOT NULL DEFAULT '',
+    event_count       INT          NOT NULL DEFAULT 1,
+    last_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    UNIQUE (usage_date, username, category, event_type, target_key, customer_name)
+);
+CREATE INDEX IF NOT EXISTS idx_usage_feat_date_role ON usage_feature_events(usage_date DESC, user_role);
+CREATE INDEX IF NOT EXISTS idx_usage_feat_cat_type ON usage_feature_events(category, event_type, usage_date DESC);
+
+
