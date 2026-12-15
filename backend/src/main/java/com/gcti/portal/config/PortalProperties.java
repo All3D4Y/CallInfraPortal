@@ -8,6 +8,7 @@ public class PortalProperties {
     private int jwtExpirationHours = 24;
     private String seedDir = "../seed";
     private int maxBackups = 20;
+    private String internalApiKey = "";
     private Snapshot snapshot = new Snapshot();
 
     public static class Snapshot {
@@ -31,6 +32,8 @@ public class PortalProperties {
     public void setSeedDir(String seedDir) { this.seedDir = seedDir; }
     public int getMaxBackups() { return maxBackups; }
     public void setMaxBackups(int maxBackups) { this.maxBackups = maxBackups; }
+    public String getInternalApiKey() { return internalApiKey; }
+    public void setInternalApiKey(String internalApiKey) { this.internalApiKey = internalApiKey != null ? internalApiKey : ""; }
     public Snapshot getSnapshot() { return snapshot; }
     public void setSnapshot(Snapshot snapshot) { this.snapshot = snapshot != null ? snapshot : new Snapshot(); }
 }
