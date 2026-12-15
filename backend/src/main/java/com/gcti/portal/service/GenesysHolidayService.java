@@ -102,18 +102,20 @@ public class GenesysHolidayService {
         this.jdbc = jdbc;
     }
 
-    // ==================== Center Master (Single Source of Truth) ====================
+    // ==================== Center Master (Config Manager cm_customers Single Source of Truth) ====================
 
     public InternalCentersResponse listCenters(boolean apOnly) {
         ApRegistryResponse reg = apProvisionService.getRegistry();
-        Map<String, CustomerDto> custByLower = new HashMap<>();
-        for (CustomerDto c : customerCatalog.loadAllDtos()) {
-            if (c != null && notBlank(c.name)) {
-                custByLower.put(c.name.trim().toLowerCase(Locale.ROOT), c);
+
+        // Map Config customer name (lower) -> AP option & AP URL info from DialPlan/Registry
+        Map<String, ApCenterOptionDto> optByLower = new HashMap<>();
+        if (reg != null && reg.allCenters != null) {
+            for (ApCenterOptionDto opt : reg.allCenters) {
+                if (opt != null && notBlank(opt.name)) {
+                    optByLower.putIfAbsent(opt.name.trim().toLowerCase(Locale.ROOT), opt);
+                }
             }
         }
-
-        // Map center name (lower) -> whether any enabled AP entry covers it
         Set<String> enabledApCenters = new HashSet<>();
         Map<String, String> apUrlByCenterLower = new HashMap<>();
         if (reg != null && reg.entries != null) {
@@ -133,33 +135,36 @@ public class GenesysHolidayService {
             }
         }
 
+        // Strictly iterate over Config Manager master (cm_customers), never leaking raw DialPlan project names
         List<InternalCenterDto> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        if (reg != null && reg.allCenters != null) {
-            for (ApCenterOptionDto opt : reg.allCenters) {
-                if (opt == null || !notBlank(opt.name)) continue;
-                String name = opt.name.trim();
-                String low = name.toLowerCase(Locale.ROOT);
-                if (!seen.add(low)) continue;
-                CustomerDto cust = custByLower.get(low);
-                String apUrl = notBlank(opt.currentApUrl)
-                        ? opt.currentApUrl.trim()
-                        : apUrlByCenterLower.getOrDefault(low, "");
-                boolean hasAp = notBlank(apUrl);
-                if (apOnly && !hasAp) continue;
+        for (CustomerDto cust : customerCatalog.loadAllDtos()) {
+            if (cust == null || !notBlank(cust.name)) continue;
+            String name = cust.name.trim();
+            if (name.contains("__TEST__")) continue;
+            String low = name.toLowerCase(Locale.ROOT);
+            if (!seen.add(low)) continue;
 
-                InternalCenterDto dto = new InternalCenterDto();
-                dto.centerCode = name;
-                dto.centerName = name;
-                dto.location = notBlank(opt.location) ? opt.location.trim() : (cust != null ? safe(cust.floor) : "");
-                dto.hasAp = hasAp;
-                dto.apUrl = apUrl;
-                dto.apEnabled = hasAp && enabledApCenters.contains(low);
-                dto.useIvr = cust != null && Boolean.TRUE.equals(cust.useIvr);
-                dto.inDialPlan = opt.inDialPlan;
-                dto.note = cust != null ? safe(cust.note) : "";
-                all.add(dto);
-            }
+            ApCenterOptionDto opt = optByLower.get(low);
+            String apUrl = (opt != null && notBlank(opt.currentApUrl))
+                    ? opt.currentApUrl.trim()
+                    : apUrlByCenterLower.getOrDefault(low, "");
+            boolean hasAp = notBlank(apUrl);
+            if (apOnly && !hasAp) continue;
+
+            InternalCenterDto dto = new InternalCenterDto();
+            dto.centerCode = name;
+            dto.centerName = name;
+            dto.location = notBlank(cust.floor)
+                    ? cust.floor.trim()
+                    : (opt != null ? safe(opt.location).trim() : "");
+            dto.hasAp = hasAp;
+            dto.apUrl = apUrl;
+            dto.apEnabled = hasAp && enabledApCenters.contains(low);
+            dto.useIvr = Boolean.TRUE.equals(cust.useIvr);
+            dto.inDialPlan = opt != null && opt.inDialPlan;
+            dto.note = safe(cust.note);
+            all.add(dto);
         }
 
         all.sort(Comparator.comparing((InternalCenterDto c) -> !c.hasAp)
@@ -935,10 +940,12 @@ public class GenesysHolidayService {
         String name = safe(d.getName()).trim();
         if (name.isEmpty()) return "";
         if (name.startsWith(ymd + "_")) return name.substring(ymd.length() + 1).trim();
-        if (name.toUpperCase(Locale.ROOT).startsWith("HOLIDAY_" + ymd + "_")) {
+        String up = name.toUpperCase(Locale.ROOT);
+        if (up.startsWith("SD_" + ymd + "_")) return name.substring(("SD_" + ymd + "_").length()).trim();
+        if (up.startsWith("HOLIDAY_" + ymd + "_")) {
             return name.substring(("HOLIDAY_" + ymd + "_").length()).trim();
         }
-        if (name.equalsIgnoreCase("HOLIDAY_" + ymd)) return "";
+        if (name.equalsIgnoreCase("SD_" + ymd) || name.equalsIgnoreCase("HOLIDAY_" + ymd)) return "";
         return name;
     }
 
@@ -964,7 +971,7 @@ public class GenesysHolidayService {
     private static String buildUniqueStatDayName(String ymd, String desc, Set<String> existingLower) {
         String cleanDesc = safe(desc).trim().replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", " ").replaceAll("\\s+", "_");
         String base = cleanDesc.isEmpty()
-                ? ("HOLIDAY_" + ymd)
+                ? ("SD_" + ymd)
                 : truncateEucKr(ymd + "_" + cleanDesc, 56);
         String cand = base;
         int seq = 2;
