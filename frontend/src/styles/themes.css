@@ -885,33 +885,24 @@ body,
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  background: color-mix(in srgb, var(--chip-bg) 82%, var(--surface));
+  color: var(--chip-fg);
   transition: all 0.14s ease;
 }
 
-.nav-icon-badge.tone-indigo {
-  background: rgba(91, 78, 245, 0.11);
-  color: #5B4EF5;
+.nav-item:hover .nav-icon-badge {
+  background: var(--chip-bg);
+  color: var(--primary);
 }
-.nav-icon-badge.tone-violet {
-  background: rgba(139, 92, 246, 0.12);
-  color: #7C3AED;
-}
-.nav-icon-badge.tone-cyan {
-  background: rgba(14, 165, 164, 0.12);
-  color: #0D9488;
-}
-.nav-icon-badge.tone-amber {
-  background: rgba(245, 158, 11, 0.13);
-  color: #D97706;
-}
-.nav-icon-badge.tone-coral {
-  background: rgba(255, 114, 68, 0.13);
-  color: #EA580C;
+
+[data-color-mode='dark'] .nav-item:hover .nav-icon-badge {
+  background: color-mix(in srgb, var(--primary) 24%, var(--chip-bg));
+  color: var(--chip-fg);
 }
 
 .nav-item.active .nav-icon-badge {
   background: var(--hero-grad);
-  color: #ffffff;
+  color: var(--primary-fg);
   box-shadow: 0 4px 10px color-mix(in srgb, var(--primary) 32%, transparent);
 }
 

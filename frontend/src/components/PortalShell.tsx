@@ -410,13 +410,6 @@ export const PortalShell: React.FC = () => {
   }, [accountMenuOpen]);
 
   const userInitial = (user?.displayName || user?.username || 'U').trim().charAt(0).toUpperCase();
-  const navToneForGroup = (title: string) => {
-    if (title.includes('홈')) return 'tone-indigo';
-    if (title.includes('프로비저닝')) return 'tone-violet';
-    if (title.includes('센터')) return 'tone-cyan';
-    if (title.includes('점검')) return 'tone-amber';
-    return 'tone-coral';
-  };
 
   return (
     <div className="portal-shell">
@@ -443,9 +436,7 @@ export const PortalShell: React.FC = () => {
         </div>
 
         <div className="portal-sidebar-nav">
-          {visibleGroups.map((grp) => {
-            const tone = navToneForGroup(grp.title);
-            return (
+          {visibleGroups.map((grp) => (
               <div className="sidebar-group" key={grp.title}>
                 {!sidebarCollapsed && <div className="sidebar-group-label">{grp.title}</div>}
                 <div className="sidebar-group-items">
@@ -459,7 +450,7 @@ export const PortalShell: React.FC = () => {
                         onClick={() => handleSidebarClick(item.id)}
                         title={item.label}
                       >
-                        <span className={`nav-icon-badge ${tone}`}>
+                        <span className="nav-icon-badge">
                           <Icon size={15} strokeWidth={2.1} />
                         </span>
                         {!sidebarCollapsed && <span className="nav-item-label">{item.label}</span>}
@@ -472,8 +463,7 @@ export const PortalShell: React.FC = () => {
                   })}
                 </div>
               </div>
-            );
-          })}
+          ))}
         </div>
 
         <div className="portal-sidebar-footer">
