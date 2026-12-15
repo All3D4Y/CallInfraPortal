@@ -135,7 +135,21 @@ public class GenesysHolidayService {
             }
         }
 
-        // Strictly iterate over Config Manager master (cm_customers), never leaking raw DialPlan project names
+        // Active DialPlan centers (선번장 운영 중 기준) mapped to Config Manager (cm_customers) names
+        Set<String> activeDialPlanCmLower = new HashSet<>();
+        try {
+            List<String> dpNames = jdbc.query(
+                    "SELECT DISTINCT LOWER(TRIM(cm_customer_name)) FROM dialplan_centers "
+                            + "WHERE LOWER(TRIM(status)) = 'active' AND COALESCE(TRIM(cm_customer_name), '') <> ''",
+                    (rs, rn) -> rs.getString(1));
+            for (String dn : dpNames) {
+                if (notBlank(dn)) activeDialPlanCmLower.add(dn.trim());
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to query active dialplan_centers: {}", ex.getMessage());
+        }
+
+        // Iterate over Config Manager master (cm_customers) filtered by active DialPlan (선번장 기준, Config 폴더명 통일)
         List<InternalCenterDto> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (CustomerDto cust : customerCatalog.loadAllDtos()) {
@@ -144,6 +158,9 @@ public class GenesysHolidayService {
             if (name.contains("__TEST__")) continue;
             String low = name.toLowerCase(Locale.ROOT);
             if (!seen.add(low)) continue;
+            if (!activeDialPlanCmLower.isEmpty() && !activeDialPlanCmLower.contains(low)) {
+                continue;
+            }
 
             ApCenterOptionDto opt = optByLower.get(low);
             String apUrl = (opt != null && notBlank(opt.currentApUrl))
@@ -162,13 +179,12 @@ public class GenesysHolidayService {
             dto.apUrl = apUrl;
             dto.apEnabled = hasAp && enabledApCenters.contains(low);
             dto.useIvr = Boolean.TRUE.equals(cust.useIvr);
-            dto.inDialPlan = opt != null && opt.inDialPlan;
+            dto.inDialPlan = true;
             dto.note = safe(cust.note);
             all.add(dto);
         }
 
-        all.sort(Comparator.comparing((InternalCenterDto c) -> !c.hasAp)
-                .thenComparing(c -> c.centerName, String.CASE_INSENSITIVE_ORDER));
+        all.sort(Comparator.comparing(c -> c.centerName, String.CASE_INSENSITIVE_ORDER));
 
         InternalCentersResponse resp = new InternalCentersResponse();
         resp.centers = all;
