@@ -85,6 +85,38 @@ public class GenesysHolidayService {
     private static final Pattern RX_YMD = Pattern.compile("^\\d{8}$");
     private static final Charset EUC_KR = Charset.forName("EUC-KR");
 
+    /**
+     * Canonical Genesys CME folder names for active DialPlan centers that either have a blank
+     * cm_customer_name or represent a distinct sub-center sharing a parent cm_customer_name.
+     */
+    private static final Map<String, String> DIALPLAN_SUBCENTER_CME_NAMES;
+    static {
+        Map<String, String> m = new LinkedHashMap<>();
+        // Blank cm_customer_name in dialplan_centers (both have live CME Scripts/RSI/DN Groups)
+        m.put("lgu+ eos 서비스 안내센터", "유플러스EOS서비스");
+        m.put("요요몰", "요요몰");
+        // Distinct active sub-centers collapsed under a parent cm_customer_name
+        m.put("유플러스 오더", "유플러스오더");
+        m.put("교육시설안전원 공제가입 cs센터", "안전원공제처");
+        m.put("수능_uhd", "수능UHD");
+        m.put("lx하우시스 통합지원 센터", "LX하우시스_통합지원센터");
+        m.put("lg생건 직영몰", "LG생활건강_직영몰");
+        m.put("lg생건 뷰티", "LG생활건강_뷰티");
+        m.put("현대 홈쇼핑 pds", "현대홈쇼핑_PDS");
+        m.put("민팃 (안심거래 키오스크)", "민팃_안심거래키오스크");
+        m.put("민팃 (관제센터)", "민팃_관제센터");
+        DIALPLAN_SUBCENTER_CME_NAMES = Collections.unmodifiableMap(m);
+    }
+
+    private static final class ActiveDialPlanRow {
+        String project;
+        String cmCustomerName;
+        String location;
+        boolean useIvr;
+        String apUrl;
+        String notes;
+    }
+
     private final GenesysSessionManager sessionManager;
     private final ApProvisionService apProvisionService;
     private final CustomerCatalogService customerCatalog;
@@ -139,21 +171,36 @@ public class GenesysHolidayService {
             }
         }
 
-        // Active DialPlan centers (선번장 운영 중 기준) mapped to Config Manager (cm_customers) names
+        // Active DialPlan centers (선번장 운영 중 전체 기준: Config 매핑 86 + 독립 서브센터/미매핑 11 = 97)
         Set<String> activeDialPlanCmLower = new HashSet<>();
+        List<ActiveDialPlanRow> activeDpRows = new ArrayList<>();
         try {
-            List<String> dpNames = jdbc.query(
-                    "SELECT DISTINCT LOWER(TRIM(cm_customer_name)) FROM dialplan_centers "
-                            + "WHERE LOWER(TRIM(status)) = 'active' AND COALESCE(TRIM(cm_customer_name), '') <> ''",
-                    (rs, rn) -> rs.getString(1));
-            for (String dn : dpNames) {
-                if (notBlank(dn)) activeDialPlanCmLower.add(dn.trim());
+            activeDpRows = jdbc.query(
+                    "SELECT project, COALESCE(cm_customer_name, ''), COALESCE(location, ''), "
+                            + "COALESCE(use_ivr, false), COALESCE(ap_url, ''), COALESCE(notes, '') "
+                            + "FROM dialplan_centers "
+                            + "WHERE LOWER(TRIM(status)) = 'active' "
+                            + "ORDER BY sort_order ASC, id ASC",
+                    (rs, rn) -> {
+                        ActiveDialPlanRow row = new ActiveDialPlanRow();
+                        row.project = safe(rs.getString(1)).trim();
+                        row.cmCustomerName = safe(rs.getString(2)).trim();
+                        row.location = safe(rs.getString(3)).trim();
+                        row.useIvr = rs.getBoolean(4);
+                        row.apUrl = safe(rs.getString(5)).trim();
+                        row.notes = safe(rs.getString(6)).trim();
+                        return row;
+                    });
+            for (ActiveDialPlanRow row : activeDpRows) {
+                if (notBlank(row.cmCustomerName)) {
+                    activeDialPlanCmLower.add(row.cmCustomerName.toLowerCase(Locale.ROOT));
+                }
             }
         } catch (Exception ex) {
             log.warn("Failed to query active dialplan_centers: {}", ex.getMessage());
         }
 
-        // Iterate over Config Manager master (cm_customers) filtered by active DialPlan (선번장 기준, Config 폴더명 통일)
+        // 1) Config Manager master (cm_customers) filtered by active DialPlan (Config 폴더명 통일)
         List<InternalCenterDto> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (CustomerDto cust : customerCatalog.loadAllDtos()) {
@@ -185,6 +232,52 @@ public class GenesysHolidayService {
             dto.useIvr = Boolean.TRUE.equals(cust.useIvr);
             dto.inDialPlan = true;
             dto.note = safe(cust.note);
+            all.add(dto);
+        }
+
+        // 2) Active DialPlan centers with blank cm_customer_name or distinct CME sub-centers
+        for (ActiveDialPlanRow row : activeDpRows) {
+            if (!notBlank(row.project)) continue;
+            String projLow = row.project.toLowerCase(Locale.ROOT);
+            String mappedCmeName = DIALPLAN_SUBCENTER_CME_NAMES.get(projLow);
+            String resolvedName = null;
+            if (notBlank(mappedCmeName)) {
+                resolvedName = mappedCmeName;
+            } else if (!notBlank(row.cmCustomerName)) {
+                resolvedName = row.project
+                        .replaceAll("[\\s/\\\\:*?\"<>|()]+", "_")
+                        .replaceAll("_+", "_")
+                        .replaceAll("^_+|_+$", "");
+            } else if (!seen.contains(row.cmCustomerName.toLowerCase(Locale.ROOT))) {
+                resolvedName = row.cmCustomerName;
+            }
+            if (!notBlank(resolvedName)) continue;
+            String low = resolvedName.toLowerCase(Locale.ROOT);
+            if (!seen.add(low)) continue;
+
+            ApCenterOptionDto opt = optByLower.get(low);
+            if (opt == null) opt = optByLower.get(projLow);
+            String apUrl = notBlank(row.apUrl)
+                    ? row.apUrl
+                    : ((opt != null && notBlank(opt.currentApUrl))
+                            ? opt.currentApUrl.trim()
+                            : apUrlByCenterLower.getOrDefault(low, apUrlByCenterLower.getOrDefault(projLow, "")));
+            boolean hasAp = notBlank(apUrl);
+            if (apOnly && !hasAp) continue;
+
+            InternalCenterDto dto = new InternalCenterDto();
+            dto.centerCode = resolvedName;
+            dto.centerName = resolvedName;
+            dto.location = notBlank(row.location)
+                    ? row.location
+                    : (opt != null ? safe(opt.location).trim() : "");
+            dto.hasAp = hasAp;
+            dto.apUrl = apUrl;
+            dto.apEnabled = hasAp && (enabledApCenters.contains(low) || enabledApCenters.contains(projLow));
+            dto.useIvr = row.useIvr;
+            dto.inDialPlan = true;
+            String dpLabel = "선번장: " + row.project;
+            dto.note = notBlank(row.notes) ? (dpLabel + " · " + row.notes) : dpLabel;
             all.add(dto);
         }
 
