@@ -8,10 +8,16 @@ import com.gcti.portal.dto.GenesysHolidayDtos.GenesysHolidaySyncRequest;
 import com.gcti.portal.dto.GenesysHolidayDtos.GenesysHolidaySyncResponse;
 import com.gcti.portal.dto.GenesysHolidayDtos.GenesysHolidaysResponse;
 import com.gcti.portal.dto.GenesysHolidayDtos.InternalCentersResponse;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayDeleteResponse;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayDetailDto;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayListResponse;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayUpsertRequest;
 import com.gcti.portal.dto.GenesysHolidayDtos.StatTableSummaryDto;
 import com.gcti.portal.service.GenesysHolidayService;
 import java.util.List;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -43,6 +49,34 @@ public class InternalHolidayController {
     @GetMapping("/genesys/stat-tables")
     public List<StatTableSummaryDto> listStatTables() throws Exception {
         return holidayService.listStatTables();
+    }
+
+    @GetMapping("/genesys/stat-days")
+    public StatDayListResponse listStatDays(
+            @RequestParam(name = "year", required = false, defaultValue = "all") String year) {
+        return holidayService.listStatDays(year);
+    }
+
+    @PostMapping("/genesys/stat-days")
+    public StatDayDetailDto createStatDay(
+            @RequestBody StatDayUpsertRequest req,
+            @RequestHeader(name = InternalApiKeyFilter.HEADER_ACTOR, required = false) String actor) throws Exception {
+        return holidayService.createStatDay(req, actor);
+    }
+
+    @PutMapping("/genesys/stat-days/{dbid}")
+    public StatDayDetailDto updateStatDay(
+            @PathVariable("dbid") int dbid,
+            @RequestBody StatDayUpsertRequest req,
+            @RequestHeader(name = InternalApiKeyFilter.HEADER_ACTOR, required = false) String actor) throws Exception {
+        return holidayService.updateStatDay(dbid, req, actor);
+    }
+
+    @DeleteMapping("/genesys/stat-days/{dbid}")
+    public StatDayDeleteResponse deleteStatDay(
+            @PathVariable("dbid") int dbid,
+            @RequestHeader(name = InternalApiKeyFilter.HEADER_ACTOR, required = false) String actor) throws Exception {
+        return holidayService.deleteStatDay(dbid, actor);
     }
 
     @GetMapping("/genesys/holidays")

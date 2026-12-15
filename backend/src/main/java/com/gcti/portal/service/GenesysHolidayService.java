@@ -29,7 +29,11 @@ import com.gcti.portal.dto.GenesysHolidayDtos.GenesysHolidaySyncResponse;
 import com.gcti.portal.dto.GenesysHolidayDtos.GenesysHolidaysResponse;
 import com.gcti.portal.dto.GenesysHolidayDtos.InternalCenterDto;
 import com.gcti.portal.dto.GenesysHolidayDtos.InternalCentersResponse;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayDeleteResponse;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayDetailDto;
 import com.gcti.portal.dto.GenesysHolidayDtos.StatDayEntryDto;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayListResponse;
+import com.gcti.portal.dto.GenesysHolidayDtos.StatDayUpsertRequest;
 import com.gcti.portal.dto.GenesysHolidayDtos.StatTableSummaryDto;
 import com.gcti.portal.dto.GenesysHolidayDtos.TableHolidayItemDto;
 import com.gcti.portal.dto.GenesysHolidayDtos.TableSyncOutcomeDto;
@@ -520,6 +524,344 @@ public class GenesysHolidayService {
         return resp;
     }
 
+    // ==================== Raw CfgStatDay Master CRUD (View / Create / Update / Delete) ====================
+
+    public StatDayListResponse listStatDays(String year) {
+        StatDayListResponse resp = new StatDayListResponse();
+        String normYear = (!notBlank(year) || "all".equalsIgnoreCase(year.trim())) ? "all" : year.trim();
+        resp.year = normYear;
+
+        try {
+            IConfService svc = sessionManager.ensureConnected();
+            int tenantDbid = sessionManager.getTenantDbid();
+
+            CfgStatTableQuery tq = new CfgStatTableQuery(svc);
+            tq.setTenantDbid(tenantDbid);
+            Collection<CfgStatTable> rawTables = tq.execute();
+            Map<Integer, List<String>> tablesByDayDbid = new HashMap<>();
+            if (rawTables != null) {
+                for (CfgStatTable t : rawTables) {
+                    if (t == null || t.getStatDayDBIDs() == null) continue;
+                    String tname = safe(t.getName()).trim();
+                    if (tname.isEmpty()) continue;
+                    for (Integer did : t.getStatDayDBIDs()) {
+                        tablesByDayDbid.computeIfAbsent(did, k -> new ArrayList<>()).add(tname);
+                    }
+                }
+            }
+
+            CfgStatDayQuery dq = new CfgStatDayQuery(svc);
+            dq.setTenantDbid(tenantDbid);
+            Collection<CfgStatDay> rawDays = dq.execute();
+            TreeSet<String> years = new TreeSet<>(Collections.reverseOrder());
+
+            if (rawDays != null) {
+                for (CfgStatDay d : rawDays) {
+                    if (d == null || d.getDBID() == null) continue;
+                    if (d.getIsDayOfWeek() == CfgFlag.CFGTrue) continue;
+                    String ymd = extractYmd(d);
+                    if (ymd == null) continue;
+                    if (ymd.length() == 8) years.add(ymd.substring(0, 4));
+                    if (!"all".equals(normYear) && !ymd.startsWith(normYear)) continue;
+
+                    StatDayDetailDto dto = new StatDayDetailDto();
+                    dto.dbid = d.getDBID();
+                    dto.name = safe(d.getName());
+                    dto.date = ymd;
+                    dto.formattedDate = formatYmd(ymd);
+                    dto.desc = extractDesc(d, ymd);
+                    dto.state = d.getState() != null ? d.getState().toString() : "";
+                    dto.enabled = d.getState() == CfgObjectState.CFGEnabled;
+                    dto.startTime = d.getStartTime() != null ? d.getStartTime() : 0;
+                    dto.endTime = d.getEndTime() != null ? d.getEndTime() : 1439;
+                    dto.isDayOfWeek = false;
+                    dto.studioManaged = isStudioManaged(d);
+                    List<String> linked = tablesByDayDbid.getOrDefault(d.getDBID(), Collections.emptyList());
+                    List<String> sortedLinked = new ArrayList<>(linked);
+                    sortedLinked.sort(String.CASE_INSENSITIVE_ORDER);
+                    dto.linkedTables = sortedLinked;
+                    dto.linkedTableCount = sortedLinked.size();
+                    resp.items.add(dto);
+                }
+            }
+            resp.items.sort(Comparator.comparing((StatDayDetailDto x) -> x.date).reversed()
+                    .thenComparing(x -> x.name, String.CASE_INSENSITIVE_ORDER));
+            resp.availableYears.addAll(years);
+            resp.totalCount = resp.items.size();
+            resp.connected = true;
+        } catch (Exception ex) {
+            log.warn("Failed to list raw CfgStatDays: {}", ex.getMessage());
+            resp.connected = false;
+            resp.message = "CfgStatDay 목록 조회 실패: " + ex.getMessage();
+        }
+        return resp;
+    }
+
+    public StatDayDetailDto createStatDay(StatDayUpsertRequest req, String actor) throws Exception {
+        if (req == null || !notBlank(req.date)) {
+            throw new IllegalArgumentException("날짜(date)를 입력하세요.");
+        }
+        String ymd = normalizeYmd(req.date);
+        String desc = safe(req.desc).trim();
+        boolean enabled = req.enabled == null || Boolean.TRUE.equals(req.enabled);
+
+        synchronized (writeLock) {
+            IConfService svc = sessionManager.ensureConnected();
+            int tenantDbid = sessionManager.getTenantDbid();
+            Integer folderDbid = resolveRootFolderDbid(svc, CfgObjectType.CFGStatDay, "Statistical Days", 117);
+
+            CfgStatDayQuery dq = new CfgStatDayQuery(svc);
+            dq.setTenantDbid(tenantDbid);
+            Collection<CfgStatDay> existing = dq.execute();
+            Set<String> existingNamesLower = new HashSet<>();
+            if (existing != null) {
+                for (CfgStatDay d : existing) {
+                    if (d != null && notBlank(d.getName())) {
+                        existingNamesLower.add(d.getName().trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+
+            String customName = safe(req.name).trim();
+            String finalName;
+            if (notBlank(customName)) {
+                finalName = truncateEucKr(customName, 60);
+                if (existingNamesLower.contains(finalName.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("이미 존재하는 Stat Day 이름입니다: " + finalName);
+                }
+            } else {
+                finalName = buildUniqueStatDayName(ymd, desc, existingNamesLower);
+            }
+
+            int yyyy = Integer.parseInt(ymd.substring(0, 4));
+            int mm = Integer.parseInt(ymd.substring(4, 6));
+            int dd = Integer.parseInt(ymd.substring(6, 8));
+            Calendar cal = Calendar.getInstance(TZ_KST);
+            cal.clear();
+            cal.set(yyyy, mm - 1, dd, 0, 0, 0);
+
+            CfgStatDay day = new CfgStatDay(svc);
+            day.setTenantDBID(tenantDbid);
+            if (folderDbid != null && folderDbid > 0) day.setFolderId(folderDbid);
+            day.setName(finalName);
+            day.setType(CfgStatDayType.CFGSDTDefault);
+            day.setState(enabled ? CfgObjectState.CFGEnabled : CfgObjectState.CFGDisabled);
+            day.setIsDayOfWeek(CfgFlag.CFGFalse);
+            day.setDate(cal);
+            day.setDay(cal.get(Calendar.DAY_OF_WEEK));
+            day.setStartTime(0);
+            day.setEndTime(1439);
+            day.setMinValue(0);
+            day.setMaxValue(100);
+            day.setTargetValue(50);
+            day.setIntervalLength(15);
+            day.setUseFlatRate(CfgFlag.CFGTrue);
+            day.setFlatRate(0);
+            applyStudioUserProps(day, desc);
+            day.save();
+
+            if (day.getDBID() == null) {
+                CfgStatDayQuery reload = new CfgStatDayQuery(svc);
+                reload.setTenantDbid(tenantDbid);
+                reload.setName(finalName);
+                CfgStatDay loaded = reload.executeSingleResult();
+                if (loaded != null) day = loaded;
+            }
+
+            auditService.recordWithOperator(
+                    notBlank(actor) ? actor : auditService.currentUsername(),
+                    "CREATE",
+                    "GenesysHoliday",
+                    "CfgStatDay",
+                    finalName,
+                    "",
+                    "Statistical Days",
+                    String.format("Stat Day 원본 생성: %s (%s, %s)", finalName, formatYmd(ymd), enabled ? "활성" : "비활성"),
+                    null);
+
+            StatDayDetailDto out = new StatDayDetailDto();
+            out.dbid = day.getDBID() != null ? day.getDBID() : 0;
+            out.name = safe(day.getName());
+            out.date = ymd;
+            out.formattedDate = formatYmd(ymd);
+            out.desc = desc;
+            out.state = day.getState() != null ? day.getState().toString() : "";
+            out.enabled = day.getState() == CfgObjectState.CFGEnabled;
+            out.startTime = 0;
+            out.endTime = 1439;
+            out.studioManaged = true;
+            return out;
+        }
+    }
+
+    public StatDayDetailDto updateStatDay(int dbid, StatDayUpsertRequest req, String actor) throws Exception {
+        if (dbid <= 0 || req == null) {
+            throw new IllegalArgumentException("수정할 Stat Day DBID와 요청 데이터가 필요합니다.");
+        }
+
+        synchronized (writeLock) {
+            IConfService svc = sessionManager.ensureConnected();
+            int tenantDbid = sessionManager.getTenantDbid();
+
+            CfgStatDayQuery dq = new CfgStatDayQuery(svc);
+            dq.setTenantDbid(tenantDbid);
+            Collection<CfgStatDay> allDays = dq.execute();
+
+            CfgStatDay target = null;
+            Set<String> otherNamesLower = new HashSet<>();
+            if (allDays != null) {
+                for (CfgStatDay d : allDays) {
+                    if (d == null || d.getDBID() == null) continue;
+                    if (d.getDBID() == dbid) {
+                        target = d;
+                    } else if (notBlank(d.getName())) {
+                        otherNamesLower.add(d.getName().trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+            if (target == null) {
+                throw new IllegalArgumentException("CfgStatDay (DBID=" + dbid + ")를 찾을 수 없습니다.");
+            }
+
+            String oldName = safe(target.getName());
+            String curYmd = extractYmd(target);
+            String nextYmd = notBlank(req.date) ? normalizeYmd(req.date) : curYmd;
+            if (nextYmd == null) {
+                throw new IllegalArgumentException("유효한 날짜를 입력하세요.");
+            }
+            String nextDesc = req.desc != null ? req.desc.trim() : extractDesc(target, nextYmd);
+
+            String nextName = notBlank(req.name)
+                    ? truncateEucKr(req.name.trim(), 60)
+                    : buildUniqueStatDayName(nextYmd, nextDesc, otherNamesLower);
+            if (otherNamesLower.contains(nextName.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("이미 다른 Stat Day에서 사용 중인 이름입니다: " + nextName);
+            }
+
+            int yyyy = Integer.parseInt(nextYmd.substring(0, 4));
+            int mm = Integer.parseInt(nextYmd.substring(4, 6));
+            int dd = Integer.parseInt(nextYmd.substring(6, 8));
+            Calendar cal = Calendar.getInstance(TZ_KST);
+            cal.clear();
+            cal.set(yyyy, mm - 1, dd, 0, 0, 0);
+
+            target.setName(nextName);
+            target.setDate(cal);
+            target.setDay(cal.get(Calendar.DAY_OF_WEEK));
+            target.setIsDayOfWeek(CfgFlag.CFGFalse);
+            if (req.enabled != null) {
+                target.setState(Boolean.TRUE.equals(req.enabled) ? CfgObjectState.CFGEnabled : CfgObjectState.CFGDisabled);
+            }
+            applyStudioUserProps(target, nextDesc);
+            target.save();
+
+            // Resolve currently linked tables for response
+            List<String> linked = new ArrayList<>();
+            CfgStatTableQuery tq = new CfgStatTableQuery(svc);
+            tq.setTenantDbid(tenantDbid);
+            Collection<CfgStatTable> allTables = tq.execute();
+            if (allTables != null) {
+                for (CfgStatTable t : allTables) {
+                    if (t != null && t.getStatDayDBIDs() != null && t.getStatDayDBIDs().contains(dbid)) {
+                        linked.add(safe(t.getName()));
+                    }
+                }
+            }
+            linked.sort(String.CASE_INSENSITIVE_ORDER);
+
+            auditService.recordWithOperator(
+                    notBlank(actor) ? actor : auditService.currentUsername(),
+                    "UPDATE",
+                    "GenesysHoliday",
+                    "CfgStatDay",
+                    nextName,
+                    "",
+                    "Statistical Days",
+                    String.format("Stat Day 원본 수정: %s -> %s (%s, %s)",
+                            oldName, nextName, formatYmd(nextYmd),
+                            target.getState() == CfgObjectState.CFGEnabled ? "활성" : "비활성"),
+                    null);
+
+            StatDayDetailDto out = new StatDayDetailDto();
+            out.dbid = dbid;
+            out.name = nextName;
+            out.date = nextYmd;
+            out.formattedDate = formatYmd(nextYmd);
+            out.desc = nextDesc;
+            out.state = target.getState() != null ? target.getState().toString() : "";
+            out.enabled = target.getState() == CfgObjectState.CFGEnabled;
+            out.startTime = target.getStartTime() != null ? target.getStartTime() : 0;
+            out.endTime = target.getEndTime() != null ? target.getEndTime() : 1439;
+            out.studioManaged = true;
+            out.linkedTables = linked;
+            out.linkedTableCount = linked.size();
+            return out;
+        }
+    }
+
+    public StatDayDeleteResponse deleteStatDay(int dbid, String actor) throws Exception {
+        if (dbid <= 0) {
+            throw new IllegalArgumentException("삭제할 Stat Day DBID가 유효하지 않습니다.");
+        }
+
+        synchronized (writeLock) {
+            IConfService svc = sessionManager.ensureConnected();
+            int tenantDbid = sessionManager.getTenantDbid();
+
+            CfgStatDayQuery dq = new CfgStatDayQuery(svc);
+            dq.setTenantDbid(tenantDbid);
+            dq.setDbid(dbid);
+            CfgStatDay target = dq.executeSingleResult();
+            if (target == null) {
+                throw new IllegalArgumentException("CfgStatDay (DBID=" + dbid + ")를 찾을 수 없습니다.");
+            }
+            String dayName = safe(target.getName());
+
+            // Step 1: Detach DBID shortcut from every referencing CfgStatTable FIRST (Genesys CME requirement)
+            List<String> detached = new ArrayList<>();
+            CfgStatTableQuery tq = new CfgStatTableQuery(svc);
+            tq.setTenantDbid(tenantDbid);
+            Collection<CfgStatTable> allTables = tq.execute();
+            if (allTables != null) {
+                for (CfgStatTable t : allTables) {
+                    if (t == null || t.getStatDayDBIDs() == null || !t.getStatDayDBIDs().contains(dbid)) continue;
+                    List<Integer> kept = new ArrayList<>();
+                    for (Integer id : t.getStatDayDBIDs()) {
+                        if (id != null && id != dbid) kept.add(id);
+                    }
+                    t.setStatDayDBIDs(kept);
+                    t.save();
+                    detached.add(safe(t.getName()));
+                }
+            }
+
+            // Step 2: Permanently delete the raw CfgStatDay object
+            target.delete();
+
+            auditService.recordWithOperator(
+                    notBlank(actor) ? actor : auditService.currentUsername(),
+                    "DELETE",
+                    "GenesysHoliday",
+                    "CfgStatDay",
+                    dayName,
+                    "",
+                    "Statistical Days",
+                    String.format("Stat Day 원본 삭제: %s (DBID=%d, 선해제 테이블 %d개: %s)",
+                            dayName, dbid, detached.size(), String.join(", ", detached)),
+                    null);
+
+            StatDayDeleteResponse resp = new StatDayDeleteResponse();
+            resp.ok = true;
+            resp.dbid = dbid;
+            resp.name = dayName;
+            resp.detachedTables = detached;
+            resp.message = detached.isEmpty()
+                    ? "Stat Day 원본 삭제 완료"
+                    : ("테이블 " + detached.size() + "개 숏컷 해제 후 Stat Day 원본 삭제 완료");
+            return resp;
+        }
+    }
+
     // ==================== Past CfgStatDay Cleanup (Manual + Optional Daily Auto) ====================
 
     public CleanupConfigDto getCleanupConfig() {
@@ -808,9 +1150,28 @@ public class GenesysHolidayService {
                 best.setState(CfgObjectState.CFGEnabled);
                 dirty = true;
             }
-            if (notBlank(desc) && !desc.equals(extractDesc(best, ymd))) {
-                applyStudioUserProps(best, desc);
-                dirty = true;
+            if (notBlank(desc)) {
+                String curName = safe(best.getName()).trim();
+                String curUpper = curName.toUpperCase(Locale.ROOT);
+                boolean canAutoRename = isStudioManaged(best)
+                        || curUpper.equals("SD_" + ymd)
+                        || curUpper.startsWith("SD_" + ymd + "_")
+                        || curName.startsWith(ymd + "_");
+                if (canAutoRename) {
+                    Set<String> others = new HashSet<>(existingDayNamesLower);
+                    others.remove(curName.toLowerCase(Locale.ROOT));
+                    String desiredName = buildUniqueStatDayName(ymd, desc, others);
+                    if (!desiredName.equals(curName)) {
+                        existingDayNamesLower.remove(curName.toLowerCase(Locale.ROOT));
+                        best.setName(desiredName);
+                        existingDayNamesLower.add(desiredName.toLowerCase(Locale.ROOT));
+                        dirty = true;
+                    }
+                }
+                if (!desc.equals(extractDesc(best, ymd))) {
+                    applyStudioUserProps(best, desc);
+                    dirty = true;
+                }
             }
             if (dirty) {
                 best.save();
@@ -976,8 +1337,8 @@ public class GenesysHolidayService {
         }
         sec.remove("managed");
         sec.addPair(new KeyValuePair("managed", "true"));
+        sec.remove("desc");
         if (notBlank(desc)) {
-            sec.remove("desc");
             sec.addPair(new KeyValuePair("desc", truncateEucKr(desc.trim(), 120)));
         }
         root.addList(UP_SECTION, sec);
@@ -988,7 +1349,7 @@ public class GenesysHolidayService {
         String cleanDesc = safe(desc).trim().replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", " ").replaceAll("\\s+", "_");
         String base = cleanDesc.isEmpty()
                 ? ("SD_" + ymd)
-                : truncateEucKr(ymd + "_" + cleanDesc, 56);
+                : truncateEucKr("SD_" + ymd + "_" + cleanDesc, 56);
         String cand = base;
         int seq = 2;
         while (existingLower.contains(cand.toLowerCase(Locale.ROOT))) {

@@ -159,4 +159,46 @@ public final class GenesysHolidayDtos {
         public List<CleanupCandidateDto> candidates = new ArrayList<>();
         public List<String> errors = new ArrayList<>();
     }
+
+    public static class StatDayDetailDto {
+        public int dbid;
+        public String name = "";
+        public String date = "";           // YYYYMMDD (KST)
+        public String formattedDate = "";  // YYYY-MM-DD (KST)
+        public String desc = "";
+        public String state = "";          // CFGEnabled | CFGDisabled
+        public boolean enabled;
+        public int startTime;
+        public int endTime;
+        public boolean isDayOfWeek;
+        public boolean studioManaged;
+        public int linkedTableCount;
+        public List<String> linkedTables = new ArrayList<>();
+    }
+
+    public static class StatDayListResponse {
+        public boolean connected;
+        public String year = "all";
+        public int totalCount;
+        public List<String> availableYears = new ArrayList<>();
+        public List<StatDayDetailDto> items = new ArrayList<>();
+        public String message = "";
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class StatDayUpsertRequest {
+        public String name = "";
+        public String date = "";
+        @JsonAlias({"memo", "holiday_desc"})
+        public String desc = "";
+        public Boolean enabled;
+    }
+
+    public static class StatDayDeleteResponse {
+        public boolean ok;
+        public int dbid;
+        public String name = "";
+        public List<String> detachedTables = new ArrayList<>();
+        public String message = "";
+    }
 }
